@@ -36,7 +36,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PASTE_UPDATER_PUBLIC_KEY_HERE",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQzMTcxOTlFOTVBMzM5RDcKUldUWE9hT1ZuaGtYUS8rdHhkYXBRdlYrS2VwNFczaHZNT2x3TS9nSHZUdDQ2UHEvd3E2TzdHREQK",
       "endpoints": [
         "https://github.com/seojin080429-crypto/5sciecnJ/releases/latest/download/latest.json"
       ],
