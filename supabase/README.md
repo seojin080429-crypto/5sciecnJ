@@ -32,10 +32,5 @@
 - '끄기'를 누르면 그 계정은 로그인 자체가 막혀요.
 - Railway로 옮길 때도 이 구조는 그대로 써요. Supabase Auth를 계속 쓰거나, 테이블과 정책만 Railway Postgres로 옮기면 돼요.
 
-## 자료실 구글 드라이브 연동 (Google Picker)
-1. https://console.cloud.google.com 에서 새 프로젝트 만들기 → 홈의 **프로젝트 번호**를 `GOOGLE_APP_ID`에.
-2. API 및 서비스 > 라이브러리: **Google Drive API**, **Google Picker API** 사용 설정.
-3. OAuth 동의 화면(Google Auth Platform): 외부, 앱 이름 '5CIENCE 운영실', 데이터 액세스에 `.../auth/drive.file` 추가, 대상에서 **앱 게시**(drive.file은 검수 불필요).
-4. 클라이언트 > 클라이언트 만들기: 웹 애플리케이션, 승인된 JavaScript 원본 `https://seojin080429-crypto.github.io` → 클라이언트 ID를 `GOOGLE_CLIENT_ID`에.
-5. 사용자 인증 정보 > API 키 만들기: 애플리케이션 제한 '웹사이트' `https://seojin080429-crypto.github.io/*`, API 제한 'Google Picker API' → `GOOGLE_API_KEY`에.
-세 값은 공개돼도 되는 값이라 index.html 위쪽 상수에 그대로 넣어요.
+## 자료실 구글 드라이브 연동 (데스크톱 앱)
+웹용 Google Picker(클라이언트 ID·API 키 직접 입력) 방식은 폐기했어요. 이제 5CIENCE 데스크톱 앱(Tauri)이 Google 공식 설치형 앱 방식으로 연결해요. 설정과 빌드 방법은 `desktop/README.md`를 보세요.

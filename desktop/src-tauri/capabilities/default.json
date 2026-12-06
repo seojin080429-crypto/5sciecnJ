@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "운영실 기본 창. Drive 명령(drive_*)은 앱이 직접 등록한 명령이고, 토큰은 넘기지 않아요.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -8,3 +8,21 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Google·Supabase 호출. OpenSSL 없이 rustls로만 TLS를 써요.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt"] }
+rand = "0.8"
+sha2 = "0.10"
+base64 = "0.22"
+url = "2"
+# 시스템 기본 브라우저로 Google 로그인 창을 열어요.
+webbrowser = "1"
+
+# 갱신 토큰은 Windows 자격 증명 관리자(DPAPI로 암호화)에만 둬요.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

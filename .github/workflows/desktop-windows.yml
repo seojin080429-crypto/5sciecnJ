@@ -20,7 +20,14 @@ jobs:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
       - run: npm install
+      - run: node prepare.mjs
+      - run: cargo test
+        working-directory: desktop/src-tauri
       - run: npm run build -- --target x86_64-pc-windows-msvc
+        env:
+          # 데스크톱 앱 유형 OAuth 클라이언트. 저장소가 아니라 Actions secrets에만 둬요.
+          FIVECIENCE_GOOGLE_CLIENT_ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID }}
+          FIVECIENCE_GOOGLE_CLIENT_SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
       - uses: actions/upload-artifact@v4
         with:
           name: 5CIENCE-Windows-x64-preview
