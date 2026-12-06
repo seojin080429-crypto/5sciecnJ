@@ -772,6 +772,43 @@ function showGate(msg) {
   try { ph.focus({ preventScroll: true }); } catch (e) {}
 }
 
+/* 첫 로그인 또는 관리자 초기화 후 비밀번호 변경 */
+let passwordGateActive = false;
+function showInitialPasswordGate() {
+  passwordGateActive = true;
+  app.innerHTML = `<div class="gate"><div class="gate-card">
+    ${logoImg('5CIENCE 오준석T', 'gate-logo')}
+    <h1 class="gate-title">비밀번호 변경</h1>
+    <p class="gate-sub">임시 비밀번호로 로그인했어요. 계정을 안전하게 사용하려면 새 비밀번호를 설정해 주세요.</p>
+    <form id="initial-pw-form" novalidate>
+      <label class="fld">새 비밀번호<input name="next" type="password" autocomplete="new-password" minlength="8" required placeholder="8자 이상"></label>
+      <label class="fld">새 비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required></label>
+      <button class="go" type="submit">비밀번호 변경</button>
+      <p class="err" role="alert"></p>
+    </form>
+    <button type="button" class="btn wide" id="initial-pw-out">로그아웃</button>
+  </div></div>`;
+  const f = document.getElementById('initial-pw-form'), err = f.querySelector('.err'), go = f.querySelector('.go');
+  document.getElementById('initial-pw-out').onclick = () => sb.auth.signOut();
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const pw = f.elements.next.value;
+    if (pw.length < 8 || !pw.trim()) { err.textContent = '새 비밀번호는 8자 이상으로 설정해 주세요.'; return; }
+    if (pw !== f.elements.confirm.value) { err.textContent = '새 비밀번호가 서로 일치하지 않아요.'; return; }
+    go.disabled = true; err.textContent = ''; go.textContent = '변경 중…';
+    try {
+      const { error } = await sb.auth.updateUser({ password: pw });
+      if (error) throw error;
+      const { data, error: checkError } = await sb.rpc('must_change_initial_password');
+      if (checkError || data !== false) throw new Error('변경 상태를 확인하지 못했어요. 다시 로그인해 주세요.');
+      const { data: auth } = await sb.auth.getSession();
+      passwordGateActive = false;
+      await boot(auth.session);
+      toast('비밀번호를 변경했어요');
+    } catch (x) { err.textContent = x.message || '비밀번호를 변경하지 못했어요.'; }
+    finally { go.disabled = false; go.textContent = '비밀번호 변경'; }
+  });
+}
 /* ===== 화면 틀 ===== */
 const initial = u => (u.name || '').trim().slice(-2) || '나';
 function shell() {
@@ -1333,6 +1370,7 @@ async function studentsView(main) {
     e.preventDefault();
     const name = f.name.value.trim(); if (!name) return msg('이름을 넣어 주세요.', 'bad');
     const ph = digits(f.phone.value), pp = digits(f.parent_phone.value);
+    if (ph && pp && ph === pp) { f.parent_phone.focus(); return msg('학생 번호와 학부모 번호는 서로 달라야 해요.', 'bad'); }
     if ((ph && !/^01\d{8,9}$/.test(ph)) || (pp && !/^01\d{8,9}$/.test(pp))) return msg('번호를 확인해 주세요.', 'bad');
     const row = { name, school: f.school.value.trim() || null, grade: f.grade.value.trim() || null, memo: f.memo.value.trim() || null };
     const picked = [...f.querySelectorAll('input[name=cls]:checked')].map(x => x.value);
@@ -1405,6 +1443,15 @@ async function studentsView(main) {
     }).filter(r => r.name && !/^\(예시\)/.test(r.name));
     const box = document.getElementById('up'); box.hidden = false; f.hidden = true;
     if (!items.length) { box.innerHTML = `<h2 class="h2">엑셀 업로드</h2><p class="empty">'이름' 열을 찾지 못했어요. 엑셀 양식을 받아 그 모양대로 채워 주세요.</p><div class="bar"><button class="btn" data-x>닫기</button></div>`; box.querySelector('[data-x]').onclick = () => box.hidden = true; return; }
+    const samePhones = items.filter(r => {
+      const ph = r.phone || contact[r.dup?.id]?.phone || '', pp = r.parent_phone || contact[r.dup?.id]?.parent_phone || '';
+      return digits(ph) && digits(ph) === digits(pp);
+    });
+    if (samePhones.length) {
+      box.innerHTML = `<h2 class="h2">엑셀 업로드 확인</h2><p class="msg bad">학생 번호와 학부모 번호가 같은 학생이 ${samePhones.length}명 있어요: ${esc(samePhones.map(r => r.name).join(', '))}. 엑셀에서 번호를 수정한 뒤 다시 올려 주세요.</p><div class="bar"><button class="btn" data-x>닫기</button></div>`;
+      box.querySelector('[data-x]').onclick = () => box.hidden = true;
+      return;
+    }
     const nNew = items.filter(r => !r.dup).length, bad = items.filter(r => r.badCls.length);
     box.innerHTML = `<h2 class="h2">엑셀 업로드 확인 <small>새 학생 ${nNew}명, 이미 있는 학생 ${items.length - nNew}명(정보를 덮어써요)</small></h2>
       ${bad.length ? `<p class="msg bad" style="margin-bottom:10px">반 이름을 못 찾은 줄이 ${bad.length}개 있어요: ${esc([...new Set(bad.flatMap(r => r.badCls))].join(', '))}. 그 반은 빼고 올려요. 반 이름은 '${esc(CLASSES[0] ? clsName(CLASSES[0].id) : '')}'처럼 써 주세요.</p>` : ''}
@@ -2484,11 +2531,17 @@ async function exportView(main, cid) {
 
 /* ===== 시작 ===== */
 async function boot(session) {
-  if (!session) { ME = null; showGate(GATE_MSG); GATE_MSG = ''; return; }
+  if (!session) { ME = null; passwordGateActive = false; showGate(GATE_MSG); GATE_MSG = ''; return; }
+  if (passwordGateActive) return;
   if (ME && ME.id === session.user.id) return;   // 탭 전환 등으로 다시 불려도 그대로
   const { data } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
   ME = data || null;
   if (!ME || !ME.active) { GATE_MSG = ME ? '꺼진 계정이에요. 선생님께 문의해 주세요.' : '계정 정보를 찾지 못했어요.'; ME = null; await sb.auth.signOut(); return; }
+  const check = await sb.rpc('must_change_initial_password');
+  if (!check.error && check.data === true) { ME = null; showInitialPasswordGate(); return; }
+  if (check.error && !['PGRST202','42883'].includes(check.error.code)) {
+    ME = null; GATE_MSG = '계정 보안 상태를 확인하지 못했어요. 다시 로그인해 주세요.'; await sb.auth.signOut(); return;
+  }
   shell();
 }
 window.addEventListener('hashchange', () => { if (ME) route(); });
