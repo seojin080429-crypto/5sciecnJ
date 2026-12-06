@@ -256,6 +256,68 @@ span.chip{cursor:default}
 .mat-acts .btn svg{width:14px;height:14px}
 .mat-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:none}
 @media (max-width:640px){.mat{flex-wrap:wrap}.mat-acts{width:100%;justify-content:flex-start;padding-left:56px}}
+
+/* ---------- 학생 명부 · 시험지 · 성적 ---------- */
+.dim{color:var(--ink-3)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em}
+.tbl-wrap{overflow-x:auto;margin:0 -4px;padding:0 4px}
+.tbl.st td,.tbl.ent td{padding:11px 12px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:var(--r-sm);background:var(--sel);color:var(--link);white-space:nowrap;margin:2px 0;letter-spacing:-.01em}
+.sel-pill{font-size:15px;height:36px;padding:0 12px;border-radius:var(--pill);border:1px solid var(--hair);background:var(--surface);color:var(--ink);max-width:220px}
+:root[data-theme=dark] .sel-pill{background:var(--surface-2)}
+.tog{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-2);cursor:pointer}
+.tog input{width:16px;height:16px;accent-color:var(--primary)}
+label.btn{cursor:pointer}
+.sec-h{margin:0 0 12px;font-size:17px;font-weight:600;letter-spacing:-.02em;color:var(--ink-2)}
+.back{display:inline-block;margin:-24px 0 12px;font-size:14px}
+.cls-tile b{font-size:19px}
+.cls-meta{margin-top:8px;font-size:13px!important;color:var(--ink-3)!important}
+.kpi b small{font-size:21px;color:var(--ink-3);font-weight:400}
+.akey{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:16px}
+.ak{display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2)}
+.ak span{width:22px;font-size:12px;color:var(--ink-3);text-align:right;flex:none}
+.ak input{width:100%;min-width:0;height:32px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);text-align:center;font-size:17px;font-weight:600;padding:0 4px}
+.ak input.pt{font-size:13px;font-weight:400;color:var(--ink-2);width:46px;flex:none}
+.ak input:focus{outline:none;border-color:var(--primary-focus);box-shadow:0 0 0 3px var(--sel)}
+.ak-sum{grid-column:1/-1;margin-top:4px}
+.key-line{margin:-6px 0 14px;overflow-wrap:anywhere}
+.ans{width:100%;min-width:220px;height:38px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--hair);background:var(--surface);color:var(--ink);font-size:16px}
+:root[data-theme=dark] .ans{background:var(--surface-2)}
+.ans:focus{outline:none;border-color:var(--primary-focus);box-shadow:0 0 0 3px var(--sel)}
+.ent input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary)}
+.ent td[data-s]{font-weight:600;font-size:17px}
+.marks{display:flex;flex-wrap:wrap;gap:2px;margin-top:5px}
+.marks i{width:8px;height:8px;border-radius:2px;background:var(--hair)}
+.marks i.o{background:var(--primary)}
+.marks i.x{background:var(--danger)}
+.dash-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.dash-h a{font-size:14px;white-space:nowrap}
+.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
+.h3{margin:0 0 14px;font-size:17px;font-weight:600;letter-spacing:-.02em;display:grid;gap:2px}
+.h3 small{font-size:13px;font-weight:400;color:var(--ink-2)}
+.qs{display:grid;gap:10px}
+.q{display:grid;grid-template-columns:44px 52px 1fr 64px;align-items:center;gap:10px}
+.q-no{font-size:15px;font-weight:600}
+.q-rate{font-size:15px;font-weight:600;text-align:center;padding:4px 0;border-radius:var(--pill);background:var(--sunken)}
+.q-rate.low{background:var(--danger-soft);color:var(--danger)}
+.q-n{font-size:13px;color:var(--ink-3);text-align:right}
+.q-cells{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
+.qc{position:relative;height:44px;border-radius:var(--r-sm);background:var(--sunken);overflow:hidden;display:grid;align-content:center;justify-items:center}
+.qc i{position:absolute;left:0;right:0;bottom:0;background:var(--hair)}
+.qc.ok{box-shadow:inset 0 0 0 2px var(--primary)}
+.qc.ok i{background:var(--sel)}
+.qc b,.qc small{position:relative;line-height:1.1}
+.qc b{font-size:12px;font-weight:600;color:var(--ink-2)}
+.qc small{font-size:10px;color:var(--ink-3)}
+.qc.ok b,.qc.ok small{color:var(--link)}
+@media (max-width:520px){.q{grid-template-columns:36px 46px 1fr}.q-n{display:none}}
+@media (max-width:760px){
+  .kpis{grid-template-columns:1fr 1fr;gap:10px}.kpi{padding:14px 16px}.kpi b{font-size:30px}
+  .tbl.ent tr{display:grid;grid-template-columns:1fr auto auto auto;gap:6px 14px;align-items:center}
+  .tbl.ent td{width:auto}
+  .tbl.ent td:nth-child(2){grid-row:2;grid-column:1/-1}
+  .ans{min-width:0}
+}
 </style>
 </head>
 <body>
@@ -326,13 +388,15 @@ const TEMP_PW = '1234';   // 계정 만들기·비밀번호 초기화 때 쓰는
 const NAV = [
   ['home',     '',          '홈',            'home',   ['admin','ta'], 1],
   ['files',    '수업 준비',  '자료실',         'folder', ['admin','ta'], 0],
+  ['tests',    '수업 준비',  '시험지·정답',     'sheet',  ['admin'],      1],
   ['bank',     '수업 준비',  '문제은행',       'bank',   ['admin'],      0],
   ['exam',     '수업 준비',  '시험지 작업장',   'exam',   ['admin'],      0],
   ['sheets',   '수업 준비',  '양식 인쇄',       'print',  ['admin','ta'], 0],
-  ['grades',   '수업 진행',  '출결·성적 입력',  'grid',   ['admin','ta'], 0],
+  ['grades',   '수업 진행',  '반별 성적',       'grid',   ['admin','ta'], 1],
+  ['attend',   '수업 진행',  '출결',           'clock',  ['admin','ta'], 0],
   ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 0],
-  ['students', '학생 관리',  '학생 명부',       'users',  ['admin'],      0],
-  ['sms',      '학생 관리',  '학부모 문자',     'chat',   ['admin'],      0],
+  ['students', '학생 관리',  '학생 명부',       'users',  ['admin'],      1],
+  ['sms',      '학생 관리',  '학부모 성적표',   'chat',   ['admin'],      0],
   ['reports',  '학생 관리',  '월간 리포트',     'chart',  ['admin'],      0],
   ['worklog',  '조교',      '근무 기록',       'clock',  ['ta'],         0],
   ['payroll',  '조교',      '근무 정산',       'won',    ['admin'],      0],
@@ -355,6 +419,7 @@ function dialog({ title, text = '', input = null, ok = '확인', danger = false 
     v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
     v.querySelector('form').addEventListener('submit', e => { e.preventDefault(); close(input ? e.target.v.value : true); });
     document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', () => { if (v.isConnected) close(null); }, { once: true });
     document.body.appendChild(v);
     const fi = v.querySelector('input'); if (fi) { fi.focus(); fi.select(); } else v.querySelector('button.solid,button.danger').focus();
   });
@@ -405,7 +470,7 @@ function shell() {
 }
 function renderRail() {
   const r = document.getElementById('rail'); if (!r) return;
-  const cur = (location.hash || '#home').slice(1);
+  const cur = (location.hash || '#home').slice(1).split('/')[0];
   const groups = [];
   NAV.filter(n => n[4].includes(ME.role)).forEach(n => { let g = groups.find(x => x.name === n[1]); if (!g) groups.push(g = { name: n[1], items: [] }); g.items.push(n); });
   r.innerHTML = groups.map(g => `<div class="nav-g">${g.name ? `<p>${esc(g.name)}</p>` : ''}
@@ -419,7 +484,7 @@ function toggleNav(on) {
   if (!on && v) v.remove();
 }
 function route() {
-  const k = (location.hash || '#home').slice(1);
+  const [k, ...sub] = decodeURIComponent((location.hash || '#home').slice(1)).split('/');
   document.querySelectorAll('.rail a[href^="#"]').forEach(a => a.getAttribute('href') === '#' + k ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const me = document.querySelector('.gnav-me'); if (me) k === 'profile' ? me.setAttribute('aria-current', 'page') : me.removeAttribute('aria-current');
   const main = document.getElementById('main'); if (!main) return;
@@ -432,6 +497,9 @@ function route() {
   if (k === 'admin') return adminView(main);
   if (k === 'home') return homeView(main);
   if (k === 'files' && navOf('files')[5]) return filesView(main);   // DB(004) 반영 후 메뉴 값을 1로
+  if (k === 'students') return acadGuard(main, k, () => studentsView(main));
+  if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0]));
+  if (k === 'grades') return acadGuard(main, k, () => sub[0] === 'r' ? roundView(main, sub[1]) : sub[0] ? classView(main, sub[0]) : gradesView(main));
   const n = navOf(k);
   main.innerHTML = chapHead(n[1] || '운영실', '', n[2], '') + `<div class="lock">${ico(n[3])}<b>준비 중인 화면이에요</b><p>기존 운영실에서 다음 단계에 옮겨 올 거예요.</p></div>`;
 }
@@ -474,7 +542,8 @@ async function homeView(main) {
       ${mine.length ? `<div class="chips">${mine.map(m => `<span class="chip">${esc(m)}</span>`).join('')}</div>` : '<p class="empty">아직 배정된 반이 없어요. 선생님께 반 배정을 요청해 주세요.</p>'}</div>`;
   }
   const tiles = NAV.filter(n => n[0] !== 'home' && n[4].includes(ME.role)).map(n => `<a class="tile" href="#${n[0]}">${ico(n[3])}<b>${esc(n[2])}</b><span>${n[5] ? '바로 쓸 수 있어요' : '준비 중'}</span></a>`).join('');
-  body.innerHTML = kpi + `<div class="tiles">${tiles}</div>`;
+  body.innerHTML = kpi + '<div id="dash"></div>' + `<h2 class="sec-h" style="margin-top:28px">메뉴</h2><div class="tiles">${tiles}</div>`;
+  homeDashboard(document.getElementById('dash')).catch(() => {});
 }
 
 
@@ -779,6 +848,547 @@ async function adminView(main) {
       }
     } catch (x) { toast(x.message, 4000); }
   });
+}
+
+/* =========================================================
+   학생 명부 · 시험지 · 반별 성적 · 통계  (DB: 005_students_tests_scores.sql)
+   ========================================================= */
+let ACAD_OK = null;      // null = 아직 모름, true = 표 있음, false = DB 반영 전
+let VIEW_SEQ = 0;
+async function acadGuard(main, k, fn) {
+  const seq = ++VIEW_SEQ;
+  if (ACAD_OK !== true) {
+    main.innerHTML = chapHead(navOf(k)[1], '', navOf(k)[2], '') + '<p class="empty">불러오는 중…</p>';
+    const { error } = await sb.from('tests').select('id', { head: true, count: 'exact' }).limit(1);
+    ACAD_OK = !error;
+    if (seq !== VIEW_SEQ) return;
+    if (error) {
+      main.innerHTML = chapHead(navOf(k)[1], '', navOf(k)[2], '') + `<div class="lock">${ico('lock')}<b>DB 반영을 기다리고 있어요</b>
+        <p>화면은 준비됐어요. 데이터 표(005)가 서버에 만들어지면 바로 쓸 수 있어요.</p></div>`;
+      return;
+    }
+  }
+  fn();
+}
+const live = () => { const s = VIEW_SEQ; return () => s === VIEW_SEQ; };
+async function loadClasses() {
+  const [br, cl] = await Promise.all([sb.from('branches').select('*').order('sort'), sb.from('classes').select('*').eq('active', true).order('sort')]);
+  BRANCHES = br.data || []; CLASSES = cl.data || [];
+}
+const brShort = id => { const b = BRANCHES.find(x => x.id === id); return b ? b.name.replace('러셀 ', '') : ''; };
+const clsName = id => { const c = CLASSES.find(x => x.id === id); return c ? `${brShort(c.branch_id)} ${c.name}`.trim() : '지난 반'; };
+const fmtDay = s => { if (!s) return ''; const [y, m, d] = String(s).slice(0, 10).split('-'); return `${y}.${+m}.${+d}`; };
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+
+/* 초성 검색: "ㄱㅁㅊ" → 김민찬 */
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const choOf = s => [...String(s || '')].map(ch => { const c = ch.charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 ? CHO[Math.floor(c / 588)] : ch; }).join('');
+const matchQ = (q, ...fields) => { q = q.replace(/\s/g, '').toLowerCase(); if (!q) return true;
+  const isCho = /^[ㄱ-ㅎ]+$/.test(q);
+  return fields.some(f => { const v = String(f || '').replace(/\s/g, '').toLowerCase(); return v.includes(q) || (isCho && choOf(v).includes(q)) || (/^\d+$/.test(q) && digits(v).includes(q)); }); };
+
+/* ---------- 채점 ---------- */
+// "31425 24135" → ["3","1","4","2","5","2",…]  공백은 무시, '2|4' = 복수 정답
+// 두 자리 답이 있으면 쉼표로: "3, 1, 12, 4"   ('.', '-', '0' = 빈칸)
+function parseAns(str, n) {
+  const s = String(str || '').trim();
+  let a = s.includes(',') ? s.split(',').map(x => x.replace(/\s/g, '')) : (s.replace(/\s/g, '').match(/[^|](?:\|[^|])*/g) || []);
+  a = a.map(x => /^[.\-0]?$/.test(x) ? '' : x);
+  if (n != null) { a = a.slice(0, n); while (a.length < n) a.push(''); }
+  return a;
+}
+const oneCh = x => /^[^|]?$|^[^|](\|[^|])+$/.test(String(x));
+const ansText = a => (a || []).every(oneCh) ? (a || []).map(x => x || '.').join('').replace(/\.+$/, '').replace(/(.{5})(?=.)/g, '$1 ') : (a || []).map(x => x || '.').join(', ');
+const isRight = (key, a) => a !== '' && String(key || '').split('|').includes(String(a));
+function testPoints(t) {
+  const n = (t.answers || []).length;
+  if (Array.isArray(t.points) && t.points.length === n && t.points.some(Number)) return t.points.map(Number);
+  return Array(n).fill(n ? 100 / n : 0);
+}
+function grade(t, ans) {
+  const key = t.answers || [], pts = testPoints(t);
+  let correct = 0, score = 0;
+  key.forEach((k, i) => { if (isRight(k, ans[i])) { correct++; score += pts[i]; } });
+  return { correct, score: Math.round(score * 10) / 10 };
+}
+const fmtScore = v => v == null ? '-' : (Math.round(v * 10) / 10).toString();
+
+/* 회차 하나의 문항별 통계 */
+function questionStats(t, results) {
+  const taken = results.filter(r => !r.absent && (r.answers || []).some(Boolean));
+  return (t.answers || []).map((k, i) => {
+    const counts = {}; let right = 0;
+    taken.forEach(r => { const a = (r.answers || [])[i] || ''; counts[a] = (counts[a] || 0) + 1; if (isRight(k, a)) right++; });
+    return { no: i + 1, key: k, right, n: taken.length, rate: taken.length ? right / taken.length : 0, counts };
+  });
+}
+function statBlock(t, qs, limit) {
+  const list = (limit ? [...qs].sort((a, b) => a.rate - b.rate || a.no - b.no).slice(0, limit) : qs);
+  const ch = Math.max(2, Math.min(9, t.choices || 5));
+  if (!list.length || !list[0].n) return '<p class="empty">아직 입력된 답안이 없어요.</p>';
+  return `<div class="qs">${list.map(q => {
+    const keys = String(q.key).split('|');
+    const cells = Array.from({ length: ch }, (_, j) => { const c = String(j + 1), v = q.counts[c] || 0, pct = q.n ? Math.round(v / q.n * 100) : 0, ok = keys.includes(c);
+      return `<span class="qc${ok ? ' ok' : ''}" title="${c}번 ${v}명"><i style="height:${pct}%"></i><b class="num">${pct}%</b><small>${ok ? '정답 ' : ''}${c}</small></span>`; }).join('');
+    const pct = Math.round(q.rate * 100);
+    return `<div class="q"><span class="q-no num">${q.no}번</span><span class="q-rate num${pct < 40 ? ' low' : ''}">${pct}%</span><span class="q-cells">${cells}</span><span class="q-n num">${q.right}/${q.n}명</span></div>`;
+  }).join('')}</div>`;
+}
+
+/* =========================================================
+   학생 명부 (관리자)
+   ========================================================= */
+async function studentsView(main) {
+  const ok = live();
+  const head = chapHead('학생 관리', '', '학생 명부', '학생을 등록하고 반에 넣어요. 엑셀로 한 번에 올릴 수도 있어요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  const [st, ct, en] = await Promise.all([
+    sb.from('students').select('*').order('name'),
+    sb.from('student_contacts').select('*'),
+    sb.from('enrollments').select('class_id, student_id'),
+    loadClasses(),
+  ]);
+  if (!ok()) return;
+  if (st.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + st.error.message; return; }
+  const students = st.data || [];
+  const contact = {}; (ct.data || []).forEach(c => contact[c.student_id] = c);
+  const cls = {}; (en.data || []).forEach(e => (cls[e.student_id] ||= []).push(e.class_id));
+  let q = '', fcls = '', showOff = false, editing = null;
+
+  main.innerHTML = head + `<div class="stack">
+    <form class="card" id="sf" novalidate hidden><h2 class="h2" id="sf-h">학생 추가</h2>
+      <div class="row"><label class="f">이름<input name="name" required></label>
+        <label class="f">학교<input name="school" placeholder="예: 만성중"></label>
+        <label class="f">학년<input name="grade" placeholder="예: 중3" list="grades-dl"></label>
+        <label class="f">메모<input name="memo"></label></div>
+      <div class="row" style="margin-top:14px"><label class="f">학생 번호<input name="phone" type="tel" inputmode="numeric" maxlength="13" placeholder="010-0000-0000"></label>
+        <label class="f">학부모 번호<input name="parent_phone" type="tel" inputmode="numeric" maxlength="13" placeholder="010-0000-0000"></label></div>
+      <div style="margin-top:14px"><p class="help" style="margin-bottom:4px">수강 반 (여러 개 고를 수 있어요)</p><div id="sf-cls"></div></div>
+      <div class="bar"><button class="btn solid" id="sf-go">저장</button><button type="button" class="btn" id="sf-x">닫기</button><p class="msg" id="sf-msg" role="status"></p></div>
+      <datalist id="grades-dl">${['초6','중1','중2','중3','고1','고2','고3','N수'].map(g => `<option value="${g}">`).join('')}</datalist></form>
+    <div class="card" id="up" hidden></div>
+    <div class="card"><div class="mat-tools">
+        <input type="search" id="sq" placeholder="이름·학교·번호 (초성 검색 가능)" aria-label="학생 검색">
+        <select id="sc" class="sel-pill" aria-label="반으로 거르기"><option value="">모든 반</option><option value="-">반 없음</option>${CLASSES.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select>
+        <label class="tog"><input type="checkbox" id="soff"> 퇴원생 보기</label>
+        <span style="flex:1"></span>
+        <button type="button" class="btn sm" id="tpl">${ico('down')}엑셀 양식</button>
+        <label class="btn sm" for="upf">${ico('up')}엑셀 업로드</label><input type="file" id="upf" accept=".xlsx,.xls,.csv" hidden>
+        <button type="button" class="btn sm solid" id="add">+ 학생 추가</button></div>
+      <p class="help" id="s-n" style="margin:10px 0 4px"></p>
+      <div class="tbl-wrap"><table class="tbl st"><thead><tr><th>이름</th><th>수강 반</th><th>학교</th><th>학년</th><th>학부모 번호</th><th>학생 번호</th><th>등록일</th><th></th></tr></thead><tbody id="sb"></tbody></table></div></div></div>`;
+  const f = document.getElementById('sf'), tb = document.getElementById('sb');
+  const msg = (t, k) => { const m = document.getElementById('sf-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
+  [f.phone, f.parent_phone].forEach(i => i.addEventListener('input', () => { i.value = liveFmt(i.value); }));
+
+  function draw() {
+    const rows = students.filter(s => (showOff || s.active) && (!fcls || (fcls === '-' ? !(cls[s.id] || []).length : (cls[s.id] || []).includes(fcls)))
+      && matchQ(q, s.name, s.school, contact[s.id]?.phone, contact[s.id]?.parent_phone, ...(cls[s.id] || []).map(clsName)));
+    document.getElementById('s-n').textContent = `${rows.length}명${rows.length !== students.length ? ` / 전체 ${students.length}명` : ''}`;
+    tb.innerHTML = rows.length ? rows.map(s => `<tr data-id="${s.id}"${s.active ? '' : ' class="off"'}>
+      <td class="who"><b>${esc(s.name)}${s.active ? '' : ' <span class="pill off">퇴원</span>'}</b>${s.memo ? `<small>${esc(s.memo)}</small>` : ''}</td>
+      <td>${(cls[s.id] || []).map(id => `<span class="tag">${esc(clsName(id))}</span>`).join(' ') || '<span class="dim">없음</span>'}</td>
+      <td>${esc(s.school || '') || '<span class="dim">-</span>'}</td><td>${esc(s.grade || '') || '<span class="dim">-</span>'}</td>
+      <td class="num">${esc(fmtPhone(contact[s.id]?.parent_phone || '')) || '<span class="dim">-</span>'}</td>
+      <td class="num">${esc(fmtPhone(contact[s.id]?.phone || '')) || '<span class="dim">-</span>'}</td>
+      <td class="num dim">${fmtDay(s.created_at)}</td>
+      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="act">${s.active ? '퇴원' : '복귀'}</button></div></td></tr>`).join('')
+      : `<tr><td colspan="8"><p class="empty">${students.length ? '찾는 학생이 없어요.' : "아직 학생이 없어요. '학생 추가'나 '엑셀 업로드'로 시작하세요."}</p></td></tr>`;
+  }
+  function openForm(s) {
+    editing = s ? s.id : null;
+    f.hidden = false; document.getElementById('up').hidden = true;
+    document.getElementById('sf-h').textContent = s ? `${s.name} 수정` : '학생 추가';
+    f.name.value = s?.name || ''; f.school.value = s?.school || ''; f.grade.value = s?.grade || ''; f.memo.value = s?.memo || '';
+    f.phone.value = fmtPhone(contact[s?.id]?.phone || ''); f.parent_phone.value = fmtPhone(contact[s?.id]?.parent_phone || '');
+    document.getElementById('sf-cls').innerHTML = classChips('cls', s ? (cls[s.id] || []) : (fcls && fcls !== '-' ? [fcls] : []));
+    msg(''); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); f.name.focus({ preventScroll: true });
+  }
+  document.getElementById('sq').addEventListener('input', e => { q = e.target.value; draw(); });
+  document.getElementById('sc').addEventListener('change', e => { fcls = e.target.value; draw(); });
+  document.getElementById('soff').addEventListener('change', e => { showOff = e.target.checked; draw(); });
+  document.getElementById('add').onclick = () => openForm(null);
+  document.getElementById('sf-x').onclick = () => { f.hidden = true; };
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = f.name.value.trim(); if (!name) return msg('이름을 넣어 주세요.', 'bad');
+    const ph = digits(f.phone.value), pp = digits(f.parent_phone.value);
+    if ((ph && !/^01\d{8,9}$/.test(ph)) || (pp && !/^01\d{8,9}$/.test(pp))) return msg('번호를 확인해 주세요.', 'bad');
+    const row = { name, school: f.school.value.trim() || null, grade: f.grade.value.trim() || null, memo: f.memo.value.trim() || null };
+    const picked = [...f.querySelectorAll('input[name=cls]:checked')].map(x => x.value);
+    const go = document.getElementById('sf-go'); go.disabled = true; msg('저장하는 중…');
+    try {
+      let id = editing;
+      if (id) { const r = await sb.from('students').update(row).eq('id', id); if (r.error) throw r.error; }
+      else { const r = await sb.from('students').insert(row).select().single(); if (r.error) throw r.error; id = r.data.id; }
+      const c = await sb.from('student_contacts').upsert({ student_id: id, phone: ph || null, parent_phone: pp || null }); if (c.error) throw c.error;
+      const before = cls[id] || [];
+      const add = picked.filter(x => !before.includes(x)), del = before.filter(x => !picked.includes(x));
+      if (add.length) { const r = await sb.from('enrollments').insert(add.map(class_id => ({ class_id, student_id: id }))); if (r.error) throw r.error; }
+      if (del.length) { const r = await sb.from('enrollments').delete().eq('student_id', id).in('class_id', del); if (r.error) throw r.error; }
+      toast(editing ? '저장했어요' : `${name} 학생을 추가했어요`); studentsView(main);
+    } catch (x) { msg(x.message, 'bad'); go.disabled = false; }
+  });
+  tb.addEventListener('click', async e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const s = students.find(x => x.id === b.closest('tr').dataset.id);
+    if (b.dataset.a === 'edit') return openForm(s);
+    if (b.dataset.a === 'act') {
+      if (s.active && !await dialog({ title: '퇴원 처리', text: `${s.name} 학생을 퇴원 처리할까요? 성적 기록은 그대로 남고, 반 명단과 성적 입력에서만 빠져요.`, ok: '퇴원', danger: true })) return;
+      const r = await sb.from('students').update({ active: !s.active }).eq('id', s.id);
+      if (r.error) return toast(r.error.message, 4000);
+      s.active = !s.active; toast(s.active ? '복귀했어요' : '퇴원 처리했어요'); draw();
+    }
+  });
+
+  /* 엑셀 양식·업로드 */
+  document.getElementById('tpl').onclick = () => {
+    const ex = CLASSES[0] ? clsName(CLASSES[0].id) : '부천 화학';
+    const csv = '﻿이름,학교,학년,학생 번호,학부모 번호,수강 반\n' + `홍길동,만성중,중3,010-1234-5678,010-8765-4321,${ex}\n`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = '학생명부_양식.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  document.getElementById('upf').addEventListener('change', async e => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    let rows;
+    try { rows = await readSheet(file); } catch (x) { toast('파일을 읽지 못했어요: ' + x.message, 4000); return; }
+    previewUpload(rows);
+  });
+  function findClass(txt) {
+    const t = String(txt || '').replace(/\s/g, ''); if (!t) return null;
+    const exact = CLASSES.filter(c => clsName(c.id).replace(/\s/g, '') === t || c.id === t);
+    if (exact.length === 1) return exact[0].id;
+    const byName = CLASSES.filter(c => c.name.replace(/\s/g, '') === t);
+    return byName.length === 1 ? byName[0].id : null;
+  }
+  function previewUpload(raw) {
+    const pick = (o, ...keys) => { for (const k of Object.keys(o)) { const kk = k.replace(/\s/g, ''); if (keys.some(x => kk.includes(x))) return String(o[k] ?? '').trim(); } return ''; };
+    const items = raw.map(o => {
+      const r = { name: pick(o, '이름', '성명'), school: pick(o, '학교'), grade: pick(o, '학년'),
+        phone: digits(pick(o, '학생번호', '학생전화', '학생휴대폰', '학생연락처')), parent_phone: digits(pick(o, '학부모', '보호자', '부모')) };
+      const ctext = pick(o, '반', '클래스'); r.classes = ctext ? ctext.split(/[,/;]/).map(x => x.trim()).filter(Boolean) : [];
+      r.classIds = r.classes.map(findClass); r.badCls = r.classes.filter((_, i) => !r.classIds[i]);
+      if (r.phone && !/^01\d{8,9}$/.test(r.phone)) r.phone = ''; if (r.parent_phone && !/^01\d{8,9}$/.test(r.parent_phone)) r.parent_phone = '';
+      r.dup = students.find(s => s.name === r.name && (!r.parent_phone || contact[s.id]?.parent_phone === r.parent_phone));
+      return r;
+    }).filter(r => r.name);
+    const box = document.getElementById('up'); box.hidden = false; f.hidden = true;
+    if (!items.length) { box.innerHTML = `<h2 class="h2">엑셀 업로드</h2><p class="empty">'이름' 열을 찾지 못했어요. 엑셀 양식을 받아 그 모양대로 채워 주세요.</p><div class="bar"><button class="btn" data-x>닫기</button></div>`; box.querySelector('[data-x]').onclick = () => box.hidden = true; return; }
+    const nNew = items.filter(r => !r.dup).length, bad = items.filter(r => r.badCls.length);
+    box.innerHTML = `<h2 class="h2">엑셀 업로드 확인 <small>새 학생 ${nNew}명, 이미 있는 학생 ${items.length - nNew}명(정보를 덮어써요)</small></h2>
+      ${bad.length ? `<p class="msg bad" style="margin-bottom:10px">반 이름을 못 찾은 줄이 ${bad.length}개 있어요: ${esc([...new Set(bad.flatMap(r => r.badCls))].join(', '))}. 그 반은 빼고 올려요. 반 이름은 '${esc(CLASSES[0] ? clsName(CLASSES[0].id) : '')}'처럼 써 주세요.</p>` : ''}
+      <div class="tbl-wrap" style="max-height:360px;overflow:auto"><table class="tbl"><thead><tr><th>이름</th><th>학교·학년</th><th>학부모 번호</th><th>반</th><th></th></tr></thead><tbody>
+      ${items.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc([r.school, r.grade].filter(Boolean).join(' · '))}</td><td class="num">${esc(fmtPhone(r.parent_phone))}</td>
+        <td>${r.classIds.filter(Boolean).map(id => `<span class="tag">${esc(clsName(id))}</span>`).join(' ')}${r.badCls.map(x => ` <span class="pill off">${esc(x)}?</span>`).join('')}</td><td>${r.dup ? '<span class="pill">덮어쓰기</span>' : '<span class="pill admin">새 학생</span>'}</td></tr>`).join('')}
+      </tbody></table></div><div class="bar" style="margin-top:14px"><button class="btn solid" data-go>${items.length}명 올리기</button><button class="btn" data-x>취소</button><p class="msg" data-m></p></div>`;
+    box.querySelector('[data-x]').onclick = () => box.hidden = true;
+    box.querySelector('[data-go]').onclick = async ev => {
+      ev.target.disabled = true; const m = box.querySelector('[data-m]'); m.textContent = '올리는 중…'; m.className = 'msg';
+      try {
+        const fresh = items.filter(r => !r.dup);
+        let made = [];
+        if (fresh.length) { const r = await sb.from('students').insert(fresh.map(x => ({ name: x.name, school: x.school || null, grade: x.grade || null }))).select('id'); if (r.error) throw r.error; made = r.data; }
+        fresh.forEach((x, i) => x.id = made[i].id);
+        for (const x of items.filter(r => r.dup)) { x.id = x.dup.id; const r = await sb.from('students').update({ school: x.school || x.dup.school, grade: x.grade || x.dup.grade, active: true }).eq('id', x.id); if (r.error) throw r.error; }
+        const cs = items.filter(x => x.phone || x.parent_phone).map(x => ({ student_id: x.id, phone: x.phone || contact[x.id]?.phone || null, parent_phone: x.parent_phone || contact[x.id]?.parent_phone || null }));
+        if (cs.length) { const r = await sb.from('student_contacts').upsert(cs); if (r.error) throw r.error; }
+        const ens = items.flatMap(x => [...new Set(x.classIds.filter(Boolean))].filter(c => !(cls[x.id] || []).includes(c)).map(class_id => ({ class_id, student_id: x.id })));
+        if (ens.length) { const r = await sb.from('enrollments').upsert(ens, { ignoreDuplicates: true }); if (r.error) throw r.error; }
+        toast(`${items.length}명을 올렸어요`); studentsView(main);
+      } catch (x) { m.textContent = x.message; m.className = 'msg bad'; ev.target.disabled = false; }
+    };
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  draw();
+}
+let XLSX_P = null;
+function loadXLSX() { return XLSX_P ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = () => ok(window.XLSX); s.onerror = () => { XLSX_P = null; no(new Error('엑셀 도구를 불러오지 못했어요')); }; document.head.appendChild(s); }); }
+async function readSheet(file) {
+  const X = await loadXLSX();
+  const buf = await file.arrayBuffer();
+  let wb;
+  if (/\.csv$/i.test(file.name)) {
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (text.includes('�')) text = new TextDecoder('euc-kr').decode(buf);   // 엑셀에서 저장한 한글 CSV
+    wb = X.read(text.replace(/^﻿/, ''), { type: 'string' });
+  } else wb = X.read(buf, { type: 'array' });
+  return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+}
+
+/* =========================================================
+   시험지·정답 (관리자)
+   ========================================================= */
+async function testsView(main, editId) {
+  const ok = live();
+  const head = chapHead('수업 준비', '', '시험지·정답', '시험지마다 정답과 배점을 등록해 두면, 반별 성적에서 답만 넣어도 자동으로 채점돼요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  const [t, r] = await Promise.all([sb.from('tests').select('*').order('created_at', { ascending: false }), sb.from('rounds').select('test_id')]);
+  if (!ok()) return;
+  if (t.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + t.error.message; return; }
+  const tests = t.data || [], used = {}; (r.data || []).forEach(x => used[x.test_id] = (used[x.test_id] || 0) + 1);
+  let q = '';
+  main.innerHTML = head + `<div class="stack"><div id="te"></div>
+    <div class="card"><div class="mat-tools"><input type="search" id="tq" placeholder="시험지 이름 검색" aria-label="시험지 검색"><span style="flex:1"></span><button class="btn sm solid" id="tadd">+ 시험지 추가</button></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>시험지</th><th>과목</th><th>문항</th><th>만점</th><th>쓴 회차</th><th>등록일</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div></div>`;
+  const tb = document.getElementById('tb');
+  const draw = () => {
+    const rows = tests.filter(x => matchQ(q, x.title, x.subject));
+    tb.innerHTML = rows.length ? rows.map(x => `<tr data-id="${x.id}"><td><b>${esc(x.title)}</b></td><td>${esc(x.subject || '') || '<span class="dim">-</span>'}</td>
+      <td class="num">${(x.answers || []).length}</td><td class="num">${fmtScore(testPoints(x).reduce((a, b) => a + b, 0))}</td><td class="num">${used[x.id] || 0}</td><td class="num dim">${fmtDay(x.created_at)}</td>
+      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="copy">복사</button><button class="btn sm danger" data-a="del"${used[x.id] ? ' disabled title="회차에서 쓰고 있어서 지울 수 없어요"' : ''}>삭제</button></div></td></tr>`).join('')
+      : `<tr><td colspan="7"><p class="empty">${tests.length ? '찾는 시험지가 없어요.' : "아직 시험지가 없어요. '시험지 추가'로 정답을 등록하세요."}</p></td></tr>`;
+  };
+  document.getElementById('tq').addEventListener('input', e => { q = e.target.value; draw(); });
+  document.getElementById('tadd').onclick = () => editor(null);
+  tb.addEventListener('click', async e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const x = tests.find(y => y.id === b.closest('tr').dataset.id);
+    if (b.dataset.a === 'edit') editor(x);
+    if (b.dataset.a === 'copy') editor({ ...x, id: null, title: x.title + ' (복사)' });
+    if (b.dataset.a === 'del') {
+      if (!await dialog({ title: '시험지 삭제', text: `'${x.title}'을(를) 지울까요?`, ok: '삭제', danger: true })) return;
+      const r = await sb.from('tests').delete().eq('id', x.id); if (r.error) return toast(r.error.message, 4000);
+      toast('지웠어요'); testsView(main);
+    }
+  });
+  function editor(x) {
+    const box = document.getElementById('te');
+    const st = { n: (x?.answers || []).length || 20, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5 };
+    box.innerHTML = `<form class="card" id="tf" novalidate><h2 class="h2">${x?.id ? '시험지 수정' : '시험지 추가'}${x?.id && used[x.id] ? ` <small>이미 ${used[x.id]}개 회차에서 쓰고 있어요. 정답을 고치면 저장할 때 그 회차들을 다시 채점해요.</small>` : ''}</h2>
+      <div class="row"><label class="f" style="grid-column:span 2">시험지 이름<input name="title" required value="${esc(x?.title || '')}" placeholder="예: 화학반응의 세계 복습 Test 4주차"></label>
+        <label class="f">과목<input name="subject" value="${esc(x?.subject || '')}" placeholder="예: 화학"></label>
+        <label class="f">문항 수<input name="n" type="number" min="1" max="100" value="${st.n}"></label></div>
+      <div class="row" style="margin-top:14px"><label class="f" style="grid-column:span 3">정답 한 번에 넣기 <input name="quick" class="mono" placeholder="예: 31425 24135 … (띄어쓰기는 무시해요. 두 자리 답이 있으면 쉼표로, 복수 정답은 2|4)" autocomplete="off"></label>
+        <label class="f">객관식 선지<select name="choices">${[4, 5].map(c => `<option${c === st.choices ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
+      <label class="tog" style="margin-top:14px"><input type="checkbox" name="usepts"${st.pts ? ' checked' : ''}> 문항마다 배점 따로 (끄면 100점 만점에 똑같이 나눠요)</label>
+      <div class="akey" id="akey"></div>
+      <div class="bar"><button class="btn solid" id="tf-go">저장</button><button type="button" class="btn" id="tf-x">닫기</button><p class="msg" id="tf-msg" role="status"></p></div></form>`;
+    const tf = document.getElementById('tf'), ak = document.getElementById('akey');
+    const msg = (t, k) => { const m = document.getElementById('tf-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
+    const sync = () => { st.ans = [...ak.querySelectorAll('input[data-k]')].map(i => i.value.trim()); if (st.pts) st.pts = [...ak.querySelectorAll('input[data-p]')].map(i => Number(i.value) || 0); };
+    const total = () => st.pts ? st.pts.reduce((a, b) => a + (Number(b) || 0), 0) : 100;
+    const paint = () => {
+      while (st.ans.length < st.n) st.ans.push(''); st.ans.length = st.n;
+      if (st.pts) { while (st.pts.length < st.n) st.pts.push(st.pts.at(-1) ?? 4); st.pts.length = st.n; }
+      ak.innerHTML = st.ans.map((a, i) => `<label class="ak"><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}</label>`).join('')
+        + `<p class="help ak-sum">입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num" id="ak-tot">${fmtScore(total())}</b>점</p>`;
+    };
+    paint();
+    tf.n.addEventListener('change', () => { sync(); st.n = Math.max(1, Math.min(100, +tf.n.value || 1)); tf.n.value = st.n; paint(); });
+    tf.quick.addEventListener('input', () => {
+      const filled = parseAns(tf.quick.value);
+      if (filled.length > st.n) { st.n = filled.length; tf.n.value = st.n; }
+      st.ans = filled.concat(st.ans.slice(filled.length)); paint();
+    });
+    tf.usepts.addEventListener('change', () => { sync(); st.pts = tf.usepts.checked ? Array(st.n).fill(Math.round(100 / st.n * 10) / 10) : null; paint(); });
+    ak.addEventListener('input', () => { sync(); const p = ak.querySelector('.ak-sum'); if (p) p.innerHTML = `입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num">${fmtScore(total())}</b>점`; });
+    document.getElementById('tf-x').onclick = () => { box.innerHTML = ''; };
+    tf.addEventListener('submit', async e => {
+      e.preventDefault(); sync();
+      const title = tf.title.value.trim(); if (!title) return msg('시험지 이름을 넣어 주세요.', 'bad');
+      const miss = st.ans.map((a, i) => a ? 0 : i + 1).filter(Boolean);
+      if (miss.length && !await dialog({ title: '정답이 비어 있어요', text: `${miss.slice(0, 10).join(', ')}${miss.length > 10 ? ' …' : ''}번 정답이 비어 있어요. 빈 문항은 아무도 맞히지 못한 걸로 채점돼요. 그대로 저장할까요?`, ok: '저장' })) return;
+      const row = { title, subject: tf.subject.value.trim() || null, choices: +tf.choices.value, answers: st.ans, points: st.pts };
+      const go = document.getElementById('tf-go'); go.disabled = true; msg('저장하는 중…');
+      const r = x?.id ? await sb.from('tests').update(row).eq('id', x.id) : await sb.from('tests').insert(row);
+      if (r.error) { msg(r.error.message, 'bad'); go.disabled = false; return; }
+      if (x?.id && used[x.id]) { msg('회차 다시 채점하는 중…'); await regradeTest({ id: x.id, ...row }); }
+      toast('시험지를 저장했어요'); testsView(main);
+    });
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' }); tf.title.focus({ preventScroll: true });
+  }
+  draw();
+  if (editId === 'new') document.getElementById('tadd').click();
+}
+async function regradeTest(t) {
+  const { data: rs } = await sb.from('rounds').select('id').eq('test_id', t.id);
+  const ids = (rs || []).map(r => r.id); if (!ids.length) return;
+  const { data: res } = await sb.from('results').select('*').in('round_id', ids);
+  const n = t.answers.length;
+  const rows = (res || []).filter(r => !r.absent).map(r => { const a = (r.answers || []).slice(0, n); while (a.length < n) a.push('');
+    return { ...r, answers: a, ...grade(t, a), updated_at: new Date().toISOString() }; });
+  if (rows.length) await sb.from('results').upsert(rows);
+}
+
+/* =========================================================
+   반별 성적: 반 목록 → 반(회차 목록) → 회차(답 입력)
+   ========================================================= */
+async function gradesView(main) {
+  const ok = live();
+  const head = chapHead('수업 진행', '', '반별 성적', ME.role === 'admin' ? '반을 골라 회차를 만들고 학생 답을 넣으면 자동으로 채점돼요.' : '담당 반의 회차를 만들고 학생 답을 넣어요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  await loadClasses();
+  let mine = CLASSES;
+  if (ME.role !== 'admin') { const { data } = await sb.from('class_staff').select('class_id').eq('user_id', ME.id); const ids = (data || []).map(x => x.class_id); mine = CLASSES.filter(c => ids.includes(c.id)); }
+  const [en, rd] = await Promise.all([sb.from('enrollments').select('class_id, students(active)'), sb.from('rounds').select('class_id, round_no, held_on').order('held_on', { ascending: false })]);
+  if (!ok()) return;
+  const nStu = {}; (en.data || []).forEach(e => { if (e.students?.active !== false) nStu[e.class_id] = (nStu[e.class_id] || 0) + 1; });
+  const nRd = {}, last = {}; (rd.data || []).forEach(r => { nRd[r.class_id] = (nRd[r.class_id] || 0) + 1; if (!last[r.class_id]) last[r.class_id] = r; });
+  if (!mine.length) { main.innerHTML = head + `<div class="lock">${ico('grid')}<b>담당 반이 없어요</b><p>선생님께 반 배정을 요청해 주세요.</p></div>`; return; }
+  main.innerHTML = head + `<div class="stack">${BRANCHES.map(b => { const cs = mine.filter(c => c.branch_id === b.id); if (!cs.length) return '';
+    return `<section><h2 class="sec-h">${esc(b.name)}</h2><div class="tiles">${cs.map(c => `<a class="tile cls-tile" href="#grades/${encodeURIComponent(c.id)}"><b>${esc(c.name)}</b>
+      <span>${esc(c.subject || '')}</span><span class="cls-meta num">학생 ${nStu[c.id] || 0}명 · ${nRd[c.id] || 0}회차${last[c.id] ? ` · 최근 ${fmtDay(last[c.id].held_on)}` : ''}</span></a>`).join('')}</div></section>`; }).join('')}</div>`;
+}
+
+async function classView(main, cid) {
+  const ok = live();
+  await loadClasses(); if (!ok()) return;
+  const c = CLASSES.find(x => x.id === cid);
+  const head = chapHead('반별 성적', '', c ? clsName(c.id) : '반', c?.subject || '');
+  if (!c) { main.innerHTML = head + '<p class="empty">반을 찾지 못했어요.</p>'; return; }
+  main.innerHTML = `<a class="back" href="#grades">‹ 반 목록</a>` + head + '<p class="empty">불러오는 중…</p>';
+  const [rd, en, ts] = await Promise.all([
+    sb.from('rounds').select('*, tests(title, answers, points)').eq('class_id', cid).order('round_no', { ascending: false }),
+    sb.from('enrollments').select('student_id, students(id, name, school, grade, active)').eq('class_id', cid),
+    sb.from('tests').select('id, title, answers').order('created_at', { ascending: false }),
+  ]);
+  if (!ok()) return;
+  if (rd.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + rd.error.message; return; }
+  const rounds = rd.data || [], studs = (en.data || []).map(e => e.students).filter(s => s && s.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const ids = rounds.map(r => r.id);
+  const { data: res } = ids.length ? await sb.from('results').select('round_id, score, absent, answers').in('round_id', ids) : { data: [] };
+  if (!ok()) return;
+  const by = {}; (res || []).forEach(r => (by[r.round_id] ||= []).push(r));
+  const tests = ts.data || [];
+  const nextNo = (rounds[0]?.round_no || 0) + 1;
+  main.innerHTML = `<a class="back" href="#grades">‹ 반 목록</a>` + head + `<div class="stack">
+    <form class="card" id="rf" novalidate><h2 class="h2">새 회차 <small>시험지를 고르고 만들면 바로 답 입력 화면으로 가요</small></h2>
+      ${tests.length ? `<div class="row"><label class="f" style="grid-column:span 2">시험지<select name="test">${tests.map(t => `<option value="${t.id}">${esc(t.title)} (${(t.answers || []).length}문항)</option>`).join('')}</select></label>
+        <label class="f">회차<input name="no" type="number" min="1" value="${nextNo}"></label><label class="f">시험 날짜<input name="day" type="date" value="${today()}"></label></div>
+      <div class="bar"><button class="btn solid">회차 만들기</button><p class="msg" id="rf-msg"></p></div>`
+      : `<p class="empty">등록된 시험지가 없어요. ${ME.role === 'admin' ? '<a href="#tests/new">시험지·정답</a>에서 먼저 정답을 등록하세요.' : '선생님께 시험지 등록을 요청해 주세요.'}</p>`}</form>
+    <div class="card"><h2 class="h2">회차 <small>${rounds.length}개</small></h2>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>회차</th><th>시험지</th><th>날짜</th><th>응시</th><th>평균</th><th>최고·최저</th><th></th></tr></thead><tbody>
+      ${rounds.length ? rounds.map(r => { const rs = (by[r.id] || []).filter(x => !x.absent && x.score != null), sc = rs.map(x => +x.score);
+        return `<tr><td class="num"><b>${r.round_no}회차</b></td><td>${esc(r.tests?.title || '')}</td><td class="num">${fmtDay(r.held_on)}</td><td class="num">${rs.length}/${studs.length}</td>
+          <td class="num">${sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-'}</td><td class="num dim">${sc.length ? `${fmtScore(Math.max(...sc))} · ${fmtScore(Math.min(...sc))}` : '-'}</td>
+          <td><div class="acts"><a class="btn sm${rs.length ? '' : ' solid'}" href="#grades/r/${r.id}">${rs.length ? '보기·수정' : '답 입력'}</a></div></td></tr>`; }).join('')
+        : '<tr><td colspan="7"><p class="empty">아직 회차가 없어요.</p></td></tr>'}</tbody></table></div></div>
+    <div class="card"><h2 class="h2">수강생 <small>${studs.length}명${ME.role === 'admin' ? ' · 학생 명부에서 반을 바꿀 수 있어요' : ''}</small></h2>
+      ${studs.length ? `<div class="chips">${studs.map(s => `<span class="chip">${esc(s.name)}${s.school ? ` <small class="dim">&nbsp;${esc(s.school)}</small>` : ''}</span>`).join('')}</div>` : `<p class="empty">이 반에 학생이 없어요.${ME.role === 'admin' ? ' <a href="#students">학생 명부</a>에서 넣어 주세요.' : ''}</p>`}</div></div>`;
+  const rf = document.getElementById('rf');
+  if (tests.length) rf.addEventListener('submit', async e => {
+    e.preventDefault();
+    const no = +rf.no.value; if (!(no > 0)) return;
+    if (rounds.some(r => r.round_no === no)) { document.getElementById('rf-msg').textContent = `${no}회차가 이미 있어요.`; document.getElementById('rf-msg').className = 'msg bad'; return; }
+    const r = await sb.from('rounds').insert({ class_id: cid, test_id: rf.test.value, round_no: no, held_on: rf.day.value || today() }).select('id').single();
+    if (r.error) { document.getElementById('rf-msg').textContent = r.error.message; document.getElementById('rf-msg').className = 'msg bad'; return; }
+    location.hash = '#grades/r/' + r.data.id;
+  });
+}
+
+async function roundView(main, rid) {
+  const ok = live();
+  main.innerHTML = '<p class="empty">불러오는 중…</p>';
+  const { data: r, error } = await sb.from('rounds').select('*, tests(*)').eq('id', rid).single();
+  await loadClasses();
+  if (!ok()) return;
+  if (error || !r) { main.innerHTML = chapHead('반별 성적', '', '회차', '') + '<p class="empty">회차를 찾지 못했어요.</p>'; return; }
+  const t = r.tests, n = (t.answers || []).length;
+  const [en, rs] = await Promise.all([
+    sb.from('enrollments').select('students(id, name, school, active)').eq('class_id', r.class_id),
+    sb.from('results').select('*').eq('round_id', rid),
+  ]);
+  if (!ok()) return;
+  const saved = {}; (rs.data || []).forEach(x => saved[x.student_id] = x);
+  const studs = (en.data || []).map(e => e.students).filter(s => s && (s.active || saved[s.id])).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const back = `<a class="back" href="#grades/${encodeURIComponent(r.class_id)}">‹ ${esc(clsName(r.class_id))}</a>`;
+  const head = chapHead(`${clsName(r.class_id)} · ${fmtDay(r.held_on)}`, '', `${r.round_no}회차 · ${t.title}`, '');
+  const st = {}; studs.forEach(s => { const v = saved[s.id]; st[s.id] = { text: v ? ansText(v.answers) : '', absent: !!v?.absent, dirty: false }; });
+  main.innerHTML = back + head + `<div class="stack">
+    <div class="kpis" id="rk"></div>
+    <div class="card"><h2 class="h2">답 입력 <small>${n}문항 · 답을 이어서 치면 돼요 (예: 31425 24135). 안 푼 문항은 점(.), 두 자리 답이 있으면 쉼표로 구분해요. Enter = 다음 학생</small></h2>
+      <p class="help mono key-line">정답 ${esc(ansText(t.answers))}</p>
+      ${studs.length ? `<div class="tbl-wrap"><table class="tbl ent"><thead><tr><th>이름</th><th>답</th><th>결시</th><th>맞은 수</th><th>점수</th></tr></thead><tbody>
+        ${studs.map(s => `<tr data-id="${s.id}"><td class="who"><b>${esc(s.name)}</b>${s.school ? `<small>${esc(s.school)}</small>` : ''}</td>
+          <td><input class="ans mono" data-ans value="${esc(st[s.id].text)}" autocomplete="off" spellcheck="false" aria-label="${esc(s.name)} 답"><div class="marks" data-marks></div></td>
+          <td><input type="checkbox" data-abs${st[s.id].absent ? ' checked' : ''} aria-label="${esc(s.name)} 결시"></td>
+          <td class="num" data-c></td><td class="num" data-s></td></tr>`).join('')}</tbody></table></div>
+        <div class="bar" style="margin-top:16px"><button class="btn solid" id="rsave">저장</button><p class="msg" id="rmsg" role="status"></p>
+          ${ME.role === 'admin' ? '<span style="flex:1"></span><button class="btn sm danger" id="rdel">회차 삭제</button>' : ''}</div>`
+        : '<p class="empty">이 반에 학생이 없어요.</p>'}</div>
+    <div class="card"><h2 class="h2">문항별 정답률 <small>막대는 선지별로 고른 비율, 파란 칸이 정답이에요</small></h2><div id="rstat"></div></div></div>`;
+  const tb = main.querySelector('.ent tbody');
+  const calc = () => {
+    const results = [];
+    studs.forEach(s => {
+      const tr = tb.querySelector(`tr[data-id="${s.id}"]`), v = st[s.id];
+      const a = parseAns(v.text, n), has = a.some(Boolean);
+      const g = grade(t, a);
+      tr.querySelector('[data-c]').textContent = v.absent ? '결시' : has ? `${g.correct}/${n}` : '';
+      tr.querySelector('[data-s]').textContent = v.absent || !has ? '' : fmtScore(g.score);
+      tr.querySelector('[data-marks]').innerHTML = has && !v.absent ? a.map((x, i) => `<i class="${isRight(t.answers[i], x) ? 'o' : x ? 'x' : 'e'}" title="${i + 1}번 ${x || '빈칸'}"></i>`).join('') : '';
+      tr.querySelector('[data-ans]').disabled = v.absent;
+      tr.classList.toggle('off', v.absent);
+      results.push({ student_id: s.id, answers: a, absent: v.absent, ...g, has });
+    });
+    const took = results.filter(x => !x.absent && x.has), sc = took.map(x => x.score);
+    document.getElementById('rk').innerHTML = `<div class="kpi"><span>응시</span><b class="num">${took.length}<small>/${studs.length}</small></b></div>
+      <div class="kpi"><span>평균</span><b class="num">${sc.length ? fmtScore(sc.reduce((p, q) => p + q, 0) / sc.length) : '-'}</b></div>
+      <div class="kpi"><span>최고</span><b class="num">${sc.length ? fmtScore(Math.max(...sc)) : '-'}</b></div>
+      <div class="kpi"><span>최저</span><b class="num">${sc.length ? fmtScore(Math.min(...sc)) : '-'}</b></div>`;
+    document.getElementById('rstat').innerHTML = statBlock(t, questionStats(t, took), 0);
+    return results;
+  };
+  if (!tb) { document.getElementById('rstat').innerHTML = '<p class="empty">아직 입력된 답안이 없어요.</p>'; return; }
+  tb.addEventListener('input', e => { const tr = e.target.closest('tr'); if (!tr) return; const v = st[tr.dataset.id];
+    if (e.target.matches('[data-ans]')) v.text = e.target.value; if (e.target.matches('[data-abs]')) v.absent = e.target.checked; v.dirty = true; calc(); });
+  tb.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-ans]')) { e.preventDefault(); const ins = [...tb.querySelectorAll('[data-ans]:not(:disabled)')]; const nx = ins[ins.indexOf(e.target) + 1]; if (nx) nx.focus(); else document.getElementById('rsave').focus(); } });
+  calc();
+  const dirty = () => studs.some(s => st[s.id].dirty);
+  const guard = e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', guard);
+  window.addEventListener('hashchange', () => window.removeEventListener('beforeunload', guard), { once: true });
+  document.getElementById('rsave').onclick = async ev => {
+    const results = calc(), m = document.getElementById('rmsg');
+    const now = new Date().toISOString();
+    const up = results.filter(x => x.absent || x.has).map(x => ({ round_id: rid, student_id: x.student_id, answers: x.absent ? [] : x.answers, absent: x.absent, correct: x.absent ? null : x.correct, score: x.absent ? null : x.score, updated_at: now }));
+    const clear = results.filter(x => !x.absent && !x.has && saved[x.student_id]).map(x => x.student_id);
+    ev.target.disabled = true; m.textContent = '저장하는 중…'; m.className = 'msg';
+    try {
+      if (up.length) { const q = await sb.from('results').upsert(up); if (q.error) throw q.error; }
+      if (clear.length) { const q = await sb.from('results').delete().eq('round_id', rid).in('student_id', clear); if (q.error) throw q.error; }
+      studs.forEach(s => { st[s.id].dirty = false; }); up.forEach(x => saved[x.student_id] = x); clear.forEach(id => delete saved[id]);
+      m.textContent = `저장했어요 · ${new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`; m.className = 'msg ok';
+    } catch (x) { m.textContent = x.message; m.className = 'msg bad'; }
+    ev.target.disabled = false;
+  };
+  const del = document.getElementById('rdel');
+  if (del) del.onclick = async () => {
+    if (!await dialog({ title: '회차 삭제', text: `${r.round_no}회차와 입력한 답안을 모두 지울까요? 되돌릴 수 없어요.`, ok: '삭제', danger: true })) return;
+    const q = await sb.from('rounds').delete().eq('id', rid); if (q.error) return toast(q.error.message, 4000);
+    studs.forEach(s => { st[s.id].dirty = false; }); toast('회차를 지웠어요'); location.hash = '#grades/' + encodeURIComponent(r.class_id);
+  };
+}
+
+/* ---------- 홈: 최근 회차 · 정답률 낮은 문항 ---------- */
+async function homeDashboard(el) {
+  if (ACAD_OK === false) return;
+  const ok = live();
+  const { data: rounds, error } = await sb.from('rounds').select('*, tests(*)').order('held_on', { ascending: false }).order('created_at', { ascending: false }).limit(8);
+  ACAD_OK = !error;
+  if (error || !ok()) return;
+  await loadClasses();
+  const ids = (rounds || []).map(r => r.id);
+  const [{ data: res }, { data: en }] = await Promise.all([
+    ids.length ? sb.from('results').select('*').in('round_id', ids) : Promise.resolve({ data: [] }),
+    sb.from('enrollments').select('class_id, students(active)'),
+  ]);
+  if (!ok()) return;
+  const by = {}; (res || []).forEach(r => (by[r.round_id] ||= []).push(r));
+  const nStu = {}; (en || []).forEach(e => { if (e.students?.active !== false) nStu[e.class_id] = (nStu[e.class_id] || 0) + 1; });
+  const withData = (rounds || []).filter(r => (by[r.id] || []).some(x => !x.absent)).slice(0, 4);
+  el.innerHTML = `<section class="card dash"><div class="dash-h"><h2 class="h2">최근 회차</h2><a href="#grades">반별 성적 ›</a></div>
+      ${rounds?.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>반</th><th>회차</th><th>시험지</th><th>날짜</th><th>응시</th><th>평균</th><th>학부모 발송</th><th></th></tr></thead><tbody>
+      ${rounds.map(r => { const rs = (by[r.id] || []).filter(x => !x.absent && x.score != null), sc = rs.map(x => +x.score);
+        return `<tr><td>${esc(clsName(r.class_id))}</td><td class="num">${r.round_no}회차</td><td>${esc(r.tests?.title || '')}</td><td class="num dim">${fmtDay(r.held_on)}</td>
+          <td class="num">${rs.length}/${nStu[r.class_id] || 0}</td><td class="num">${sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-'}</td>
+          <td>${r.sent_at ? '<span class="pill admin">보냄</span>' : '<span class="pill">안 보냄</span>'}</td>
+          <td><div class="acts"><a class="btn sm" href="#grades/r/${r.id}">${rs.length ? '보기' : '답 입력'}</a></div></td></tr>`; }).join('')}</tbody></table></div>`
+      : `<p class="empty">아직 회차가 없어요. <a href="#grades">반별 성적</a>에서 첫 회차를 만들어 보세요.</p>`}</section>
+    ${withData.length ? `<h2 class="sec-h" style="margin-top:28px">시험별 정답률 낮은 5문항</h2><div class="dash-grid">${withData.map(r => {
+      const took = (by[r.id] || []).filter(x => !x.absent);
+      return `<section class="card"><div class="dash-h"><h3 class="h3">${esc(r.tests.title)}<small>${esc(clsName(r.class_id))} · ${r.round_no}회차 · ${fmtDay(r.held_on)}</small></h3><a href="#grades/r/${r.id}">전체 ›</a></div>${statBlock(r.tests, questionStats(r.tests, took), 5)}</section>`; }).join('')}</div>` : ''}`;
 }
 
 /* ===== 시작 ===== */
