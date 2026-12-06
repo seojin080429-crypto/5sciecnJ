@@ -344,8 +344,8 @@ label.btn{cursor:pointer}
 .rp-card{padding:20px}
 .trend{width:100%;height:auto;display:block}
 .trend .g{stroke:var(--line);stroke-width:1}
-.trend .ax{font-size:11px;fill:var(--ink-3)}
-.trend .lb{font-size:12px;font-weight:600;fill:var(--link)}
+.trend .ax{font-size:12px;fill:var(--ink-3)}
+.trend .lb{font-size:13px;font-weight:600;fill:var(--accent)}
 .trend polyline{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
 .trend polyline.me{stroke:var(--accent)}
 .trend polyline.avg{stroke:var(--ink-3);stroke-dasharray:4 4;stroke-width:1.5}
@@ -550,7 +550,8 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .rq-a em{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-left:8px}
 .wbs{display:grid;gap:7px}
 .wb{display:grid;grid-template-columns:28px 1fr 44px 40px;gap:10px;align-items:center;font-size:13px}
-.wb.unit{grid-template-columns:minmax(90px,140px) 1fr 44px 64px}
+.wb.unit{grid-template-columns:1fr auto auto;row-gap:6px}
+.wb.unit .wb-bar{grid-row:2;grid-column:1/-1}
 .wb-no{color:var(--ink-3);font-size:12px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wb.unit .wb-no{text-align:left;color:var(--ink);font-size:14px}
 .wb-bar{height:10px;border-radius:5px;background:var(--sunken);overflow:hidden}
@@ -1730,7 +1731,7 @@ async function reportPage() {
 }
 /* 꺾은선 그래프: pts = [{x, v, v2?, tag?}] */
 function lineChart(pts, { min = 0, max = 100, invert = false, label = v => v } = {}) {
-  const W = 600, H = 190, P = 30, n = pts.length, xs = i => P + (W - 2 * P) * (n === 1 ? .5 : i / (n - 1));
+  const W = 420, H = 200, P = 30, n = pts.length, xs = i => P + (W - 2 * P) * (n === 1 ? .5 : i / (n - 1));
   const span = Math.max(1, max - min), ys = v => { const r = (Number(v) - min) / span; return invert ? P + (H - 2 * P) * r : H - P - (H - 2 * P) * r; };
   const line = (k, cls) => { const s = pts.map((p, i) => p[k] != null ? `${xs(i)},${ys(p[k])}` : null).filter(Boolean); return s.length > 1 ? `<polyline class="${cls}" points="${s.join(' ')}"/>` : ''; };
   const grid = invert ? [min, Math.round((min + max) / 2), max] : [min, Math.round((min + max) / 2), max];
