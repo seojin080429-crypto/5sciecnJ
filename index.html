@@ -975,6 +975,7 @@ async function studentsView(main) {
         <button type="button" class="btn sm" id="tpl">${ico('down')}엑셀 양식</button>
         <label class="btn sm" for="upf">${ico('up')}엑셀 업로드</label><input type="file" id="upf" accept=".xlsx,.xls,.csv" hidden>
         <button type="button" class="btn sm solid" id="add">+ 학생 추가</button></div>
+      <p class="help" style="margin-top:10px">여러 명을 한 번에 넣으려면 '엑셀 양식'을 받아 한 줄에 한 명씩 채우고 '엑셀 업로드'로 올리세요. 올리기 전에 확인 화면이 떠요.</p>
       <p class="help" id="s-n" style="margin:10px 0 4px"></p>
       <div class="tbl-wrap"><table class="tbl st"><thead><tr><th>이름</th><th>수강 반</th><th>학교</th><th>학년</th><th>학부모 번호</th><th>학생 번호</th><th>등록일</th><th></th></tr></thead><tbody id="sb"></tbody></table></div></div></div>`;
   const f = document.getElementById('sf'), tb = document.getElementById('sb');
@@ -1042,11 +1043,22 @@ async function studentsView(main) {
   });
 
   /* 엑셀 양식·업로드 */
-  document.getElementById('tpl').onclick = () => {
-    const ex = CLASSES[0] ? clsName(CLASSES[0].id) : '부천 화학';
-    const csv = '﻿이름,학교,학년,학생 번호,학부모 번호,수강 반\n' + `홍길동,만성중,중3,010-1234-5678,010-8765-4321,${ex}\n`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = '학생명부_양식.csv'; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  document.getElementById('tpl').onclick = async () => {
+    let X; try { X = await loadXLSX(); } catch (x) { toast(x.message, 4000); return; }
+    const names = CLASSES.map(c => clsName(c.id));
+    const ex = names[0] || '부천 화학';
+    const ws = X.utils.aoa_to_sheet([
+      ['이름', '학교', '학년', '학생 번호', '학부모 번호', '수강 반'],
+      ['(예시) 홍길동', '만성중', '중3', '010-1234-5678', '010-8765-4321', ex],
+      ['(예시) 김철수', '중흥중', '중3', '', '010-2222-3333', names.slice(0, 2).join(', ') || ex],
+    ]);
+    ws['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 7 }, { wch: 15 }, { wch: 15 }, { wch: 28 }];
+    const help = X.utils.aoa_to_sheet([['수강 반에 쓸 수 있는 이름 (여러 반이면 쉼표로 구분)'], ...names.map(n => [n]), [], ['(예시)로 시작하는 줄은 올릴 때 자동으로 빠져요.'], ['이름만 있어도 돼요. 번호는 010-0000-0000 또는 숫자만.']]);
+    help['!cols'] = [{ wch: 48 }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '학생'); X.utils.book_append_sheet(wb, help, '반 이름·도움말');
+    const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = '학생명부_양식.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
   document.getElementById('upf').addEventListener('change', async e => {
     const file = e.target.files[0]; e.target.value = ''; if (!file) return;
@@ -1071,7 +1083,7 @@ async function studentsView(main) {
       if (r.phone && !/^01\d{8,9}$/.test(r.phone)) r.phone = ''; if (r.parent_phone && !/^01\d{8,9}$/.test(r.parent_phone)) r.parent_phone = '';
       r.dup = students.find(s => s.name === r.name && (!r.parent_phone || contact[s.id]?.parent_phone === r.parent_phone));
       return r;
-    }).filter(r => r.name);
+    }).filter(r => r.name && !/^\(예시\)/.test(r.name));
     const box = document.getElementById('up'); box.hidden = false; f.hidden = true;
     if (!items.length) { box.innerHTML = `<h2 class="h2">엑셀 업로드</h2><p class="empty">'이름' 열을 찾지 못했어요. 엑셀 양식을 받아 그 모양대로 채워 주세요.</p><div class="bar"><button class="btn" data-x>닫기</button></div>`; box.querySelector('[data-x]').onclick = () => box.hidden = true; return; }
     const nNew = items.filter(r => !r.dup).length, bad = items.filter(r => r.badCls.length);
