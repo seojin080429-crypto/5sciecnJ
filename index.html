@@ -1924,7 +1924,7 @@ async function smsView(main, rid) {
       <section class="card"><h2 class="h2"><span class="step num">1</span>템플릿 고르기</h2><div class="tpls" id="tpls"></div></section>
       <section class="card"><h2 class="h2"><span class="step num">2</span>받는 학생</h2>
         <div class="pk-row"><div id="pksum" class="pk-sum"></div><button type="button" class="btn" id="pkbtn">학생 선택</button>
-          <label class="f pk-tgt">받는 사람<select id="ntgt"><option value="parent">학부모</option><option value="student">학생</option></select></label></div></section>
+          <label class="f pk-tgt">받는 사람<select id="ntgt"><option value="parent">학부모</option><option value="student">학생</option><option value="both">학생·학부모 둘 다</option></select></label></div></section>
       <section class="card"><h2 class="h2"><span class="step num">3</span>내용 채우기</h2><div id="nfields" class="nfields"></div></section>
       <section class="card"><h2 class="h2"><span class="step num">4</span>보내기 <small id="nsum"></small></h2>
         <p class="help" style="margin-bottom:12px">${/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? "'문자'를 누르면 번호와 내용이 채워진 채 문자 앱이 열려요." : "PC에서는 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요. 휴대폰으로 이 화면을 열면 '문자' 버튼으로 바로 보낼 수 있어요."}</p>
@@ -1946,7 +1946,11 @@ async function smsView(main, rid) {
   const rd = () => st.rounds.find(r => r.id === st.v.round);
   const valsFor = s => ({ ...st.v, 이름: s ? s.name : '홍길동', 반: clsName(st.cls), 시험: st.test ? `${rd()?.round_no}회차 ${st.test.title}` : '', 평균: avg(),
     ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : '') });
-  const phoneOf = s => st.target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone;
+  const targets = () => st.target === 'both' ? ['student','parent'] : [st.target];
+  const phoneOf = (s,target) => digits(target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone);
+  const recipientRows = () => st.studs.filter(eligible).flatMap(s => targets().map(target => ({s,target,ph:phoneOf(s,target)})));
+  const targetLabel = target => target === 'parent' ? '학부모' : '학생';
+  const sentKey = (id,target) => [st.tpl,st.tpl==='test'?st.v.round:'',id,target].join('|');
   const eligible = s => st.pick.has(s.id) && (st.tpl !== 'test' || !!st.res[s.id]);
 
   function drawTpls() {
@@ -1970,12 +1974,13 @@ async function smsView(main, rid) {
     if (!st.cls) { $('nlist').innerHTML = "<p class=\"empty\">'학생 선택'에서 반과 학생을 먼저 골라 주세요.</p>"; $('nsum').textContent = ''; return; }
     if (!rows.length) { $('nlist').innerHTML = `<p class="empty">${st.tpl === 'test' ? '고른 학생 중 이 회차에 답을 입력한 학생이 없어요.' : '고른 학생이 없어요.'}</p>`; $('nsum').textContent = ''; return; }
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    $('nlist').innerHTML = rows.map(s => { const ph = phoneOf(s), body = buildNotice(tpl(), valsFor(s), cfg), sent = st.tpl === 'test' ? st.res[s.id]?.sent_at : st.sent.has(s.id);
-      return `<div class="nrow" data-id="${s.id}"><b class="nm">${esc(s.name)}</b>
+    const recipients=recipientRows();
+    $('nlist').innerHTML = recipients.map(({s,target,ph}) => { const body = buildNotice(tpl(), valsFor(s), cfg), sent = st.sent.has(sentKey(s.id,target));
+      return `<div class="nrow" data-id="${s.id}" data-target="${target}"><b class="nm">${esc(s.name)} <small>${targetLabel(target)}</small></b>
         <span class="num dim">${ph ? esc(fmtPhone(ph)) : '<span class="pill off">번호 없음</span>'}</span>${st.tpl === 'test' ? `<span class="num">${esc(scoreOf(s.id).점수)}${scoreOf(s.id).점수 && scoreOf(s.id).점수 !== '결시' ? '점' : ''}</span>` : ''}
         <span class="sent">${sent ? '<span class="pill admin">보냄</span>' : ''}</span>
         <span class="acts">${ph && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}<button class="btn sm" data-a="copy">복사</button><button class="btn sm" data-a="view">미리보기</button></span></div>`; }).join('');
-    $('nsum').textContent = `${rows.length}명 · 번호 없는 학생 ${rows.filter(s => !phoneOf(s)).length}명`;
+    $('nsum').textContent = `학생 ${rows.length}명 · 수신 대상 ${recipients.length}건 · 번호 없음 ${recipients.filter(x=>!x.ph).length}건`;
   }
   let pvSid = null;
   function drawPreview() {
@@ -2014,26 +2019,30 @@ async function smsView(main, rid) {
   $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
   $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value; if (k === 'round') loadRound(); else redraw(); });
   const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('복사했어요'); return true; } catch (x) { toast('복사하지 못했어요. 미리보기 글자를 길게 눌러 복사해 주세요.', 4000); return false; } };
-  const markSent = async ids => {
-    const rows = ids.map(id => st.studs.find(x => x.id === id)).filter(Boolean).map(x => ({ class_id: st.cls, student_id: x.id, template: tpl().name, target: st.target === 'parent' ? '학부모' : '학생', phone: phoneOf(x) || null, body: buildNotice(tpl(), valsFor(x), cfg) }));
-    if (rows.length) sb.from('message_log').insert(rows).then(() => {}, () => {});
-    if (st.tpl === 'test') {
-      const at = new Date().toISOString(), ok2 = ids.filter(id => st.res[id]);
-      if (ok2.length) { await sb.from('results').update({ sent_at: at }).eq('round_id', st.v.round).in('student_id', ok2); ok2.forEach(id => st.res[id].sent_at = at); }
-      const r = rd(); if (r && !r.sent_at) { r.sent_at = at; await sb.from('rounds').update({ sent_at: at }).eq('id', r.id); }
-    } else ids.forEach(id => st.sent.add(id));
-    drawList();
+  const markSent = async entries => {
+    const valid=entries.filter(x=>x.ph);
+    const rows=valid.map(({s,target,ph})=>({class_id:st.cls,student_id:s.id,template:tpl().name,target:targetLabel(target),phone:ph,body:buildNotice(tpl(),valsFor(s),cfg)}));
+    if(!rows.length)return;
+    const {error}=await sb.from('message_log').insert(rows);
+    if(error){toast('발송 기록을 저장하지 못했어요: '+error.message,4000);return;}
+    valid.forEach(({s,target})=>st.sent.add(sentKey(s.id,target)));
+    if(st.tpl==='test'){
+      const at=new Date().toISOString(),ids=[...new Set(valid.map(x=>x.s.id))].filter(id=>st.res[id]);
+      if(ids.length){const r=await sb.from('results').update({sent_at:at}).eq('round_id',st.v.round).in('student_id',ids);if(r.error){toast(r.error.message,4000);}else ids.forEach(id=>st.res[id].sent_at=at);}
+      const r=rd();if(r&&!r.sent_at){const z=await sb.from('rounds').update({sent_at:at}).eq('id',r.id);if(!z.error)r.sent_at=at;}
+    }
+    if(ok())drawList();
   };
-  $('nlist').addEventListener('click', async e => {
-    const b = e.target.closest('[data-a]'); if (!b) return;
-    const s = st.studs.find(x => x.id === b.closest('.nrow').dataset.id), body = buildNotice(tpl(), valsFor(s), cfg);
-    if (b.dataset.a === 'view') { pvSid = s.id; drawPreview(); if (innerWidth < 980) $('pv').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-    if (b.dataset.a === 'sms') markSent([s.id]);
-    if (b.dataset.a === 'copy' && await copy(body)) markSent([s.id]);
+  $('nlist').addEventListener('click',async e=>{
+    const b=e.target.closest('[data-a]');if(!b)return;
+    const row=b.closest('.nrow'),s=st.studs.find(x=>x.id===row.dataset.id),target=row.dataset.target;if(!s)return;
+    const ph=phoneOf(s,target),body=buildNotice(tpl(),valsFor(s),cfg);
+    if(b.dataset.a==='view'){pvSid=s.id;drawPreview();if(innerWidth<980)$('pv').scrollIntoView({behavior:'smooth',block:'center'});}
+    if(b.dataset.a==='sms')markSent([{s,target,ph}]);
+    if(b.dataset.a==='copy'&&await copy(body))markSent([{s,target,ph}]);
   });
-  $('ncopy').onclick = async () => {
-    const rows = st.studs.filter(eligible); if (!rows.length) return toast('보낼 학생을 골라 주세요');
-    if (await copy(rows.map(s => `▶ ${s.name} (${fmtPhone(phoneOf(s) || '') || '번호 없음'})\n${buildNotice(tpl(), valsFor(s), cfg)}`).join('\n\n'))) markSent(rows.map(s => s.id));
+  $('ncopy').onclick=async()=>{const rows=recipientRows();if(!rows.length)return toast('보낼 학생을 골라 주세요');
+    if(await copy(rows.map(({s,target,ph})=>`▶ ${s.name} · ${targetLabel(target)} (${fmtPhone(ph)||'번호 없음'})\n${buildNotice(tpl(),valsFor(s),cfg)}`).join('\n\n')))markSent(rows);
   };
   const cf = $('cf');
   cf.contact.addEventListener('input', () => { cf.contact.value = liveFmt(cf.contact.value); });
