@@ -2779,7 +2779,20 @@ async function boot(session) {
   shell();
 }
 window.addEventListener('hashchange', () => { if (ME) route(); });
+/* 직원은 설치형 앱으로만 로그인 (정서진 결정 2026-12-06). 첫 설치 파일이 Releases에 올라가 확인되면 false로 바꿔요.
+   웹(GitHub Pages)에는 학생·학부모 성적표 링크만 남아요. */
+const STAFF_WEB_LOGIN = true;
+const APP_DOWNLOAD = 'https://github.com/seojin080429-crypto/5sciecnJ/releases/latest';
+function appOnlyPage() {
+  app.innerHTML = `<div class="gate"><div class="gate-card">
+    ${logoImg('5CIENCE 오준석T · 언제나 네 곁에, 과학의 Here O.', 'gate-logo')}
+    <h1 class="gate-title">운영실</h1><p class="gate-sub">운영실은 이제 5CIENCE 설치형 앱에서 로그인해요.</p>
+    <a class="btn solid wide" href="${APP_DOWNLOAD}" target="_blank" rel="noopener" style="justify-content:center;margin-top:8px">Windows 앱 내려받기</a>
+    <p class="help">처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 설치 뒤에는 앱이 알아서 새 버전으로 바뀌어요.</p>
+  </div></div>`;
+}
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
+else if (!DESK && !STAFF_WEB_LOGIN) appOnlyPage();
 else sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') setTimeout(() => boot(session), 0);
 });
