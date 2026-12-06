@@ -1,12 +1,6 @@
 name: Windows desktop preview
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-uphn8c]
-    paths:
-      - 'desktop/**'
-      - 'index.html'
-      - '.github/workflows/desktop-windows.yml'
 permissions:
   contents: read
 concurrency:
