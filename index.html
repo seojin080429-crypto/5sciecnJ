@@ -325,7 +325,7 @@ const TEMP_PW = '1234';   // 계정 만들기·비밀번호 초기화 때 쓰는
    보이는 것만 막는 게 아니라 데이터는 DB의 RLS가 따로 막아요. */
 const NAV = [
   ['home',     '',          '홈',            'home',   ['admin','ta'], 1],
-  ['files',    '수업 준비',  '자료실',         'folder', ['admin','ta'], 1],
+  ['files',    '수업 준비',  '자료실',         'folder', ['admin','ta'], 0],
   ['bank',     '수업 준비',  '문제은행',       'bank',   ['admin'],      0],
   ['exam',     '수업 준비',  '시험지 작업장',   'exam',   ['admin'],      0],
   ['sheets',   '수업 준비',  '양식 인쇄',       'print',  ['admin','ta'], 0],
@@ -431,7 +431,7 @@ function route() {
   if (k === 'profile') return profileView(main);
   if (k === 'admin') return adminView(main);
   if (k === 'home') return homeView(main);
-  if (k === 'files') return filesView(main);
+  if (k === 'files' && navOf('files')[5]) return filesView(main);   // DB(004) 반영 후 메뉴 값을 1로
   const n = navOf(k);
   main.innerHTML = chapHead(n[1] || '운영실', '', n[2], '') + `<div class="lock">${ico(n[3])}<b>준비 중인 화면이에요</b><p>기존 운영실에서 다음 단계에 옮겨 올 거예요.</p></div>`;
 }
