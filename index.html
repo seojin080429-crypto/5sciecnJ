@@ -587,6 +587,49 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .cln-acts{margin:0;gap:6px}.cln-acts .sp{flex:1}
 .cln-pv{max-height:220px;overflow:auto;margin:0}
 @media (max-width:640px){.cln-row{grid-template-columns:1fr auto}.cln-row .att-seg{grid-column:1/-1;order:3}.cln-row .as{padding:6px 9px;font-size:12px}}
+
+/* ===== 반 고르기 (타일) ===== */
+.cp-native{display:none!important}
+.cp-trig{display:flex;align-items:center;gap:8px;width:100%;min-width:0;height:44px;padding:0 12px 0 14px;border-radius:var(--r-sm);border:1px solid var(--hair);background:var(--surface);color:var(--ink);font:300 16px/1 var(--font);letter-spacing:-.01em;cursor:pointer;text-align:left}
+:root[data-theme=dark] .cp-trig{background:var(--surface-2)}
+.cp-trig:hover{border-color:var(--accent)}
+.cp-trig:focus-visible{outline:none;border-color:var(--primary-focus);box-shadow:0 0 0 3px var(--sel)}
+.cp-trig.pill{height:36px;border-radius:var(--pill);max-width:240px;font-size:14px}
+.cp-trig b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-trig .cp-ph{color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-br{font-family:var(--mono);font-size:12px;color:var(--bc,var(--ink-2));white-space:nowrap}
+.cp-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--bc)}
+.cp-dot+.cp-br{color:var(--ink-2)}
+.cp-chev{flex:none;width:16px;height:16px;margin-left:auto;color:var(--ink-3)}
+.cp-veil{position:fixed;inset:0;z-index:200}
+.cp-pop{position:fixed;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:0 18px 50px rgba(3,7,16,.22);overflow:hidden;animation:cpIn .14s ease-out}
+:root[data-theme=dark] .cp-pop{background:#0b111c;border-color:#262c36;box-shadow:0 18px 50px rgba(0,0,0,.6)}
+@keyframes cpIn{from{opacity:0;transform:translateY(-4px)}}
+.cp-q{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);color:var(--ink-3)}
+.cp-q svg{width:18px;height:18px;flex:none}
+.cp-q input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:300 16px var(--font);outline:none;height:28px}
+.cp-body{overflow:auto;padding:14px 16px 16px;display:grid;gap:16px}
+.cp-sp{display:flex;gap:6px;flex-wrap:wrap}
+.cp-chip{font-family:var(--mono);font-size:13px;padding:7px 14px;border-radius:var(--pill);border:1px solid var(--hair);background:transparent;color:var(--ink);cursor:pointer}
+.cp-chip:hover{border-color:var(--accent)}
+.cp-chip.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.cp-g h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:400 12px var(--mono);letter-spacing:.04em;color:var(--ink-2)}
+.cp-g h4 i{width:8px;height:8px;border-radius:50%;background:var(--bc)}
+.cp-g h4 small{color:var(--ink-3);font-size:11px}
+.cp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.cp-opt{position:relative;display:grid;gap:2px;text-align:left;padding:10px 12px 10px 15px;border-radius:var(--r-sm);border:1px solid var(--line);background:color-mix(in srgb,var(--bc) 6%,transparent);color:var(--ink);cursor:pointer;overflow:hidden;transition:border-color .12s,background .12s}
+.cp-opt::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--bc)}
+.cp-opt b{font-weight:400;font-size:15px;line-height:1.3}
+.cp-opt small{font:11px var(--mono);color:var(--ink-3)}
+.cp-opt:hover,.cp-opt:focus-visible{outline:none;border-color:var(--bc);background:color-mix(in srgb,var(--bc) 13%,transparent)}
+.cp-opt.on{border-color:var(--bc);background:var(--bc);color:#fff}
+.cp-opt.on small{color:rgba(255,255,255,.8)}
+.cp-opt.on::before{background:rgba(255,255,255,.5)}
+.cp-none{margin:0;color:var(--ink-3);font-size:14px}
+.cp-veil.sheet{background:var(--veil);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.cp-veil.sheet .cp-pop{left:0;right:0;bottom:0;max-height:80vh;border-radius:18px 18px 0 0;animation:cpUp .18s ease-out}
+@keyframes cpUp{from{transform:translateY(30px);opacity:0}}
+.cp-veil.sheet .cp-grid{grid-template-columns:1fr 1fr}
 </style>
 </head>
 <body>
@@ -910,7 +953,7 @@ async function filesView(main) {
         <div class="row two"><label class="f" id="mf-title">제목<input name="title" required autocomplete="off"></label>
           <label class="f">분류<input name="category" list="mat-cats" value="수업 자료" autocomplete="off"><datalist id="mat-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label></div>
         <div class="row two"><label class="f">메모 (선택)<input name="note" autocomplete="off" placeholder="예: 3단원 개념 정리, 인쇄용"></label>
-          <label class="f">보여 줄 반<select name="class_id">${clsOpts('')}</select></label></div>
+          <label class="f">보여 줄 반<select name="class_id" data-cls>${clsOpts('')}</select></label></div>
       </div>
       <div class="bar" style="margin-top:16px"><button class="btn solid" id="mf-go">올리기</button><button type="button" class="btn" id="mf-x" hidden>수정 취소</button><p class="msg" id="mf-msg" role="status"></p></div></form>` : '';
   main.innerHTML = head + `<div class="stack">${form}
@@ -1245,7 +1288,7 @@ async function studentsView(main) {
     <div class="card" id="up" hidden></div>
     <div class="card"><div class="mat-tools">
         <input type="search" id="sq" placeholder="이름·학교·번호 (초성 검색 가능)" aria-label="학생 검색">
-        <select id="sc" class="sel-pill" aria-label="반으로 거르기"><option value="">모든 반</option><option value="-">반 없음</option>${CLASSES.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select>
+        <select id="sc" class="sel-pill" data-cls aria-label="반으로 거르기"><option value="">모든 반</option><option value="-">반 없음</option>${CLASSES.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select>
         <label class="tog"><input type="checkbox" id="soff"> 퇴원생 보기</label>
         <span style="flex:1"></span>
         <button type="button" class="btn sm" id="tpl">${ico('down')}엑셀 양식</button>
@@ -1976,12 +2019,70 @@ async function fetchAll(make) {
   for (;;) { const { data, error } = await make().range(from, from + 999); if (error) throw error; out = out.concat(data || []); if (!data || data.length < 1000) return out; from += 1000; }
 }
 
+/* ---------- 반 고르기: 기본 목록 대신 지점별 색 타일 (select[data-cls]에 자동 적용) ---------- */
+const SEL_VAL = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+const CHEV = '<svg class="cp-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+let CP_CLOSE = null;
+function clsPicker(sel) {
+  if (sel.dataset.cp) return; sel.dataset.cp = '1';
+  const btn = document.createElement('button'); btn.type = 'button';
+  btn.className = 'cp-trig' + (sel.classList.contains('sel-pill') ? ' pill' : '');
+  btn.setAttribute('aria-haspopup', 'dialog'); if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
+  sel.classList.add('cp-native'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true'); sel.before(btn);
+  const draw = () => { const c = CLASSES.find(x => x.id === sel.value), o = sel.selectedOptions[0];
+    btn.innerHTML = (c ? `<i class="cp-dot" style="--bc:${brColor(c.branch_id)}"></i><span class="cp-br">${esc(brShort(c.branch_id))}</span><b>${esc(c.name)}</b>`
+      : `<span class="cp-ph">${esc(o ? o.textContent : '반 선택')}</span>`) + CHEV; };
+  Object.defineProperty(sel, 'value', { configurable: true, get() { return SEL_VAL.get.call(this); }, set(v) { SEL_VAL.set.call(this, v); draw(); } });
+  sel.focus = () => btn.focus();
+  sel.addEventListener('change', draw);
+  btn.addEventListener('click', e => { e.preventDefault(); openClsPicker(sel, btn); });
+  draw();
+}
+function openClsPicker(sel, btn) {
+  if (CP_CLOSE) CP_CLOSE();
+  const opts = [...sel.options], cOf = v => CLASSES.find(c => c.id === v);
+  const special = opts.filter(o => !cOf(o.value));
+  const groups = BRANCHES.map(b => [b, opts.filter(o => cOf(o.value)?.branch_id === b.id)]).filter(g => g[1].length);
+  const veil = document.createElement('div'); veil.className = 'cp-veil';
+  veil.innerHTML = `<div class="cp-pop" role="dialog" aria-label="반 고르기">
+    ${opts.length > 8 ? `<div class="cp-q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" placeholder="반 이름이나 지점으로 찾기" aria-label="반 찾기" autocomplete="off"></div>` : ''}
+    <div class="cp-body">${special.length ? `<div class="cp-sp">${special.map(o => `<button type="button" class="cp-chip${o.value === sel.value ? ' on' : ''}" data-v="${esc(o.value)}">${esc(o.textContent)}</button>`).join('')}</div>` : ''}
+      ${groups.map(([b, os]) => `<section class="cp-g" style="--bc:${brColor(b.id)}"><h4><i></i>${esc(b.name)}<small class="num">${os.length}</small></h4><div class="cp-grid">${os.map(o => { const c = cOf(o.value);
+        return `<button type="button" class="cp-opt${o.value === sel.value ? ' on' : ''}" data-v="${esc(o.value)}" data-s="${esc((b.name + c.name + (c.subject || '')).replace(/\s/g, '').toLowerCase())}"><b>${esc(c.name)}</b>${c.subject && c.subject !== c.name ? `<small>${esc(c.subject)}</small>` : ''}</button>`; }).join('')}</div></section>`).join('')}
+      <p class="cp-none" hidden>찾는 반이 없어요</p></div></div>`;
+  document.body.appendChild(veil);
+  const pop = veil.firstElementChild, q = pop.querySelector('.cp-q input');
+  if (innerWidth >= 640) {
+    const r = btn.getBoundingClientRect(), w = Math.min(Math.max(r.width, 460), innerWidth - 24);
+    const below = innerHeight - r.bottom - 16, above = r.top - 16, down = below >= 320 || below >= above;
+    Object.assign(pop.style, { width: w + 'px', left: Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px', maxHeight: Math.min(520, down ? below : above) + 'px' });
+    if (down) pop.style.top = r.bottom + 6 + 'px'; else pop.style.bottom = innerHeight - r.top + 6 + 'px';
+  } else veil.classList.add('sheet');
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); btn.focus(); } };
+  const close = () => { veil.remove(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', close); window.removeEventListener('hashchange', close); CP_CLOSE = null; };
+  CP_CLOSE = close;
+  window.addEventListener('keydown', onKey, true); window.addEventListener('resize', close); window.addEventListener('hashchange', close);
+  const pick = v => { SEL_VAL.set.call(sel, v); sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); close(); btn.focus(); };
+  veil.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) return pick(b.dataset.v); if (e.target === veil) close(); });
+  if (q) {
+    q.addEventListener('input', () => { const t = q.value.replace(/\s/g, '').toLowerCase(), cho = /^[ㄱ-ㅎ]+$/.test(t);
+      pop.querySelectorAll('.cp-opt').forEach(o => o.hidden = !!t && !(o.dataset.s.includes(t) || (cho && choOf(o.dataset.s).includes(t))));
+      pop.querySelectorAll('.cp-g').forEach(g => g.hidden = !g.querySelector('.cp-opt:not([hidden])'));
+      const sp = pop.querySelector('.cp-sp'); if (sp) sp.hidden = !!t;
+      pop.querySelector('.cp-none').hidden = !t || !!pop.querySelector('.cp-opt:not([hidden])'); });
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = pop.querySelector('.cp-opt:not([hidden])'); if (f) pick(f.dataset.v); } });
+    if (innerWidth >= 640) q.focus();
+  } else (pop.querySelector('.on') || pop.querySelector('[data-v]'))?.focus();
+  pop.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}
+new MutationObserver(() => document.querySelectorAll('select[data-cls]:not([data-cp])').forEach(clsPicker)).observe(document.documentElement, { childList: true, subtree: true });
+
 /* ---------- 받는 학생 고르기 창 (반 → 학생) ---------- */
 function pickStudents({ cls = '', picked = [] } = {}) {
   return new Promise(res => {
     const v = document.createElement('div'); v.className = 'modal-veil';
     v.innerHTML = `<div class="modal wide" role="dialog" aria-modal="true" aria-label="학생 선택"><h3>학생 선택</h3>
-      <label class="f">반<select id="pk-cls"><option value="">반 선택</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cls ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
+      <label class="f">반<select id="pk-cls" data-cls><option value="">반 선택</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cls ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
       <div id="pk-body" class="pk-body"><p class="help pk-hint">반을 고르면 그 반 학생 목록이 나와요.</p></div>
       <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>닫기</button><button type="button" class="btn solid" id="pk-ok" disabled>선택</button></div></div>`;
     const close = val => { v.remove(); document.removeEventListener('keydown', onKey); res(val); };
@@ -2190,7 +2291,7 @@ async function clinicView(main) {
   function form(s) {
     const opts = (isAdmin ? '<option value="">모든 반</option>' : '') + BRANCHES.map(b => { const cs = mine.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${s?.class_id === c.id ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('');
     const v = modalBox(s ? '클리닉 수정' : '새 클리닉', `<form id="cf" class="stack" novalidate>
-      <label class="f">반<select name="cls">${opts}</select></label>
+      <label class="f">반<select name="cls" data-cls>${opts}</select></label>
       <div class="row" style="grid-template-columns:1.3fr 1fr 1fr"><label class="f">날짜<input type="date" name="day" value="${s?.day || today()}" required></label>
         <label class="f">시작<input type="time" name="start" value="${hm(s?.start_time) || '18:00'}" required></label><label class="f">끝<input type="time" name="end" value="${hm(s?.end_time)}"></label></div>
       <label class="f">내용<input name="title" value="${esc(s?.title || '')}" placeholder="예: 3회차 오답 클리닉"></label>
@@ -2300,7 +2401,7 @@ async function exportView(main, cid) {
   main.innerHTML = head + `<form class="card stack narrow" id="xf" novalidate style="max-width:720px">
     <div><p class="f" style="margin-bottom:6px">기간</p><div class="row two" style="grid-template-columns:1fr 1fr"><label class="f">시작일<input type="date" name="from" value="${first}"></label><label class="f">종료일<input type="date" name="to" value="${t}"></label></div>
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
-    <label class="f">반<select name="cls"><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
+    <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
       ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
