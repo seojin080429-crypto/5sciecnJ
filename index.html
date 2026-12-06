@@ -709,12 +709,12 @@ const NAV = [
   ['attend',   '수업 진행',  '출결',           'clock',  ['admin','ta'], 1],
   ['clinic',   '수업 진행',  '클리닉',         'cal',    ['admin','ta'], 1],
   ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 0],
-  ['students', '학생 관리',  '학생 명부',       'users',  ['admin'],      1],
+  ['students', '학생 관리',  '학생 명부',       'users',  ['admin','ta'], 1],
   ['sms',      '학생 관리',  '공지사항 발송',   'chat',   ['admin'],      1],
   ['reports',  '학생 관리',  '월간 리포트',     'chart',  ['admin'],      0],
   ['export',   '학생 관리',  '기록 내보내기',   'down',   ['admin'],      1],
-  ['worklog',  '조교',      '근무 기록',       'clock',  ['ta'],         0],
-  ['payroll',  '조교',      '근무 정산',       'won',    ['admin'],      0],
+  ['worklog',  '조교',      '내 급여 기록',    'clock',  ['ta'],         1],
+  ['payroll',  '조교',      '근무 정산',       'won',    ['admin'],      1],
   ['admin',    '관리자',     '관리자',          'shield', ['admin'],      1],
 ];
 const navOf = k => NAV.find(x => x[0] === k);
@@ -849,7 +849,8 @@ function route() {
   if (k === 'admin') return adminView(main);
   if (k === 'home') return homeView(main);
   if (k === 'files' && navOf('files')[5]) return filesView(main);   // DB(004) 반영 후 메뉴 값을 1로
-  if (k === 'students') return acadGuard(main, k, () => studentsView(main));
+  if (k === 'students') return acadGuard(main, k, () => ME.role === 'admin' ? studentsView(main) : staffStudentsView(main));
+  if (k === 'worklog' || k === 'payroll') return payrollView(main);
   if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0]));
   if (k === 'attend') return acadGuard(main, k, () => attGate(main, sub));
   if (k === 'clinic') return acadGuard(main, k, () => clinicGate(main));
@@ -1294,6 +1295,20 @@ function statBlock(t, qs, limit) {
 /* =========================================================
    학생 명부 (관리자)
    ========================================================= */
+async function staffStudentsView(main) {
+  const seq=++VIEW_SEQ, uid=ME.id;
+  const head=chapHead('학생 관리','','학생 명부','담당 반의 학생을 확인해요. 연락처와 등록·퇴원 처리는 관리자만 할 수 있어요.');
+  main.innerHTML=head+'<p class="empty">불러오는 중…</p>';
+  try{
+    const classes=await myClasses(),ids=classes.map(c=>c.id);
+    const [students,en]=ids.length?await Promise.all([fetchAll(()=>sb.from('students').select('id,name,school,grade,active').order('name').order('id')),fetchAll(()=>sb.from('enrollments').select('student_id,class_id').in('class_id',ids).order('student_id').order('class_id'))]):[[],[]];
+    if(seq!==VIEW_SEQ||ME?.id!==uid||!main.isConnected)return;
+    const by={};en.forEach(e=>(by[e.student_id]||=[]).push(e.class_id));
+    main.innerHTML=head+`<section class="card"><div class="mat-tools"><input type="search" id="ta-sq" placeholder="이름·학교 검색"><select id="ta-sc" data-cls><option value="">담당 반 전체</option>${classes.map(c=>`<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select></div><p class="help" id="ta-n"></p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>학교</th><th>학년</th><th>담당 반</th><th>상태</th></tr></thead><tbody id="ta-rows"></tbody></table></div></section>`;
+    const q=main.querySelector('#ta-sq'),c=main.querySelector('#ta-sc');
+    const draw=()=>{const rows=students.filter(x=>by[x.id]?.length&&(!c.value||by[x.id].includes(c.value))&&matchQ(q.value,x.name,x.school,x.grade));main.querySelector('#ta-n').textContent=rows.length+'명';main.querySelector('#ta-rows').innerHTML=rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.school||'-')}</td><td>${esc(x.grade||'-')}</td><td>${by[x.id].map(clsTag).join(' ')}</td><td>${x.active?'재원':'퇴원'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">학생이 없어요.</td></tr>';};q.oninput=draw;c.onchange=draw;draw();
+  }catch(e){if(seq===VIEW_SEQ&&main.isConnected)main.innerHTML=head+`<p class="empty">${esc(e.message)}</p>`;}
+}
 async function studentsView(main) {
   const ok = live();
   const head = chapHead('학생 관리', '', '학생 명부', '학생을 등록하고 반에 넣어요. 엑셀로 한 번에 올릴 수도 있어요.');
@@ -2439,6 +2454,20 @@ async function clinicView(main) {
 /* =========================================================
    기록 내보내기 (기간 지정 → 엑셀)
    ========================================================= */
+async function payrollView(main){
+  const seq=++VIEW_SEQ,uid=ME.id,admin=ME.role==='admin',alive=()=>seq===VIEW_SEQ&&ME?.id===uid&&main.isConnected;
+  const head=chapHead('조교','',admin?'근무 정산':'내 급여 기록',admin?'조교별 급여 기록을 확인하고 정산해요.':'본인 급여만 기록하고 확인해요.');
+  main.innerHTML=head+'<p class="empty">불러오는 중…</p>';
+  let people=[];if(admin){const p=await sb.from('profiles').select('id,name,role,active').order('name');if(!alive())return;if(p.error){main.innerHTML=head+`<p class="empty">${esc(p.error.message)}</p>`;return;}people=(p.data||[]).filter(x=>x.role==='ta');}
+  const names=Object.fromEntries(people.map(x=>[x.id,x.name])),t=today(),first=t.slice(0,8)+'01';
+  main.innerHTML=head+`<div class="stack"><form class="card" id="pay-add"><h2 class="h2">급여 기록 추가</h2><div class="row">${admin?`<label class="f">조교<select name="who" required><option value="">선택해 주세요</option>${people.filter(x=>x.active).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>`:''}<label class="f">근무일<input name="day" type="date" value="${t}" required></label><label class="f">금액(원)<input name="amount" type="number" min="0" max="2147483647" step="1" required></label><label class="f">메모<input name="note" maxlength="500"></label></div><div class="bar"><button class="btn solid">기록 추가</button><p class="msg" id="pay-msg"></p></div></form><section class="card"><h2 class="h2">급여 기록</h2><div class="row"><label class="f">시작일<input id="pay-from" type="date" value="${first}"></label><label class="f">종료일<input id="pay-to" type="date" value="${t}"></label>${admin?`<label class="f">조교<select id="pay-who"><option value="">전체</option>${people.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>`:''}</div><div class="bar"><button class="btn" id="pay-load">조회</button><button class="btn" id="pay-export">엑셀 내려받기</button><b id="pay-total"></b></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th>${admin?'<th>조교</th>':''}<th>금액</th><th>메모</th><th></th></tr></thead><tbody id="pay-rows"></tbody></table></div><p class="msg" id="pay-status"></p></section></div>`;
+  const $=id=>main.querySelector('#'+id),money=n=>Number(n).toLocaleString('ko-KR')+'원';let rows=[],request=0,loaded=false;
+  async function load(){const n=++request;loaded=false;rows=[];$('pay-rows').innerHTML='';$('pay-total').textContent='';const from=$('pay-from').value,to=$('pay-to').value,who=admin?$('pay-who').value:uid;if(!from||!to||from>to){$('pay-status').textContent='기간을 확인해 주세요.';return;}$('pay-status').textContent='불러오는 중…';try{const data=await fetchAll(()=>{let q=sb.from('staff_payroll').select('id,user_id,day,amount,note').gte('day',from).lte('day',to).order('day',{ascending:false}).order('id');return who?q.eq('user_id',who):q;});if(!alive()||n!==request)return;rows=data;loaded=true;$('pay-total').textContent='합계 '+money(rows.reduce((a,x)=>a+Number(x.amount),0));$('pay-status').textContent=rows.length?'':'기록이 없어요.';$('pay-rows').innerHTML=rows.map(x=>`<tr><td>${esc(x.day)}</td>${admin?`<td>${esc(names[x.user_id]||'이름 없음')}</td>`:''}<td>${money(x.amount)}</td><td>${esc(x.note||'')}</td><td><button class="btn sm danger" data-pay-delete="${esc(x.id)}">삭제</button></td></tr>`).join('');}catch(e){if(alive()&&n===request)$('pay-status').textContent='급여 기록을 불러오지 못했어요. DB 변경(012)을 확인해 주세요.';}}
+  $('pay-load').onclick=load;for(const el of [$('pay-from'),$('pay-to'),$('pay-who')].filter(Boolean))el.onchange=load;
+  $('pay-add').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button'),v=f.elements,amount=Number(v.amount.value),who=admin?v.who.value:uid;if(!who||!v.day.value||v.amount.value===''||!Number.isInteger(amount)||amount<0||amount>2147483647){$('pay-msg').textContent='날짜와 금액을 확인해 주세요.';return;}b.disabled=true;try{const r=await sb.from('staff_payroll').insert({user_id:who,day:v.day.value,amount,note:v.note.value.trim()});if(r.error)throw r.error;if(!alive())return;v.amount.value='';v.note.value='';$('pay-msg').textContent='저장했어요.';await load();}catch(x){if(alive())$('pay-msg').textContent=x.message;}finally{b.disabled=false;}};
+  $('pay-rows').onclick=async e=>{const b=e.target.closest('[data-pay-delete]');if(!b||!rows.some(x=>x.id===b.dataset.payDelete))return;if(!await dialog({title:'급여 기록 삭제',text:'이 기록을 삭제할까요?',ok:'삭제',danger:true})||!alive())return;const r=await sb.from('staff_payroll').delete().eq('id',b.dataset.payDelete);if(!alive())return;if(r.error)return toast(r.error.message);await load();};
+  $('pay-export').onclick=async()=>{if(!loaded)return toast('기간을 먼저 조회해 주세요.');const snapshot=rows.slice(),from=$('pay-from').value,to=$('pay-to').value;try{const X=await loadXLSX();if(!alive())return;const w=X.utils.book_new();X.utils.book_append_sheet(w,X.utils.aoa_to_sheet([['날짜','조교','급여(원)','메모'],...snapshot.map(x=>[x.day,admin?names[x.user_id]||'':ME.name||'',x.amount,x.note])]),'급여');X.writeFile(w,`급여_${from}_${to}.xlsx`);}catch(e){toast(e.message);}};await load();
+}
 async function exportView(main, cid) {
   const ok = live();
   const head = chapHead('관리자', '', '기록 내보내기', '기간을 정하면 출결·성적·클리닉·발송 기록을 엑셀 파일 하나로 내려받아요.');
@@ -2450,7 +2479,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
   const f = document.getElementById('xf'), msg = (x, k) => { const m = document.getElementById('xmsg'); m.textContent = x; m.className = 'msg ' + (k || ''); };
   const iso = d => { d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -2461,7 +2490,7 @@ async function exportView(main, cid) {
     e.preventDefault();
     const from = f.from.value, to = f.to.value, cls = f.cls.value;
     if (!from || !to || from > to) return msg('기간을 확인해 주세요.', 'bad');
-    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
+    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
     const go = document.getElementById('xgo'); go.disabled = true; msg('기록을 모으는 중…');
     try {
       const X = await loadXLSX(), wb = X.utils.book_new(), skipped = [];
@@ -2519,6 +2548,7 @@ async function exportView(main, cid) {
         const list = stuAll.filter(s => !cls || (ens[s.id] || []).includes(cls));
         add('학생 명부', [['이름', '학교', '학년', '학생 번호', '학부모 번호', '수강 반', '상태', '등록일', '메모'], ...list.map(s => [s.name, s.school || '', s.grade || '', fmtPhone(c[s.id]?.phone || ''), fmtPhone(c[s.id]?.parent_phone || ''), (ens[s.id] || []).map(clsName).join(', '), s.active ? '재원' : '퇴원', String(s.created_at || '').slice(0, 10), s.memo || ''])], [10, 10, 6, 15, 15, 30, 6, 11, 20]);
       }
+      if(want('pay')) {try {const [pr,ps]=await Promise.all([fetchAll(()=>sb.from('staff_payroll').select('*').gte('day',from).lte('day',to).order('day').order('id')),fetchAll(()=>sb.from('profiles').select('id,name').order('id'))]);const names=Object.fromEntries(ps.map(x=>[x.id,x.name]));add('급여 기록',[['날짜','조교','급여(원)','메모'],...pr.map(x=>[x.day,names[x.user_id]||'',x.amount,x.note])],[12,16,14,35]);}catch(e){skipped.push('급여 기록');}}
       if (!wb.SheetNames.length) throw new Error(skipped.length ? `${skipped.join(', ')} 표가 아직 DB에 없어요(007 반영 필요).` : '내보낼 기록이 없어요.');
       const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
