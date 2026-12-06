@@ -31,6 +31,18 @@
     ],
     "icon": [
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "PASTE_UPDATER_PUBLIC_KEY_HERE",
+      "endpoints": [
+        "https://github.com/seojin080429-crypto/5sciecnJ/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

@@ -1,0 +1,43 @@
+name: Windows desktop release
+# 직원용 설치 파일 배포. desktop/src-tauri/tauri.conf.json 의 version 을 올린 뒤 Actions 에서 'Run workflow'.
+# GitHub Releases 에 v<버전> 으로 설치 파일과 latest.json(자동 업데이트용, 서명 포함)을 올려요.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm install
+        working-directory: desktop
+      - run: node prepare.mjs
+        working-directory: desktop
+      - run: cargo test
+        working-directory: desktop/src-tauri
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 자동 업데이트 서명 키 (저장소에는 공개 키만 있어요)
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # 데스크톱 앱 유형 Google OAuth 클라이언트
+          FIVECIENCE_GOOGLE_CLIENT_ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID }}
+          FIVECIENCE_GOOGLE_CLIENT_SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
+        with:
+          projectPath: desktop
+          tagName: v__VERSION__
+          releaseName: 5CIENCE 운영실 v__VERSION__
+          releaseBody: 직원용 Windows 설치 파일이에요. 처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 설치한 앱은 새 버전을 스스로 받아요.
+          releaseDraft: false
+          prerelease: false
+          args: --target x86_64-pc-windows-msvc

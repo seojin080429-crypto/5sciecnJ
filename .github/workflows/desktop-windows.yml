@@ -28,6 +28,8 @@ jobs:
           # 데스크톱 앱 유형 OAuth 클라이언트. 저장소가 아니라 Actions secrets에만 둬요.
           FIVECIENCE_GOOGLE_CLIENT_ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID }}
           FIVECIENCE_GOOGLE_CLIENT_SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - uses: actions/upload-artifact@v4
         with:
           name: 5CIENCE-Windows-x64-preview

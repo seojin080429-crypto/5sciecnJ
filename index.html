@@ -2791,6 +2791,13 @@ function appOnlyPage() {
     <p class="help">처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 설치 뒤에는 앱이 알아서 새 버전으로 바뀌어요.</p>
   </div></div>`;
 }
+/* 설치형 앱: 켤 때 GitHub Releases에 새 버전이 있는지 보고, 선생님·조교가 누르면 서명을 확인해 설치해요. */
+if (DESK && !REPORT_TOKEN) setTimeout(async () => {
+  let u; try { u = await DESK.invoke('app_update_check'); } catch (e) { return; }   // 인터넷이 없거나 아직 릴리스가 없으면 조용히 넘어가요
+  if (!u || !await dialog({ title: '새 버전이 있어요', text: `${u.current} → ${u.version}. 지금 업데이트할까요? 설치가 끝나면 앱이 다시 켜져요.`, ok: '업데이트' })) return;
+  toast('새 버전을 내려받는 중이에요…', 60000);
+  try { await DESK.invoke('app_update_install'); } catch (e) { toast(String(e?.message || e), 5000); }
+}, 1500);
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
 else if (!DESK && !STAFF_WEB_LOGIN) appOnlyPage();
 else sb.auth.onAuthStateChange((ev, session) => {

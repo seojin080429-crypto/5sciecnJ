@@ -3,7 +3,9 @@
 mod drive;
 
 use drive::{Drive, DriveError, DriveStatus, Endpoints, GoogleClient, PickResult, ShareMode, ShareOutcome};
-use tauri::State;
+use serde::Serialize;
+use tauri::{AppHandle, State};
+use tauri_plugin_updater::UpdaterExt;
 
 // 웹(index.html)과 같은 공개 값이에요. service_role 키는 절대 넣지 않아요.
 const SUPABASE_URL: &str = "https://yiwyuswjgfwygwfsqiqo.supabase.co";
@@ -42,6 +44,42 @@ async fn drive_disconnect(drive: State<'_, Drive>, jwt: String) -> Result<(), Dr
     drive.disconnect(&jwt).await
 }
 
+#[derive(Serialize)]
+struct UpdateInfo {
+    version: String,
+    current: String,
+    notes: Option<String>,
+}
+
+/// GitHub Releases의 latest.json을 보고 새 버전이 있는지 확인해요. 서명은 설치 때 공개 키로 확인해요.
+#[tauri::command]
+async fn app_update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let update = app
+        .updater()
+        .map_err(|_| "업데이트 확인을 준비하지 못했어요.".to_string())?
+        .check()
+        .await
+        .map_err(|_| "업데이트를 확인하지 못했어요.".to_string())?;
+    Ok(update.map(|u| UpdateInfo { version: u.version.clone(), current: u.current_version.clone(), notes: u.body.clone() }))
+}
+
+/// 새 버전을 내려받아 설치하고 앱을 다시 켜요. 서명이 맞지 않으면 설치하지 않아요.
+#[tauri::command]
+async fn app_update_install(app: AppHandle) -> Result<(), String> {
+    let update = app
+        .updater()
+        .map_err(|_| "업데이트를 준비하지 못했어요.".to_string())?
+        .check()
+        .await
+        .map_err(|_| "업데이트를 확인하지 못했어요.".to_string())?;
+    let Some(update) = update else { return Ok(()) };
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|_| "업데이트를 설치하지 못했어요. 잠시 뒤 다시 시도해 주세요.".to_string())?;
+    app.restart();
+}
+
 fn main() {
     let drive = Drive::new(
         GoogleClient::from_build(),
@@ -49,13 +87,16 @@ fn main() {
         drive::default_vault(),
     );
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(drive)
         .invoke_handler(tauri::generate_handler![
             drive_status,
             drive_pick,
             drive_cancel,
             drive_share,
-            drive_disconnect
+            drive_disconnect,
+            app_update_check,
+            app_update_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running 5CIENCE");
