@@ -560,6 +560,33 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .wb-v{text-align:right}
 .wb-me{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
 .wb.me-x .wb-me{color:var(--danger)}
+
+/* ===== 클리닉 ===== */
+.cln-top{margin:0 0 18px;gap:14px}
+.cln-day{display:grid;gap:10px;margin-bottom:22px}
+.cln-d{font-family:var(--mono);font-size:13px;font-weight:400;letter-spacing:.02em;color:var(--ink-2);display:flex;align-items:center;gap:8px;margin:0}
+.cln{position:relative;padding:18px 20px;display:grid;gap:12px;overflow:hidden}
+.cln[style*="--bc"]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--bc)}
+.cln.past{opacity:.78}
+.cln-h{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:start}
+.cln-time{display:grid;line-height:1.15;min-width:52px}.cln-time b{font-size:22px;font-weight:300}.cln-time small{font-size:12px;color:var(--ink-3)}
+.cln-title{font-weight:400;font-size:16px}
+.cln-meta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink-2);margin-top:4px}
+.cln-cnt{font-family:var(--mono);font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:var(--pill)}
+.cln-cnt.full{border-color:var(--danger);color:var(--danger)}
+.cln-list{display:grid;border-top:1px solid var(--line)}
+.cln-list>.help{padding:10px 0 0}
+.cln-row{display:grid;grid-template-columns:minmax(90px,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.cln-row:first-child{border-top:0}
+.cln-row .who b{font-weight:400;margin-right:6px}.cln-row .who small{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.cln-row.off .who{opacity:.5;text-decoration:line-through}
+.as.on.cs-booked{background:var(--sel);border-color:var(--accent);color:var(--accent)}
+.as.on.cs-attended{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.as.on.cs-absent{background:var(--danger);border-color:var(--danger);color:#fff}
+.as.on.cs-canceled{background:var(--sunken);border-color:var(--hair);color:var(--ink-2)}
+.cln-acts{margin:0;gap:6px}.cln-acts .sp{flex:1}
+.cln-pv{max-height:220px;overflow:auto;margin:0}
+@media (max-width:640px){.cln-row{grid-template-columns:1fr auto}.cln-row .att-seg{grid-column:1/-1;order:3}.cln-row .as{padding:6px 9px;font-size:12px}}
 </style>
 </head>
 <body>
@@ -600,6 +627,7 @@ var ICON={
   chat:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   note:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   chart:'<path d="M4 20V4M4 20h16"/><path d="M8 16l3-4 3 2 5-7"/>',
+  cal:'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h3"/>',
   clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   won:'<path d="M3 7l3 10 3-8 3 8 3-8 3 8 3-10"/><path d="M2 11h20"/>',
   book:'<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>',
@@ -636,6 +664,7 @@ const NAV = [
   ['sheets',   '수업 준비',  '양식 인쇄',       'print',  ['admin','ta'], 0],
   ['grades',   '수업 진행',  '반별 성적',       'grid',   ['admin','ta'], 1],
   ['attend',   '수업 진행',  '출결',           'clock',  ['admin','ta'], 1],
+  ['clinic',   '수업 진행',  '클리닉',         'cal',    ['admin','ta'], 1],
   ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 0],
   ['students', '학생 관리',  '학생 명부',       'users',  ['admin'],      1],
   ['sms',      '학생 관리',  '공지사항 발송',   'chat',   ['admin'],      1],
@@ -743,6 +772,7 @@ function route() {
   if (k === 'students') return acadGuard(main, k, () => studentsView(main));
   if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0]));
   if (k === 'attend') return acadGuard(main, k, () => attGate(main, sub));
+  if (k === 'clinic') return acadGuard(main, k, () => clinicGate(main));
   if (k === 'export') return acadGuard(main, k, () => exportView(main, sub[0]));
   if (k === 'sms') return acadGuard(main, k, () => smsGate(main, sub[0]));
   if (k === 'grades') return acadGuard(main, k, () => sub[0] === 'r' ? roundView(main, sub[1]) : sub[0] ? classView(main, sub[0]) : gradesView(main));
@@ -2084,11 +2114,186 @@ async function attClass(main, cid, day) {
 }
 
 /* =========================================================
+   클리닉 예약 (DB: 009)
+   ========================================================= */
+const CLN = [['booked', '예약'], ['attended', '참석'], ['absent', '불참'], ['canceled', '취소']];
+const clnLabel = k => (CLN.find(a => a[0] === k) || [, ''])[1];
+const wdOf = s => '일월화수목금토'[new Date(String(s).slice(0, 10) + 'T00:00:00').getDay()];
+const hm = t => t ? String(t).slice(0, 5) : '';
+const krTime = t => { const h = +hm(t).slice(0, 2), mi = +hm(t).slice(3); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}시${mi ? ` ${mi}분` : ''}`; };
+const clnWhen = s => { const [, m, d] = String(s.day).split('-'); return `${+m}월 ${+d}일(${wdOf(s.day)}) ${krTime(s.start_time)}${s.end_time ? ` ~ ${krTime(s.end_time).replace(krTime(s.start_time).slice(0, 2) + ' ', '')}` : ''}`; };
+let CLN_OK = null;
+async function clinicGate(main) {
+  if (CLN_OK !== true) {
+    const seq = VIEW_SEQ; const { error } = await sb.from('clinic_sessions').select('id').limit(1); CLN_OK = !error;
+    if (seq !== VIEW_SEQ) return;
+    if (error) { main.innerHTML = chapHead('수업 진행', '', '클리닉', '') + `<div class="lock">${ico('lock')}<b>DB 반영을 기다리고 있어요</b><p>화면은 준비됐어요. 클리닉 표(009)가 만들어지면 바로 쓸 수 있어요.</p></div>`; return; }
+  }
+  clinicView(main);
+}
+function modalBox(title, inner) {
+  const v = document.createElement('div'); v.className = 'modal-veil';
+  v.innerHTML = `<div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${inner}</div>`;
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  const close = () => { v.remove(); document.removeEventListener('keydown', onKey); };
+  v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(); });
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', () => { if (v.isConnected) close(); }, { once: true });
+  document.body.appendChild(v); v.close = close; return v;
+}
+async function clinicView(main) {
+  const ok = live();
+  const head = chapHead('수업 진행', '', '클리닉', '클리닉·보강 일정을 만들고 학생을 예약한 뒤 참석을 체크해요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  const mine = await myClasses(); if (!ok()) return;
+  const isAdmin = ME.role === 'admin';
+  const st = { past: false, sessions: [], books: {}, stu: {} };
+  main.innerHTML = head + `<div class="bar cln-top"><button class="btn solid" id="cnew">${ico('clock')}새 클리닉</button>
+    <label class="tog"><input type="checkbox" id="cpast"> 지난 일정도 보기</label></div><div id="clist" class="stack"><p class="empty">불러오는 중…</p></div>`;
+  const $ = id => document.getElementById(id);
+  const canEdit = s => isAdmin || (s.class_id && mine.some(c => c.id === s.class_id));
+  async function load() {
+    let q = sb.from('clinic_sessions').select('*');
+    q = st.past ? q.gte('day', new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)) : q.gte('day', today());
+    const { data, error } = await q.order('day').order('start_time').limit(300);
+    if (!ok()) return;
+    if (error) { $('clist').innerHTML = `<p class="empty">${esc(error.message)}</p>`; return; }
+    st.sessions = data || []; st.books = {};
+    const ids = st.sessions.map(s => s.id);
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data: bk } = await sb.from('clinic_bookings').select('*, students(id, name, school)').in('session_id', ids.slice(i, i + 100));
+      (bk || []).forEach(b => { (st.books[b.session_id] ||= []).push(b); if (b.students) st.stu[b.student_id] = b.students; });
+    }
+    Object.values(st.books).forEach(a => a.sort((x, y) => (x.students?.name || '').localeCompare(y.students?.name || '', 'ko')));
+    if (ok()) draw();
+  }
+  function card(s) {
+    const bk = st.books[s.id] || [], n = bk.filter(b => b.status !== 'canceled').length, full = s.capacity && n >= s.capacity, ed = canEdit(s), past = s.day < today();
+    return `<article class="card cln${past ? ' past' : ''}" data-id="${s.id}"${s.class_id ? ` style="--bc:${clsColor(s.class_id)}"` : ''}>
+      <div class="cln-h"><div class="cln-time num"><b>${hm(s.start_time)}</b>${s.end_time ? `<small>~ ${hm(s.end_time)}</small>` : ''}</div>
+        <div class="cln-info"><b class="cln-title">${esc(s.title || '클리닉')}</b>
+          <div class="cln-meta">${s.class_id ? clsTag(s.class_id) : '<span class="tag">모든 반</span>'}${s.place ? `<span>${esc(s.place)}</span>` : ''}${s.staff_name ? `<span>담당 ${esc(s.staff_name)}</span>` : ''}</div>
+          ${s.memo ? `<p class="help">${esc(s.memo)}</p>` : ''}</div>
+        <span class="cln-cnt num${full ? ' full' : ''}">${n}${s.capacity ? ` / ${s.capacity}` : ''}명</span></div>
+      <div class="cln-list">${bk.length ? bk.map(b => `<div class="cln-row${b.status === 'canceled' ? ' off' : ''}" data-sid="${b.student_id}"><span class="who"><b>${esc(b.students?.name || '')}</b>${b.students?.school ? `<small>${esc(b.students.school)}</small>` : ''}</span>
+        <span class="att-seg" role="radiogroup" aria-label="상태">${CLN.map(([k, l]) => `<button type="button" class="as cs-${k}${b.status === k ? ' on' : ''}" data-st="${k}" role="radio" aria-checked="${b.status === k}">${l}</button>`).join('')}</span>
+        <button type="button" class="btn sm" data-a="del-b" aria-label="${esc(b.students?.name || '')} 예약 지우기">빼기</button></div>`).join('') : '<p class="help">아직 예약한 학생이 없어요.</p>'}</div>
+      <div class="bar cln-acts"><button type="button" class="btn sm" data-a="add">학생 추가</button>${isAdmin ? '<button type="button" class="btn sm" data-a="sms">안내 문자</button>' : ''}
+        ${ed ? '<span class="sp"></span><button type="button" class="btn sm" data-a="edit">수정</button><button type="button" class="btn sm" data-a="del">삭제</button>' : ''}</div></article>`;
+  }
+  function draw() {
+    if (!st.sessions.length) { $('clist').innerHTML = `<div class="lock">${ico('clock')}<b>${st.past ? '최근 90일과 앞으로의 일정이 없어요' : '예정된 클리닉이 없어요'}</b><p>'새 클리닉'으로 일정을 만들어 보세요.</p></div>`; return; }
+    const days = [...new Set(st.sessions.map(s => s.day))];
+    $('clist').innerHTML = days.map(d => `<section class="cln-day"><h2 class="cln-d"><span class="num">${fmtDay(d)}</span> ${wdOf(d)}요일${d === today() ? ' <span class="pill admin">오늘</span>' : ''}</h2>
+      <div class="stack">${st.sessions.filter(s => s.day === d).map(card).join('')}</div></section>`).join('');
+  }
+  function form(s) {
+    const opts = (isAdmin ? '<option value="">모든 반</option>' : '') + BRANCHES.map(b => { const cs = mine.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${s?.class_id === c.id ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('');
+    const v = modalBox(s ? '클리닉 수정' : '새 클리닉', `<form id="cf" class="stack" novalidate>
+      <label class="f">반<select name="cls">${opts}</select></label>
+      <div class="row" style="grid-template-columns:1.3fr 1fr 1fr"><label class="f">날짜<input type="date" name="day" value="${s?.day || today()}" required></label>
+        <label class="f">시작<input type="time" name="start" value="${hm(s?.start_time) || '18:00'}" required></label><label class="f">끝<input type="time" name="end" value="${hm(s?.end_time)}"></label></div>
+      <label class="f">내용<input name="title" value="${esc(s?.title || '')}" placeholder="예: 3회차 오답 클리닉"></label>
+      <div class="row" style="grid-template-columns:1.4fr 1fr .8fr"><label class="f">장소<input name="place" value="${esc(s?.place || '')}" placeholder="예: 3강의실"></label>
+        <label class="f">담당<input name="staff" value="${esc(s?.staff_name || (s ? '' : ME.name || ''))}"></label><label class="f">정원<input type="number" name="cap" min="1" value="${s?.capacity || ''}" placeholder="제한 없음"></label></div>
+      <label class="f">메모<textarea name="memo" rows="2">${esc(s?.memo || '')}</textarea></label>
+      <div class="bar" style="justify-content:flex-end"><p class="msg" id="cf-msg"></p><button type="button" class="btn" data-x>취소</button><button class="btn solid">${s ? '저장' : '만들기'}</button></div></form>`);
+    const f = v.querySelector('#cf');
+    if (!isAdmin && !mine.length) { f.querySelector('#cf-msg').textContent = '담당 반이 없어서 만들 수 없어요.'; }
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const m = f.querySelector('#cf-msg');
+      if (!f.day.value || !f.start.value) { m.textContent = '날짜와 시작 시간을 넣어 주세요.'; m.className = 'msg bad'; return; }
+      if (f.end.value && f.end.value <= f.start.value) { m.textContent = '끝 시간이 시작보다 늦어야 해요.'; m.className = 'msg bad'; return; }
+      if (!isAdmin && !f.cls.value) { m.textContent = '반을 골라 주세요.'; m.className = 'msg bad'; return; }
+      const row = { class_id: f.cls.value || null, day: f.day.value, start_time: f.start.value, end_time: f.end.value || null, title: f.title.value.trim() || '클리닉', place: f.place.value.trim() || null,
+        staff_name: f.staff.value.trim() || null, capacity: +f.cap.value > 0 ? Math.floor(+f.cap.value) : null, memo: f.memo.value.trim() || null };
+      const r = s ? await sb.from('clinic_sessions').update(row).eq('id', s.id) : await sb.from('clinic_sessions').insert(row);
+      if (r.error) { m.textContent = r.error.message; m.className = 'msg bad'; return; }
+      v.close(); toast(s ? '저장했어요' : '클리닉을 만들었어요');
+      if (!s && row.day < today() && !st.past) { st.past = true; $('cpast').checked = true; }
+      load();
+    });
+  }
+  async function smsBox(s) {
+    const bk = (st.books[s.id] || []).filter(b => b.status !== 'canceled');
+    if (!bk.length) return toast('예약한 학생이 없어요');
+    const [cfg, ct] = await Promise.all([loadReportSettings(), sb.from('student_contacts').select('*').in('student_id', bk.map(b => b.student_id))]);
+    const con = {}; (ct.data || []).forEach(c => con[c.student_id] = c);
+    const tpl = NOTICE_TPL.find(t => t.id === 'clinic'), mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    let target = 'parent', note = '';
+    const vals = b => ({ 이름: b.students?.name || '', 반: s.class_id ? clsName(s.class_id) : '', when: clnWhen(s), where: s.place || '', content: s.title || '', note });
+    const phone = b => target === 'parent' ? con[b.student_id]?.parent_phone : con[b.student_id]?.phone;
+    const v = modalBox('클리닉 안내 문자', `<p class="help">${esc(fmtDay(s.day))} ${esc(hm(s.start_time))} · ${esc(s.title || '클리닉')} · 예약 ${bk.length}명</p>
+      <div class="row" style="grid-template-columns:auto 1fr"><label class="f">받는 사람<select id="ms-t"><option value="parent">학부모</option><option value="student">학생</option></select></label>
+        <label class="f">참고 (선택)<input id="ms-n" placeholder="예: 지난 시험지와 오답 노트를 챙겨 오세요"></label></div>
+      <pre class="phone-msg cln-pv" id="ms-pv"></pre><div id="ms-l" class="nlist"></div>
+      <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" id="ms-all">전체 문구 복사</button><button type="button" class="btn" data-x>닫기</button></div>`);
+    const q = sel => v.querySelector(sel);
+    const log = list => sb.from('message_log').insert(list.map(b => ({ class_id: s.class_id, student_id: b.student_id, template: '클리닉 안내', target: target === 'parent' ? '학부모' : '학생', phone: phone(b) || null, body: buildNotice(tpl, vals(b), cfg) }))).then(() => {}, () => {});
+    const sent = new Set();
+    const drawM = () => {
+      q('#ms-pv').textContent = buildNotice(tpl, vals(bk[0]), cfg);
+      q('#ms-l').innerHTML = bk.map(b => { const ph = phone(b), body = buildNotice(tpl, vals(b), cfg);
+        return `<div class="nrow" data-sid="${b.student_id}"><b class="nm">${esc(b.students?.name || '')}</b><span class="num dim">${ph ? esc(fmtPhone(ph)) : '<span class="pill off">번호 없음</span>'}</span>
+          <span class="sent">${sent.has(b.student_id) ? '<span class="pill admin">보냄</span>' : ''}</span>
+          <span class="acts">${ph && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}<button class="btn sm" data-a="copy">복사</button></span></div>`; }).join('');
+    };
+    const copy = async t => { try { await navigator.clipboard.writeText(t); toast('복사했어요'); return true; } catch (x) { toast('복사하지 못했어요', 3000); return false; } };
+    q('#ms-t').onchange = e => { target = e.target.value; drawM(); };
+    q('#ms-n').oninput = e => { note = e.target.value; drawM(); };
+    q('#ms-l').addEventListener('click', async e => { const a = e.target.closest('[data-a]'); if (!a) return; const b = bk.find(x => x.student_id === a.closest('.nrow').dataset.sid);
+      if (a.dataset.a === 'sms' || await copy(buildNotice(tpl, vals(b), cfg))) { log([b]); sent.add(b.student_id); setTimeout(drawM, 50); } });
+    q('#ms-all').onclick = async () => { if (await copy(bk.map(b => `▶ ${b.students?.name} (${fmtPhone(phone(b) || '') || '번호 없음'})\n${buildNotice(tpl, vals(b), cfg)}`).join('\n\n'))) { log(bk); bk.forEach(b => sent.add(b.student_id)); drawM(); } };
+    drawM();
+  }
+  $('cnew').onclick = () => form(null);
+  $('cpast').onchange = e => { st.past = e.target.checked; load(); };
+  $('clist').addEventListener('click', async e => {
+    const b = e.target.closest('[data-a],[data-st]'); if (!b) return;
+    const el = b.closest('.cln'), s = st.sessions.find(x => x.id === el.dataset.id);
+    if (b.dataset.st) {
+      const sid = b.closest('.cln-row').dataset.sid;
+      const r = await sb.from('clinic_bookings').update({ status: b.dataset.st, updated_at: new Date().toISOString() }).eq('session_id', s.id).eq('student_id', sid);
+      if (r.error) return toast('저장하지 못했어요: ' + r.error.message, 4000);
+      const bk = st.books[s.id].find(x => x.student_id === sid); bk.status = b.dataset.st; el.outerHTML = card(s); return;
+    }
+    const a = b.dataset.a;
+    if (a === 'add') {
+      const r = await pickStudents({ cls: s.class_id || '', picked: [] }); if (!r || !r.ids.length) return;
+      const have = new Set((st.books[s.id] || []).map(x => x.student_id)), add = r.ids.filter(id => !have.has(id));
+      if (!add.length) return toast('이미 예약된 학생이에요');
+      const n = (st.books[s.id] || []).filter(x => x.status !== 'canceled').length;
+      if (s.capacity && n + add.length > s.capacity && !await dialog({ title: '정원을 넘어요', text: `정원 ${s.capacity}명인데 ${n + add.length}명이 돼요. 그래도 추가할까요?`, ok: '추가' })) return;
+      const q = await sb.from('clinic_bookings').insert(add.map(id => ({ session_id: s.id, student_id: id, status: 'booked' })));
+      if (q.error) return toast('예약하지 못했어요: ' + q.error.message, 4000);
+      toast(`${add.length}명을 예약했어요`); load();
+    }
+    if (a === 'del-b') {
+      const sid = b.closest('.cln-row').dataset.sid;
+      if (!await dialog({ title: '예약 빼기', text: `${st.stu[sid]?.name || ''} 학생을 이 클리닉에서 뺄까요? 기록을 남기려면 '취소'를 누르세요.`, ok: '빼기', danger: true })) return;
+      const q = await sb.from('clinic_bookings').delete().eq('session_id', s.id).eq('student_id', sid);
+      if (q.error) return toast(q.error.message, 4000);
+      st.books[s.id] = st.books[s.id].filter(x => x.student_id !== sid); el.outerHTML = card(s);
+    }
+    if (a === 'edit') form(s);
+    if (a === 'del') {
+      if (!await dialog({ title: '클리닉 삭제', text: `${fmtDay(s.day)} ${hm(s.start_time)} ${s.title || '클리닉'} 일정과 예약 ${(st.books[s.id] || []).length}건을 지울까요?`, ok: '삭제', danger: true })) return;
+      const q = await sb.from('clinic_sessions').delete().eq('id', s.id);
+      if (q.error) return toast(q.error.message, 4000);
+      toast('삭제했어요'); load();
+    }
+    if (a === 'sms') smsBox(s);
+  });
+  load();
+}
+
+/* =========================================================
    기록 내보내기 (기간 지정 → 엑셀)
    ========================================================= */
 async function exportView(main, cid) {
   const ok = live();
-  const head = chapHead('관리자', '', '기록 내보내기', '기간을 정하면 출결·성적·발송 기록을 엑셀 파일 하나로 내려받아요.');
+  const head = chapHead('관리자', '', '기록 내보내기', '기간을 정하면 출결·성적·클리닉·발송 기록을 엑셀 파일 하나로 내려받아요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   await loadClasses(); if (!ok()) return;
   const t = today(), first = t.slice(0, 8) + '01';
@@ -2097,7 +2302,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls"><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
   const f = document.getElementById('xf'), msg = (x, k) => { const m = document.getElementById('xmsg'); m.textContent = x; m.className = 'msg ' + (k || ''); };
   const iso = d => { d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -2108,7 +2313,7 @@ async function exportView(main, cid) {
     e.preventDefault();
     const from = f.from.value, to = f.to.value, cls = f.cls.value;
     if (!from || !to || from > to) return msg('기간을 확인해 주세요.', 'bad');
-    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'msg', 'stu'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
+    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
     const go = document.getElementById('xgo'); go.disabled = true; msg('기록을 모으는 중…');
     try {
       const X = await loadXLSX(), wb = X.utils.book_new(), skipped = [];
@@ -2140,6 +2345,20 @@ async function exportView(main, cid) {
           rounds.forEach(r => { const key = r.tests?.answers || []; rows.push([r.held_on, cn(r.class_id), r.round_no, '(정답)', '정답', ...key]);
             (by[r.id] || []).filter(x => !x.absent).forEach(x => { const a = x.answers || []; rows.push([r.held_on, cn(r.class_id), r.round_no, stu[x.student_id]?.name || '', '답', ...key.map((k, i) => a[i] ? (isRight(k, a[i]) ? a[i] : a[i] + ' ✕') : '-')]); }); });
           add('문항별 답안', rows, [11, 16, 6, 10, 6, ...Array(maxN).fill(5)]); }
+      }
+      if (want('clinic')) {
+        try { let ss = await fetchAll(() => sb.from('clinic_sessions').select('*').gte('day', from).lte('day', to).order('day').order('start_time'));
+          let inCls = null; if (cls) { inCls = new Set((await fetchAll(() => sb.from('enrollments').select('student_id').eq('class_id', cls))).map(x => x.student_id)); ss = ss.filter(x => !x.class_id || x.class_id === cls); }
+          const ids = ss.map(x => x.id); let bk = [];
+          for (let i = 0; i < ids.length; i += 100) bk = bk.concat(await fetchAll(() => sb.from('clinic_bookings').select('*').in('session_id', ids.slice(i, i + 100))));
+          const bs = {}; bk.forEach(b => (bs[b.session_id] ||= []).push(b));
+          const rows = [['날짜', '요일', '시작', '끝', '지점', '반', '내용', '장소', '담당', '정원', '이름', '학교', '상태', '메모']];
+          ss.forEach(x => { const base = [x.day, wdOf(x.day), hm(x.start_time), hm(x.end_time), x.class_id ? br(x.class_id) : '', x.class_id ? cn(x.class_id) : '모든 반', x.title || '', x.place || '', x.staff_name || '', x.capacity || ''];
+            const list = (bs[x.id] || []).filter(b => !inCls || x.class_id || inCls.has(b.student_id)).sort((a, b) => (stu[a.student_id]?.name || '').localeCompare(stu[b.student_id]?.name || '', 'ko'));
+            if (!list.length) rows.push([...base, '', '', '예약 없음', x.memo || '']);
+            list.forEach(b => rows.push([...base, stu[b.student_id]?.name || '', stu[b.student_id]?.school || '', clnLabel(b.status), b.note || ''])); });
+          add('클리닉', rows, [11, 4, 6, 6, 10, 16, 22, 12, 10, 6, 10, 10, 7, 20]);
+        } catch (x) { skipped.push('클리닉'); }
       }
       if (want('msg')) {
         try { const ms = await fetchAll(() => { let q = sb.from('message_log').select('*').gte('sent_at', from + 'T00:00:00').lte('sent_at', to + 'T23:59:59.999').order('sent_at'); return cls ? q.eq('class_id', cls) : q; });
