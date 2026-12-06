@@ -911,7 +911,7 @@ function profileView(main) {
       <div class="seg" role="radiogroup" aria-label="화면 모드">${opt('system', '자동')}${opt('light', '라이트')}${opt('dark', '다크')}</div></section>
     <button type="button" class="btn danger wide" id="out">로그아웃</button></div>`;
   main.querySelectorAll('input[name=theme]').forEach(r => r.addEventListener('change', () => { setTheme(r.value); toast(r.value === 'system' ? '기기 설정을 따라가요' : (r.value === 'dark' ? '다크 모드로 바꿨어요' : '라이트 모드로 바꿨어요')); }));
-  document.getElementById('out').onclick = () => sb.auth.signOut();
+  document.getElementById('out').onclick = () => {gdDisconnect();return sb.auth.signOut();};
 }
 
 /* ===== 홈 ===== */
@@ -973,17 +973,20 @@ async function homeView(main) {
 
 /* ===== 구글 드라이브 고르기·올리기 (Google Picker, drive.file 권한: 고른 파일만 접근) ===== */
 const GD_READY = !!(GOOGLE_CLIENT_ID && GOOGLE_API_KEY && GOOGLE_APP_ID);
-let gdToken = null, gdTokenExp = 0, gdLoad = null;
+let gdToken = null, gdTokenExp = 0, gdLoad = null, gdTokenOwner = null;
+function gdDisconnect(){gdToken=null;gdTokenExp=0;gdTokenOwner=null;}
 const loadScript = src => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.async = true; el.onload = ok; el.onerror = () => no(new Error('구글 스크립트를 불러오지 못했어요')); document.head.appendChild(el); });
 function gdLoadLibs() {
   return gdLoad ||= Promise.all([loadScript('https://accounts.google.com/gsi/client'), loadScript('https://apis.google.com/js/api.js')])
     .then(() => new Promise(ok => gapi.load('picker', ok)));
 }
 function gdGetToken() {
+  const owner=ME?.id;if(!owner)return Promise.reject(new Error('다시 로그인해 주세요.'));
+  if(gdTokenOwner!==owner)gdDisconnect();
   if (gdToken && Date.now() < gdTokenExp) return Promise.resolve(gdToken);
   return new Promise((ok, no) => {
     const c = google.accounts.oauth2.initTokenClient({ client_id: GOOGLE_CLIENT_ID, scope: 'https://www.googleapis.com/auth/drive.file',
-      callback: r => { if (r.error) return no(new Error('구글 연결을 취소했거나 실패했어요')); gdToken = r.access_token; gdTokenExp = Date.now() + (r.expires_in - 60) * 1000; ok(gdToken); },
+      callback: r => { if (r.error) return no(new Error('구글 연결을 취소했거나 실패했어요')); if(ME?.id!==owner)return no(new Error('운영실 계정이 바뀌었어요.')); gdTokenOwner=owner; gdToken = r.access_token; gdTokenExp = Date.now() + (r.expires_in - 60) * 1000; ok(gdToken); },
       error_callback: () => no(new Error('구글 로그인 창이 닫혔어요. 팝업 차단을 확인해 주세요.')) });
     c.requestAccessToken({ prompt: gdToken ? '' : 'consent' });
   });
@@ -995,8 +998,8 @@ async function gdPick() {
   const token = await gdGetToken();
   return new Promise(ok => {
     const P = google.picker;
-    const mine = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(true).setOwnedByMe(true).setMode(P.DocsViewMode.LIST);
-    const up = new P.DocsUploadView().setIncludeFolders(true);
+    const mine = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setOwnedByMe(true).setMode(P.DocsViewMode.LIST);
+    const up = new P.DocsUploadView().setIncludeFolders(false);
     new P.PickerBuilder().setAppId(GOOGLE_APP_ID).setOAuthToken(token).setDeveloperKey(GOOGLE_API_KEY).setLocale('ko')
       .addView(mine).addView(up).enableFeature(P.Feature.MULTISELECT_ENABLED).setTitle('자료실에 올릴 파일 고르기')
       .setCallback(d => { if (d[P.Response.ACTION] === P.Action.PICKED) ok(d[P.Response.DOCUMENTS].map(x => ({ id: x[P.Document.ID], name: x[P.Document.NAME], url: x[P.Document.URL], mime: x[P.Document.MIME_TYPE], size: Number.isSafeInteger(Number(x[P.Document.SIZE_BYTES]))&&x[P.Document.SIZE_BYTES]!=null?Number(x[P.Document.SIZE_BYTES]):null }))); else if (d[P.Response.ACTION] === P.Action.CANCEL) ok([]); })
@@ -1006,6 +1009,7 @@ async function gdPick() {
 /* 로그인한 조교가 열 수 있게 '링크가 있는 모든 사용자 · 보기'로 공유 */
 async function gdShare(id) {
   const p=await sb.rpc('is_materials_teacher');if(p.error||p.data!==true)throw new Error('선생님만 공유할 수 있어요.');
+  if(!gdToken||gdTokenOwner!==ME?.id||Date.now()>=gdTokenExp)throw new Error('구글 계정을 다시 연결해 주세요.');
   const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}/permissions?supportsAllDrives=true`, {
     method: 'POST', headers: { Authorization: 'Bearer ' + gdToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
   if (!r.ok) { let m = r.status; try { m = (await r.json()).error.message; } catch (e) {} throw new Error(m); }
@@ -1022,7 +1026,7 @@ function driveInfo(raw) {
   const id = (path.match(/\/d\/([\w-]{10,})/) || [])[1] || u.searchParams.get('id');
   if (h === 'drive.google.com') {
     if (/\/folders\//.test(path)) return { kind: 'folder', label: '폴더', open: u.href, down: null };
-    if (id) return { kind: 'file', label: '파일', open: `https://drive.google.com/file/d/${id}/view`, down: `https://drive.google.com/uc?export=download&id=${id}` };
+    if (id && /^[\w-]{10,}$/.test(id)) { const rk=u.searchParams.get('resourcekey'); const suffix=rk?'?resourcekey='+encodeURIComponent(rk):'';return { kind: 'file', label: '파일', open: `https://drive.google.com/file/d/${id}/view${suffix}`, down: `https://drive.google.com/uc?export=download&id=${id}${rk?'&resourcekey='+encodeURIComponent(rk):''}` }; }
     return { kind: 'link', label: '드라이브', open: u.href, down: null };
   }
   if (h === 'docs.google.com' && id) {
@@ -1057,7 +1061,7 @@ async function filesView(main) {
   }).join('');
   const form = isAdmin ? `<form class="card" id="mf" novalidate><h2 class="h2" id="mf-h">자료 올리기 <small>${GD_READY ? '내 구글 드라이브에서 고르거나 새 파일을 올려요. 공유 권한을 확인한 자료만 등록해요.' : "Google Cloud 연결 설정 전에는 공유 링크를 직접 등록해요."}</small></h2>
       <div class="stack" style="gap:14px"><div class="row two"><label class="f">과목<input name="subject" list="mat-subjects" required placeholder="예: 화학"><datalist id="mat-subjects">${[...new Set(["통합과학1","통합과학2","화학","물질과 에너지","화학 반응의 세계","지구과학",...items.map(x=>x.subject)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist></label><label class="f">단원<input name="unit" list="mat-units" required placeholder="예: 화학 결합"><datalist id="mat-units">${[...new Set(items.map(x=>x.unit))].map(x=>`<option value="${esc(x)}">`).join("")}</datalist></label></div><label class="f">단원 순서<input name="unit_order" type="number" min="0" max="9999" value="999" required></label>
-        ${GD_READY ? `<div class="bar"><button type="button" class="btn solid" id="gd-pick">${ico('up')}내 드라이브에서 고르기·올리기</button><span class="help" id="gd-note">선생님 Google 계정으로 연결해요.</span></div>
+        ${GD_READY ? `<div class="bar"><button type="button" class="btn solid" id="gd-pick">${ico('up')}내 드라이브에서 고르기·올리기</button><button type="button" class="btn" id="gd-disconnect">연결 해제</button><span class="help" id="gd-note">선생님 Google 계정으로 연결해요.</span></div>
         <ul class="mat-list" id="gd-list" hidden></ul>` : ''}
         <label class="f" id="mf-url">${GD_READY ? '또는 링크 붙여 넣기' : '구글 드라이브 링크'}<input name="url" type="url" inputmode="url" placeholder="https://drive.google.com/file/d/…" required autocomplete="off"></label>
         <div class="row two"><label class="f" id="mf-title">제목<input name="title" required autocomplete="off"></label>
@@ -1095,7 +1099,7 @@ async function filesView(main) {
     ul.innerHTML=[...groups.values()].map(g=>`<section class="library-group"><h3>${esc(g[0].subject)} <span> / </span> ${esc(g[0].unit)} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x=>{
       const d=driveInfo(x.url);if(!d)return '';
       const size=x.file_size==null?'':(Number(x.file_size)/1048576).toFixed(2)+' MB';
-      const preview=d.kind==='file'?d.open.replace(/\/view$/,'/preview'):d.open;
+      const preview=d.kind==='file'?d.open.replace(/\/view(?=\?|$)/,'/preview'):d.open;
       return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.subject)}</span><span class="pill">${esc(x.unit)}</span><span class="pill">${esc(x.category)}</span></div><h4>${esc(x.title)}</h4>${x.note?`<p class="help">${esc(x.note)}</p>`:''}<div class="library-meta"><span>${esc(x.class_id?cname(x.class_id):'모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener">미리보기 · Google Drive</a><div class="library-actions">${d.down?`<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>`:''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${isAdmin?'<button class="btn sm" data-a="edit">수정</button><button class="btn sm danger" data-a="del">삭제</button>':''}</div></article>`;
     }).join('')}</div></section>`).join('');
 
@@ -1122,10 +1126,11 @@ async function filesView(main) {
   if (gl) {
     gl.addEventListener('input', e => { const i = e.target.dataset.i; if (i != null) picked[i].title = e.target.value; });
     gl.addEventListener('click', e => { const i = e.target.dataset.rm; if (i != null) { picked.splice(i, 1); drawPicked(); } });
+    document.getElementById('gd-disconnect').onclick=()=>{gdDisconnect();toast('이 운영실의 구글 연결을 해제했어요');};
     document.getElementById('gd-pick').onclick = async () => {
       const b = document.getElementById('gd-pick'); b.disabled = true; msg('구글 드라이브를 여는 중…');
       try {
-        const docs = await gdPick(); msg('');
+        const docs = (await gdPick()).filter(d=>d.id&&d.mime!=='application/vnd.google-apps.folder'&&driveInfo(d.url)&&['drive.google.com','docs.google.com'].includes(new URL(d.url).hostname)); msg('');
         if (!docs.length) return;
         if(!await dialog({title:'자료 공유 확인',text:'선택한 자료를 링크가 있는 모든 사용자가 볼 수 있게 바꿀까요? 학생 개인정보나 외부 공유가 금지된 자료는 선택하지 마세요.',ok:'공유 허용'}))return;
         msg('링크 공유를 켜는 중…');
