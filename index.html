@@ -733,7 +733,7 @@ const TEMP_PW = '1234';   // 계정 만들기·비밀번호 초기화 때 쓰는
    보이는 것만 막는 게 아니라 데이터는 DB의 RLS가 따로 막아요. */
 const NAV = [
   ['home',     '',          '홈',            'home',   ['admin','ta'], 1],
-  ['files',    '수업 준비',  '자료실',         'folder', ['admin','ta'], 0],
+  ['files',    '수업 준비',  '자료실',         'folder', ['admin','ta'], 1],
   ['tests',    '수업 준비',  '시험지·정답',     'sheet',  ['admin'],      1],
   ['bank',     '수업 준비',  '문제은행',       'bank',   ['admin'],      0],
   ['exam',     '수업 준비',  '시험지 작업장',   'exam',   ['admin'],      0],
@@ -972,7 +972,9 @@ async function homeView(main) {
 
 
 /* ===== 구글 드라이브 고르기·올리기 (Google Picker, drive.file 권한: 고른 파일만 접근) ===== */
-const GD_READY = !!(GOOGLE_CLIENT_ID && GOOGLE_API_KEY && GOOGLE_APP_ID);
+function gdConfig(){try{return JSON.parse(localStorage.getItem('5cience-drive-config:'+ME?.id)||'null')||{};}catch{return {};}}
+function gdReady(){const c=gdConfig();return !!(c.client&&c.key&&c.app);}
+
 let gdToken = null, gdTokenExp = 0, gdLoad = null, gdTokenOwner = null;
 function gdDisconnect(){gdToken=null;gdTokenExp=0;gdTokenOwner=null;}
 const loadScript = src => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.async = true; el.onload = ok; el.onerror = () => no(new Error('구글 스크립트를 불러오지 못했어요')); document.head.appendChild(el); });
@@ -985,7 +987,7 @@ function gdGetToken() {
   if(gdTokenOwner!==owner)gdDisconnect();
   if (gdToken && Date.now() < gdTokenExp) return Promise.resolve(gdToken);
   return new Promise((ok, no) => {
-    const c = google.accounts.oauth2.initTokenClient({ client_id: GOOGLE_CLIENT_ID, scope: 'https://www.googleapis.com/auth/drive.file',
+    const c = google.accounts.oauth2.initTokenClient({ client_id: gdConfig().client, scope: 'https://www.googleapis.com/auth/drive.file',
       callback: r => { if (r.error) return no(new Error('구글 연결을 취소했거나 실패했어요')); if(ME?.id!==owner)return no(new Error('운영실 계정이 바뀌었어요.')); gdTokenOwner=owner; gdToken = r.access_token; gdTokenExp = Date.now() + (r.expires_in - 60) * 1000; ok(gdToken); },
       error_callback: () => no(new Error('구글 로그인 창이 닫혔어요. 팝업 차단을 확인해 주세요.')) });
     c.requestAccessToken({ prompt: gdToken ? '' : 'consent' });
@@ -1000,7 +1002,7 @@ async function gdPick() {
     const P = google.picker;
     const mine = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setOwnedByMe(true).setMode(P.DocsViewMode.LIST);
     const up = new P.DocsUploadView().setIncludeFolders(false);
-    new P.PickerBuilder().setAppId(GOOGLE_APP_ID).setOAuthToken(token).setDeveloperKey(GOOGLE_API_KEY).setLocale('ko')
+    new P.PickerBuilder().setAppId(gdConfig().app).setOAuthToken(token).setDeveloperKey(gdConfig().key).setOrigin(location.origin).setLocale('ko')
       .addView(mine).addView(up).enableFeature(P.Feature.MULTISELECT_ENABLED).setTitle('자료실에 올릴 파일 고르기')
       .setCallback(d => { if (d[P.Response.ACTION] === P.Action.PICKED) ok(d[P.Response.DOCUMENTS].map(x => ({ id: x[P.Document.ID], name: x[P.Document.NAME], url: x[P.Document.URL], mime: x[P.Document.MIME_TYPE], size: Number.isSafeInteger(Number(x[P.Document.SIZE_BYTES]))&&x[P.Document.SIZE_BYTES]!=null?Number(x[P.Document.SIZE_BYTES]):null }))); else if (d[P.Response.ACTION] === P.Action.CANCEL) ok([]); })
       .build().setVisible(true);
@@ -1042,6 +1044,7 @@ async function filesView(main) {
   const ok = live();
   const permission = await sb.rpc('is_materials_teacher'); if(!ok()) return;
   const isAdmin = permission.data === true && !permission.error;
+  const GD_READY = isAdmin && gdReady();
   const head = chapHead('수업 준비', '', '자료실', isAdmin ? '드라이브 자료를 과목·단원별로 등록하고 담당 반에 공유해요.' : '선생님이 등록한 자료를 단원별로 찾아 내려받아요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   const [m, br, cl] = await Promise.all([
@@ -1059,18 +1062,20 @@ async function filesView(main) {
     const cs = CLASSES.filter(c => c.branch_id === b.id); if (!cs.length) return '';
     return `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`;
   }).join('');
-  const form = isAdmin ? `<form class="card" id="mf" novalidate><h2 class="h2" id="mf-h">자료 올리기 <small>${GD_READY ? '내 구글 드라이브에서 고르거나 새 파일을 올려요. 공유 권한을 확인한 자료만 등록해요.' : "Google Cloud 연결 설정 전에는 공유 링크를 직접 등록해요."}</small></h2>
+  const cfg=gdConfig();
+  const settings=isAdmin?`<section class="card"><h2 class="h2">Google Drive 연동 <small>${GD_READY?'설정 완료':'설정 필요'}</small></h2><details ${GD_READY?'':'open'}><summary>연동 설정</summary><form id="gd-config" class="stack" style="margin-top:12px"><label class="f">OAuth 클라이언트 ID<input name="client" value="${esc(cfg.client||'')}" placeholder="…apps.googleusercontent.com" required></label><label class="f">프로젝트 번호<input name="app" value="${esc(cfg.app||'989673369018')}" required></label><label class="f">웹사이트 제한 API 키<input name="key" type="password" autocomplete="off" value="${esc(cfg.key||'')}" required></label><p class="help">브라우저에만 저장해요. Client Secret은 입력하지 마세요.</p><div class="bar"><button class="btn solid">설정 저장</button><button type="button" class="btn" id="gd-clear-config">설정 삭제</button></div><p id="gd-config-msg" class="msg"></p></form></details></section>`:'';
+  const form = isAdmin ? `<form class="card" id="mf" novalidate><h2 class="h2" id="mf-h">자료 올리기 <small>${GD_READY ? '내 구글 드라이브에서 고르거나 새 파일을 올려요. 공유 권한을 확인한 자료만 등록해요.' : "위에서 Google Drive 연동 설정을 저장해 주세요."}</small></h2>
       <div class="stack" style="gap:14px"><div class="row two"><label class="f">과목<input name="subject" list="mat-subjects" required placeholder="예: 화학"><datalist id="mat-subjects">${[...new Set(["통합과학1","통합과학2","화학","물질과 에너지","화학 반응의 세계","지구과학",...items.map(x=>x.subject)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist></label><label class="f">단원<input name="unit" list="mat-units" required placeholder="예: 화학 결합"><datalist id="mat-units">${[...new Set(items.map(x=>x.unit))].map(x=>`<option value="${esc(x)}">`).join("")}</datalist></label></div><label class="f">단원 순서<input name="unit_order" type="number" min="0" max="9999" value="999" required></label>
         ${GD_READY ? `<div class="bar"><button type="button" class="btn solid" id="gd-pick">${ico('up')}내 드라이브에서 고르기·올리기</button><button type="button" class="btn" id="gd-disconnect">연결 해제</button><span class="help" id="gd-note">선생님 Google 계정으로 연결해요.</span></div>
         <ul class="mat-list" id="gd-list" hidden></ul>` : ''}
-        <label class="f" id="mf-url">${GD_READY ? '또는 링크 붙여 넣기' : '구글 드라이브 링크'}<input name="url" type="url" inputmode="url" placeholder="https://drive.google.com/file/d/…" required autocomplete="off"></label>
-        <div class="row two"><label class="f" id="mf-title">제목<input name="title" required autocomplete="off"></label>
+        <label class="f" id="mf-url" hidden>구글 드라이브 링크<input name="url" type="url" inputmode="url" placeholder="https://drive.google.com/file/d/…" required autocomplete="off"></label>
+        <div class="row two"><label class="f" id="mf-title" hidden>제목<input name="title" required autocomplete="off"></label>
           <label class="f">분류<input name="category" list="mat-cats" value="수업 자료" autocomplete="off"><datalist id="mat-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label></div>
         <div class="row two"><label class="f">메모 (선택)<input name="note" autocomplete="off" placeholder="예: 3단원 개념 정리, 인쇄용"></label>
           <label class="f">보여 줄 반<select name="class_id" data-cls>${clsOpts('')}</select></label></div>
       </div>
       <div class="bar" style="margin-top:16px"><button class="btn solid" id="mf-go">올리기</button><button type="button" class="btn" id="mf-x" hidden>수정 취소</button><p class="msg" id="mf-msg" role="status"></p></div></form>` : '';
-  main.innerHTML = head + `<div class="stack">${form}
+  main.innerHTML = head + `<div class="stack">${settings}${form}
     <section class="card"><h2 class="h2">자료 목록 <small id="mat-n"></small></h2>
       <div class="mat-tools"><input type="search" id="mat-q" placeholder="제목·메모 검색" aria-label="자료 검색"></div>
       <div class="chips" id="mat-cat" role="radiogroup" aria-label="분류"></div>
@@ -1107,16 +1112,19 @@ async function filesView(main) {
   draw();
   main.querySelector('#mat-list').addEventListener('click',async e=>{const b=e.target.closest('button[data-a="copy"]');if(!b)return;const x=items.find(i=>i.id===b.closest('[data-id]').dataset.id);if(!x)return;try{await navigator.clipboard.writeText(x.url);toast('드라이브 링크를 복사했어요');}catch{window.prompt('링크를 복사해 주세요.',x.url);}});
   if (!isAdmin) return;
-
+  const cf=main.querySelector('#gd-config');
+  cf.onsubmit=e=>{e.preventDefault();const c={client:cf.elements.client.value.trim(),app:cf.elements.app.value.trim(),key:cf.elements.key.value.trim()};if(!/^[\\w-]+\\.apps\\.googleusercontent\\.com$/.test(c.client)||!/^\\d+$/.test(c.app)||!/^AIza[\\w-]+$/.test(c.key)){main.querySelector('#gd-config-msg').textContent='인증 정보 형식을 확인해 주세요.';return;}try{localStorage.setItem('5cience-drive-config:'+ME.id,JSON.stringify(c));gdDisconnect();filesView(main);}catch(e){main.querySelector('#gd-config-msg').textContent=e.message;}};
+  main.querySelector('#gd-clear-config').onclick=()=>{localStorage.removeItem('5cience-drive-config:'+ME.id);gdDisconnect();filesView(main);};
+  if(GD_READY)gdLoadLibs().catch(()=>{gdLoad=null;});
   const f = document.getElementById('mf'), msg = (t, k) => { const el = document.getElementById('mf-msg'); el.textContent = t; el.className = 'msg ' + (k || ''); };
-  const reset = () => { editing = null; f.reset(); f.category.value = '수업 자료'; document.getElementById('mf-h').firstChild.textContent = '자료 올리기 '; document.getElementById('mf-go').textContent = '올리기'; document.getElementById('mf-x').hidden = true; };
+  const reset = () => { editing = null; f.reset(); document.getElementById('mf-url').hidden=true;document.getElementById('mf-title').hidden=true; f.category.value = '수업 자료'; document.getElementById('mf-h').firstChild.textContent = '자료 올리기 '; document.getElementById('mf-go').textContent = '올리기'; document.getElementById('mf-x').hidden = true; };
   document.getElementById('mf-x').onclick = () => { reset(); msg(''); };
   f.url.addEventListener('input', () => { msg(''); const d = driveInfo(f.url.value); if (f.url.value && !d) msg('https:// 로 시작하는 링크를 붙여 넣어 주세요.', 'bad'); else if (d && d.kind === 'link' && f.url.value) msg('구글 드라이브 링크가 아니어도 올릴 수는 있어요. 내려받기 버튼 없이 열기만 돼요.'); else if (d && d.kind === 'folder') msg('폴더 링크는 열기만 돼요. 파일 하나씩 올리면 바로 내려받을 수 있어요.'); });
   let picked = [];
   const drawPicked = () => {
     const ul = document.getElementById('gd-list'); if (!ul) return;
     ul.hidden = !picked.length;
-    document.getElementById('mf-url').hidden = document.getElementById('mf-title').hidden = !!picked.length;
+    document.getElementById('mf-url').hidden = document.getElementById('mf-title').hidden = !editing || !!picked.length;
     ul.innerHTML = picked.map((x, i) => `<li class="mat"><span class="mat-ico">${ico(/folder/.test(x.mime) ? 'folder' : 'note')}</span>
       <div class="mat-body"><label class="f">제목<input data-i="${i}" value="${esc(x.title)}" autocomplete="off"></label><div class="mat-meta"><span>${esc(x.name)}</span></div></div>
       <div class="mat-acts"><button type="button" class="btn sm" data-rm="${i}">빼기</button></div></li>`).join('');
@@ -1154,6 +1162,7 @@ async function filesView(main) {
       if (error) { go.disabled = false; return msg('저장하지 못했어요: ' + error.message, 'bad'); }
       toast(`${rows.length}개 자료를 올렸어요`); return filesView(main);
     }
+    if(!editing)return msg('Google Drive에서 등록할 파일을 먼저 선택해 주세요.','bad');
     const url = f.url.value.trim(), title = f.title.value.trim();
     if (!driveInfo(url) || driveInfo(url).kind==='link' && !['drive.google.com','docs.google.com'].includes(new URL(url).hostname)) return msg('https:// 로 시작하는 링크를 붙여 넣어 주세요.', 'bad');
     if (!title) { f.title.focus(); return msg('제목을 넣어 주세요.', 'bad'); }
@@ -1168,7 +1177,7 @@ async function filesView(main) {
     if(b.dataset.a==='copy')return;
     const x = items.find(i => i.id === b.closest('[data-id]').dataset.id);if(!x)return;
     if (b.dataset.a === 'edit') {
-      picked = []; drawPicked(); editing = x.id; f.url.value = x.url; f.title.value = x.title; f.subject.value=x.subject;f.unit.value=x.unit;f.unit_order.value=x.unit_order; f.category.value = x.category; f.note.value = x.note || ''; f.class_id.value = x.class_id || '';
+      picked = []; editing = x.id; drawPicked(); f.url.value = x.url; f.title.value = x.title; f.subject.value=x.subject;f.unit.value=x.unit;f.unit_order.value=x.unit_order; f.category.value = x.category; f.note.value = x.note || ''; f.class_id.value = x.class_id || '';
       document.getElementById('mf-h').firstChild.textContent = '자료 수정 '; document.getElementById('mf-go').textContent = '저장'; document.getElementById('mf-x').hidden = false; msg('');
       f.scrollIntoView({ behavior: 'smooth', block: 'start' }); f.title.focus({ preventScroll: true });
     }
