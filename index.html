@@ -630,6 +630,37 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .cp-veil.sheet .cp-pop{left:0;right:0;bottom:0;max-height:80vh;border-radius:18px 18px 0 0;animation:cpUp .18s ease-out}
 @keyframes cpUp{from{transform:translateY(30px);opacity:0}}
 .cp-veil.sheet .cp-grid{grid-template-columns:1fr 1fr}
+
+.teacher-schedule{margin-bottom:18px}
+.teacher-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.teacher-heading .h2{margin-bottom:4px}
+.teacher-clock{font:12px var(--mono);color:var(--ink-2)}
+.teacher-status{display:flex;align-items:center;gap:12px;padding:15px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2);margin:14px 0}
+.teacher-status.is-live{border-color:var(--ok)}
+.teacher-dot{width:10px;height:10px;border-radius:50%;background:var(--ink-3);flex:none}
+.is-live .teacher-dot{background:var(--ok)}
+.teacher-status strong{font-size:16px}
+.teacher-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin-bottom:10px}
+.teacher-legend span{display:flex;align-items:center;gap:5px}
+.teacher-legend i{width:12px;height:12px;border-radius:3px;border:1px solid var(--hair)}
+.teacher-scroll{overflow-x:auto}
+.teacher-table{width:100%;min-width:780px;table-layout:fixed;border-collapse:separate;border-spacing:4px;font-size:13px}
+.teacher-table th{padding:8px 3px;font-weight:600;text-align:center;color:var(--ink-2)}
+.teacher-table th:first-child{width:44px}
+.teacher-table td{vertical-align:top;padding:0;border-radius:7px;background:var(--sunken)}
+.teacher-table .is-today{outline:1px solid var(--accent);outline-offset:0;border-radius:7px}
+.teacher-table .teacher-free{text-align:center;vertical-align:middle;color:var(--ink-3)}
+.teacher-lesson{height:100%;min-height:142px;padding:9px 7px;display:flex;flex-direction:column;gap:5px;border-radius:7px;position:relative}
+.winter-yellow{background:#f6e477;color:#201a04}
+.winter-blue{background:#89c9f5;color:#092238}
+.winter-black{background:#151b25;color:#f4f7fc}
+.teacher-lesson small{font-size:11px;font-weight:600}
+.teacher-lesson b{font-size:15px;line-height:1.22;min-height:36px}
+.teacher-lesson span{font-size:11px}
+.teacher-lesson time{font:11px var(--mono);font-weight:600;margin-top:auto;white-space:nowrap}
+.teacher-lesson.lesson-live{box-shadow:inset 0 0 0 3px #24a568}
+.teacher-live-label{font-size:11px;background:#176b40;color:#fff;padding:3px 6px;border-radius:4px;align-self:flex-start}
+
 </style>
 </head>
 <body>
@@ -882,6 +913,38 @@ function profileView(main) {
 }
 
 /* ===== 홈 ===== */
+
+/* ===== 오준석T 윈터 시간표 (한국 시간, 2027년 1월 개강) ===== */
+const WINTER_TIMETABLE = [[3,1,"러셀 영통","통합과학1","종합반","13:30","17:00","2027-01-06","yellow"],[3,2,"러셀 영통","통합과학1","단과반","18:30","22:00","2027-01-06","yellow"],[4,1,"러셀 목동","화학 반응의 세계","예비고2·3","13:30","17:00","2027-01-07","black"],[4,2,"러셀 목동","일반선택 화학","예비고2","18:30","22:00","2027-01-07","blue"],[5,0,"러셀 부천","화학 반응의 세계","예비고2·3","08:40","12:10","2027-01-08","black"],[5,1,"러셀 부천","물질과 에너지","예비고2·3","13:30","17:00","2027-01-08","black"],[5,2,"러셀 부천","일반선택 화학","예비고2","18:30","22:00","2027-01-08","blue"],[6,0,"산본 1630","물질과 에너지","예비고2·3","09:00","12:00","2027-01-02","black"],[6,1,"러셀 부천","통합과학1","예비고1","13:30","17:00","2027-01-02","yellow"],[6,2,"러셀 평촌","일반선택 화학","예비고2","18:30","22:00","2027-01-02","blue"],[0,0,"산본 1630","화학 반응의 세계","예비고2·3","10:00","13:00","2027-01-03","black"],[0,1,"산본 1630","지구과학","예비고2","14:00","17:00","2027-01-03","blue"],[0,2,"산본 1630","일반선택 화학","예비고2","18:00","21:00","2027-01-03","blue"]];
+let teacherScheduleTimer = null;
+function teacherScheduleView(host) {
+  clearInterval(teacherScheduleTimer);
+  if (!host) return;
+  const weekdays=['일','월','화','수','목','금','토'], cols=[1,2,3,4,5,6,0];
+  const timeNum=t=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
+  const kst=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const dateKey=d=>d.toISOString().slice(0,10);
+  function draw(){
+    if(!host.isConnected){clearInterval(teacherScheduleTimer);return;}
+    const p=Object.fromEntries(kst.formatToParts(new Date()).map(x=>[x.type,x.value]));
+    const date=p.year+'-'+p.month+'-'+p.day, day=new Date(date+'T00:00:00Z').getUTCDay(), now=Number(p.hour)*60+Number(p.minute);
+    const active=WINTER_TIMETABLE.find(x=>x[0]===day&&date>=x[7]&&now>=timeNum(x[5])&&now<timeNum(x[6]));
+    let next=null;
+    for(let offset=0;offset<=7&&!next;offset++){
+      const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);
+      const candidates=WINTER_TIMETABLE.filter(x=>x[0]===d.getUTCDay()&&dateKey(d)>=x[7]&&(offset>0||timeNum(x[5])>now)).sort((a,b)=>timeNum(a[5])-timeNum(b[5]));
+      if(candidates.length)next={x:candidates[0],date:dateKey(d),offset};
+    }
+    const status=active?'선생님은 지금 '+active[2]+' · '+active[3]+' 수업 중이에요.':date<'2027-01-02'?'윈터 수업 개강 전이에요.':'선생님은 지금 예정된 수업 시간이 아니에요.';
+    const nextText=next?'다음 수업 · '+(next.offset===0?'오늘':next.date.slice(5).replace('-','/')+' ('+weekdays[next.x[0]]+')')+' '+next.x[5]+' · '+next.x[2]+' '+next.x[3]: '다음 수업 일정 없음';
+    host.innerHTML=`<section class="card teacher-schedule"><div class="teacher-heading"><div><h2 class="h2">오준석T 윈터 시간표</h2><p class="help">2027년 1월 첫 주 개강 · 러셀 4개 지점 + 산본 1630</p></div><span class="teacher-clock">${esc(date)} (${weekdays[day]}) ${p.hour}:${p.minute} KST</span></div>
+    <div class="teacher-status ${active?'is-live':''}"><span class="teacher-dot"></span><div><strong>${esc(status)}</strong><div class="help">${active?esc(active[5]+'–'+active[6])+' · '+esc(nextText):esc(nextText)}</div></div></div>
+    <div class="teacher-legend"><span><i class="winter-yellow"></i>예비고1</span><span><i class="winter-blue"></i>예비고2</span><span><i class="winter-black"></i>예비고2·3</span></div>
+    <div class="teacher-scroll"><table class="teacher-table"><thead><tr><th scope="col">시간</th>${cols.map(d=>`<th scope="col" class="${d===day?'is-today':''}">${weekdays[d]}${d===day?' · 오늘':''}</th>`).join('')}</tr></thead><tbody>${['오전','오후','저녁'].map((label,slot)=>`<tr><th scope="row">${label}</th>${cols.map(d=>{const x=WINTER_TIMETABLE.find(q=>q[0]===d&&q[1]===slot);return x?`<td class="${d===day?'is-today':''}"><div class="teacher-lesson winter-${x[8]} ${active===x?'lesson-live':''}"><small>${esc(x[2])}</small><b>${esc(x[3])}</b><span>${esc(x[4])}</span><time>${x[5]}–${x[6]}</time><span>${x[7].slice(5).replace('-','/')} 개강</span>${active===x?'<strong class="teacher-live-label">수업 중</strong>':''}</div></td>`:`<td class="teacher-free ${d===day?'is-today':''}">—</td>`;}).join('')}</tr>`).join('')}</tbody></table></div><p class="help">정규 시간표 기준으로 표시해요. 휴강·보강 및 실제 수업 진행 여부는 자동 확인하지 않아요.</p></section>`;
+  }
+  draw();teacherScheduleTimer=setInterval(draw,15000);
+}
+
 async function homeView(main) {
   const hi = ME.name ? `${ME.name}${ME.role === 'admin' ? '' : ' 조교'}님, 안녕하세요` : '안녕하세요';
   main.innerHTML = chapHead('홈', '', hi, ME.role === 'admin' ? '관리자 계정이라 모든 메뉴와 모든 반을 볼 수 있어요.' : '배정된 반의 수업 기록과 자료만 보여요.') + '<div id="home-body"><p class="empty">불러오는 중…</p></div>';
@@ -900,7 +963,8 @@ async function homeView(main) {
       ${mine.length ? `<div class="chips">${mine.map(m => `<span class="chip">${esc(m)}</span>`).join('')}</div>` : '<p class="empty">아직 배정된 반이 없어요. 선생님께 반 배정을 요청해 주세요.</p>'}</div>`;
   }
   const tiles = NAV.filter(n => n[0] !== 'home' && n[4].includes(ME.role)).map(n => `<a class="tile" href="#${n[0]}">${ico(n[3])}<b>${esc(n[2])}</b><span>${n[5] ? '바로 쓸 수 있어요' : '준비 중'}</span></a>`).join('');
-  body.innerHTML = kpi + '<div id="dash"></div>' + `<h2 class="sec-h" style="margin-top:28px">메뉴</h2><div class="tiles">${tiles}</div>`;
+  body.innerHTML = '<div id="teacher-schedule"></div>' + kpi + '<div id="dash"></div>' + `<h2 class="sec-h" style="margin-top:28px">메뉴</h2><div class="tiles">${tiles}</div>`;
+  teacherScheduleView(document.getElementById('teacher-schedule'));
   homeDashboard(document.getElementById('dash')).catch(() => {});
 }
 
