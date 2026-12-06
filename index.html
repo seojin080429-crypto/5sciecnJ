@@ -232,6 +232,29 @@ span.chip{cursor:default}
 .modal h3{margin:0;font-size:21px;font-weight:600;letter-spacing:-.02em}
 .modal p{margin:0;color:var(--ink-2);font-size:15px}
 .modal .btn.solid{font-size:15px;padding:9px 20px}
+
+/* ---------- 자료실 ---------- */
+.f textarea{font:inherit;font-size:17px;font-weight:400;padding:10px 14px;border-radius:var(--r-md);border:1px solid var(--hair);background:var(--surface);color:var(--ink);width:100%;min-height:44px;resize:vertical}
+:root[data-theme=dark] .f textarea{background:var(--surface-2)}
+.f textarea:focus{outline:none;border-color:var(--primary-focus);box-shadow:0 0 0 3px var(--sel)}
+.row.two{grid-template-columns:2fr 1fr}
+@media (max-width:640px){.row.two{grid-template-columns:1fr}}
+.mat-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.mat-tools input{font-size:15px;height:36px;padding:0 14px;border-radius:var(--pill);border:1px solid var(--hair);background:var(--surface);color:var(--ink);min-width:0;flex:1 1 200px;max-width:320px}
+:root[data-theme=dark] .mat-tools input{background:var(--surface-2)}
+.mat-tools input:focus{outline:none;border-color:var(--primary-focus)}
+.mat-list{list-style:none;margin:0;padding:0}
+.mat{display:flex;gap:16px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
+.mat:first-child{border-top:0}
+.mat-ico{flex:none;width:40px;height:40px;border-radius:var(--r-md);background:var(--sunken);display:grid;place-items:center;color:var(--link)}
+.mat-ico svg{width:20px;height:20px}
+.mat-body{flex:1;min-width:0}
+.mat-body b{display:block;font-size:17px;font-weight:600;letter-spacing:-.02em;overflow-wrap:anywhere}
+.mat-body p{margin:4px 0 0;font-size:14px;color:var(--ink-2);overflow-wrap:anywhere}
+.mat-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;font-size:13px;color:var(--ink-3)}
+.mat-acts .btn svg{width:14px;height:14px}
+.mat-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:none}
+@media (max-width:640px){.mat{flex-wrap:wrap}.mat-acts{width:100%;justify-content:flex-start;padding-left:56px}}
 </style>
 </head>
 <body>
@@ -297,7 +320,7 @@ const TEMP_PW = '1234';   // 계정 만들기·비밀번호 초기화 때 쓰는
    보이는 것만 막는 게 아니라 데이터는 DB의 RLS가 따로 막아요. */
 const NAV = [
   ['home',     '',          '홈',            'home',   ['admin','ta'], 1],
-  ['files',    '수업 준비',  '자료실',         'folder', ['admin','ta'], 0],
+  ['files',    '수업 준비',  '자료실',         'folder', ['admin','ta'], 1],
   ['bank',     '수업 준비',  '문제은행',       'bank',   ['admin'],      0],
   ['exam',     '수업 준비',  '시험지 작업장',   'exam',   ['admin'],      0],
   ['sheets',   '수업 준비',  '양식 인쇄',       'print',  ['admin','ta'], 0],
@@ -403,6 +426,7 @@ function route() {
   if (k === 'profile') return profileView(main);
   if (k === 'admin') return adminView(main);
   if (k === 'home') return homeView(main);
+  if (k === 'files') return filesView(main);
   const n = navOf(k);
   main.innerHTML = chapHead(n[1] || '운영실', '', n[2], '') + `<div class="lock">${ico(n[3])}<b>준비 중인 화면이에요</b><p>기존 운영실에서 다음 단계에 옮겨 올 거예요.</p></div>`;
 }
@@ -446,6 +470,119 @@ async function homeView(main) {
   }
   const tiles = NAV.filter(n => n[0] !== 'home' && n[4].includes(ME.role)).map(n => `<a class="tile" href="#${n[0]}">${ico(n[3])}<b>${esc(n[2])}</b><span>${n[5] ? '바로 쓸 수 있어요' : '준비 중'}</span></a>`).join('');
   body.innerHTML = kpi + `<div class="tiles">${tiles}</div>`;
+}
+
+/* ===== 자료실 (구글 드라이브 링크) ===== */
+const MAT_CATS = ['수업 자료', '숙제', '시험지', '해설', '양식', '기타'];
+/* 공유 링크 → 바로 내려받는 주소 (폴더처럼 못 바꾸는 링크는 null) */
+function driveInfo(raw) {
+  let u; try { u = new URL(String(raw).trim()); } catch (e) { return null; }
+  if (u.protocol !== 'https:') return null;
+  const h = u.hostname, path = u.pathname;
+  const id = (path.match(/\/d\/([\w-]{10,})/) || [])[1] || u.searchParams.get('id');
+  if (h === 'drive.google.com') {
+    if (/\/folders\//.test(path)) return { kind: 'folder', label: '폴더', open: u.href, down: null };
+    if (id) return { kind: 'file', label: '파일', open: `https://drive.google.com/file/d/${id}/view`, down: `https://drive.google.com/uc?export=download&id=${id}` };
+    return { kind: 'link', label: '드라이브', open: u.href, down: null };
+  }
+  if (h === 'docs.google.com' && id) {
+    const t = (path.match(/^\/(document|spreadsheets|presentation|forms)\//) || [])[1];
+    const fmt = { document: ['문서', 'pdf'], spreadsheets: ['시트', 'xlsx'], presentation: ['슬라이드', 'pptx'] }[t];
+    if (fmt) return { kind: t, label: fmt[0], open: `https://docs.google.com/${t}/d/${id}/edit`, down: `https://docs.google.com/${t}/d/${id}/export?format=${fmt[1]}`, ext: fmt[1].toUpperCase() };
+    return { kind: 'link', label: '구글', open: u.href, down: null };
+  }
+  return { kind: 'link', label: '링크', open: u.href, down: null };
+}
+const fmtDate = s => { const d = new Date(s); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`; };
+async function filesView(main) {
+  const isAdmin = ME.role === 'admin';
+  const head = chapHead('수업 준비', '', '자료실', isAdmin ? '구글 드라이브 공유 링크를 붙여 넣으면 모두가 여기서 열고 내려받아요.' : '선생님이 올린 자료를 열거나 내려받아요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  const [m, br, cl] = await Promise.all([
+    sb.from('materials').select('*').order('created_at', { ascending: false }),
+    sb.from('branches').select('*').order('sort'),
+    sb.from('classes').select('*').eq('active', true).order('sort'),
+  ]);
+  if (m.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + m.error.message; return; }
+  BRANCHES = br.data || []; CLASSES = cl.data || [];
+  const items = m.data || [];
+  const cname = id => { const c = CLASSES.find(x => x.id === id); const b = c && BRANCHES.find(x => x.id === c.branch_id); return c ? `${b ? b.name.replace('러셀 ', '') + ' ' : ''}${c.name}` : '지난 반'; };
+  const cats = [...new Set([...MAT_CATS, ...items.map(x => x.category)])];
+  const clsOpts = sel => `<option value="">모든 반</option>` + BRANCHES.map(b => {
+    const cs = CLASSES.filter(c => c.branch_id === b.id); if (!cs.length) return '';
+    return `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`;
+  }).join('');
+  const form = isAdmin ? `<form class="card" id="mf" novalidate><h2 class="h2" id="mf-h">자료 올리기 <small>드라이브에서 공유 → '링크가 있는 모든 사용자'로 바꾼 뒤 링크를 복사하세요</small></h2>
+      <div class="stack" style="gap:14px">
+        <label class="f">구글 드라이브 링크<input name="url" type="url" inputmode="url" placeholder="https://drive.google.com/file/d/…" required autocomplete="off"></label>
+        <div class="row two"><label class="f">제목<input name="title" required autocomplete="off"></label>
+          <label class="f">분류<input name="category" list="mat-cats" value="수업 자료" autocomplete="off"><datalist id="mat-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label></div>
+        <div class="row two"><label class="f">메모 (선택)<input name="note" autocomplete="off" placeholder="예: 3단원 개념 정리, 인쇄용"></label>
+          <label class="f">보여 줄 반<select name="class_id">${clsOpts('')}</select></label></div>
+      </div>
+      <div class="bar" style="margin-top:16px"><button class="btn solid" id="mf-go">올리기</button><button type="button" class="btn" id="mf-x" hidden>수정 취소</button><p class="msg" id="mf-msg" role="status"></p></div></form>` : '';
+  main.innerHTML = head + `<div class="stack">${form}
+    <section class="card"><h2 class="h2">자료 목록 <small id="mat-n"></small></h2>
+      <div class="mat-tools"><input type="search" id="mat-q" placeholder="제목·메모 검색" aria-label="자료 검색"></div>
+      <div class="chips" id="mat-cat" role="radiogroup" aria-label="분류"></div>
+      <ul class="mat-list" id="mat-list"></ul>
+      <p class="help" style="margin-top:12px">내려받기가 안 되면 '열기'로 드라이브에서 받아 주세요. 큰 파일은 구글이 바이러스 검사 안내를 한 번 더 보여 줘요.</p></section></div>`;
+
+  let cat = '', q = '', editing = null;
+  const used = cats.filter(c => items.some(x => x.category === c));
+  const catBox = document.getElementById('mat-cat');
+  catBox.innerHTML = ['', ...used].map(c => `<label class="chip"><input type="radio" name="mc" value="${esc(c)}"${c === '' ? ' checked' : ''}>${esc(c || '전체')}</label>`).join('');
+  catBox.hidden = used.length < 2;
+  catBox.addEventListener('change', e => { cat = e.target.value; draw(); });
+  document.getElementById('mat-q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); draw(); });
+  function draw() {
+    const list = items.filter(x => (!cat || x.category === cat) && (!q || (x.title + ' ' + (x.note || '')).toLowerCase().includes(q)));
+    document.getElementById('mat-n').textContent = `${list.length}개`;
+    const ul = document.getElementById('mat-list');
+    if (!list.length) { ul.innerHTML = `<li class="empty">${items.length ? '찾는 자료가 없어요.' : (isAdmin ? '아직 올린 자료가 없어요. 위에서 드라이브 링크를 붙여 넣어 보세요.' : '아직 올라온 자료가 없어요.')}</li>`; return; }
+    ul.innerHTML = list.map(x => {
+      const d = driveInfo(x.url) || { label: '링크', open: x.url, down: null };
+      return `<li class="mat" data-id="${x.id}"><span class="mat-ico">${ico(d.kind === 'folder' ? 'folder' : d.kind === 'spreadsheets' ? 'grid' : 'note')}</span>
+        <div class="mat-body"><b>${esc(x.title)}</b>${x.note ? `<p>${esc(x.note)}</p>` : ''}
+          <div class="mat-meta"><span class="pill">${esc(x.category)}</span>${x.class_id ? `<span class="pill">${esc(cname(x.class_id))}</span>` : ''}<span>${esc(d.label)}${d.ext ? ' · ' + d.ext + '로 받기' : ''} · ${fmtDate(x.created_at)}</span></div></div>
+        <div class="mat-acts">${d.down ? `<a class="btn sm solid" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}내려받기</a>` : ''}
+          <a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">${d.kind === 'folder' ? '폴더 열기' : '열기'}</a>
+          ${isAdmin ? '<button class="btn sm" data-a="edit">수정</button><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></li>`;
+    }).join('');
+  }
+  draw();
+  if (!isAdmin) return;
+
+  const f = document.getElementById('mf'), msg = (t, k) => { const el = document.getElementById('mf-msg'); el.textContent = t; el.className = 'msg ' + (k || ''); };
+  const reset = () => { editing = null; f.reset(); f.category.value = '수업 자료'; document.getElementById('mf-h').firstChild.textContent = '자료 올리기 '; document.getElementById('mf-go').textContent = '올리기'; document.getElementById('mf-x').hidden = true; };
+  document.getElementById('mf-x').onclick = () => { reset(); msg(''); };
+  f.url.addEventListener('input', () => { msg(''); const d = driveInfo(f.url.value); if (f.url.value && !d) msg('https:// 로 시작하는 링크를 붙여 넣어 주세요.', 'bad'); else if (d && d.kind === 'link' && f.url.value) msg('구글 드라이브 링크가 아니어도 올릴 수는 있어요. 내려받기 버튼 없이 열기만 돼요.'); else if (d && d.kind === 'folder') msg('폴더 링크는 열기만 돼요. 파일 하나씩 올리면 바로 내려받을 수 있어요.'); });
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const url = f.url.value.trim(), title = f.title.value.trim();
+    if (!driveInfo(url)) return msg('https:// 로 시작하는 링크를 붙여 넣어 주세요.', 'bad');
+    if (!title) { f.title.focus(); return msg('제목을 넣어 주세요.', 'bad'); }
+    const row = { url, title, category: f.category.value.trim() || '기타', note: f.note.value.trim() || null, class_id: f.class_id.value || null };
+    const go = document.getElementById('mf-go'); go.disabled = true; msg('저장하는 중…');
+    const { error } = editing ? await sb.from('materials').update(row).eq('id', editing) : await sb.from('materials').insert(row);
+    if (error) { go.disabled = false; return msg('저장하지 못했어요: ' + error.message, 'bad'); }
+    toast(editing ? '자료를 고쳤어요' : '자료를 올렸어요'); filesView(main);
+  });
+  document.getElementById('mat-list').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const x = items.find(i => i.id === b.closest('li').dataset.id);
+    if (b.dataset.a === 'edit') {
+      editing = x.id; f.url.value = x.url; f.title.value = x.title; f.category.value = x.category; f.note.value = x.note || ''; f.class_id.value = x.class_id || '';
+      document.getElementById('mf-h').firstChild.textContent = '자료 수정 '; document.getElementById('mf-go').textContent = '저장'; document.getElementById('mf-x').hidden = false; msg('');
+      f.scrollIntoView({ behavior: 'smooth', block: 'start' }); f.title.focus({ preventScroll: true });
+    }
+    if (b.dataset.a === 'del') {
+      if (!await dialog({ title: '자료 삭제', text: `'${x.title}'을(를) 목록에서 지울까요? 드라이브의 원본 파일은 그대로 남아요.`, ok: '삭제', danger: true })) return;
+      const { error } = await sb.from('materials').delete().eq('id', x.id);
+      if (error) return toast('지우지 못했어요: ' + error.message, 4000);
+      toast('자료를 지웠어요'); filesView(main);
+    }
+  });
 }
 
 /* ===== 관리자 ===== */
