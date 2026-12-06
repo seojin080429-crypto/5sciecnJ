@@ -27,6 +27,8 @@
     "targets": [
       "nsis"
     ],
-    "icon": []
+    "icon": [
+      "icons/icon.ico"
+    ]
   }
 }
