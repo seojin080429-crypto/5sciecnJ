@@ -531,6 +531,34 @@ details.card>summary::-webkit-details-marker{display:none}
 .xopt b{display:block;font-weight:400}
 .xopt small{display:block;font-family:var(--mono);font-size:11.5px;color:var(--ink-3);margin-top:2px}
 button.chip{font:inherit;font-family:var(--mono);font-size:13px}
+
+.akey.units{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.akey.units .ak{flex-wrap:wrap}
+.ak input.un{flex:1 0 100%;height:28px;font-size:12.5px;font-weight:300;text-align:left;padding:0 8px;font-family:var(--font);letter-spacing:-.01em}
+
+/* ---------- 성적표 v2 ---------- */
+.rp-hero{padding:24px}
+.rp-hero .rp-title{font-size:40px;margin-top:2px}
+.rp-sub{margin:4px 0 0;font-family:var(--mono);font-size:13px;color:var(--ink-2)}
+.rp-hero .rp-test{margin:10px 0 18px}
+.rp-hero .rp-score>div{background:var(--sunken);border:0}
+:root[data-theme=dark] .rp-hero .rp-score>div{background:var(--surface-2);border:0}
+.rp-absent{margin:8px 0 0;color:var(--danger)}
+.rp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:var(--r-md);background:var(--sunken);border:1px solid var(--line)}
+.rp-tabs button{font-family:var(--mono);font-size:14px;padding:10px;border:0;border-radius:5px;background:transparent;color:var(--ink-2);cursor:pointer}
+.rp-tabs button.on{background:var(--surface);color:var(--accent);box-shadow:0 0 0 1px var(--line)}
+.rq-a em{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-left:8px}
+.wbs{display:grid;gap:7px}
+.wb{display:grid;grid-template-columns:28px 1fr 44px 40px;gap:10px;align-items:center;font-size:13px}
+.wb.unit{grid-template-columns:minmax(90px,140px) 1fr 44px 64px}
+.wb-no{color:var(--ink-3);font-size:12px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb.unit .wb-no{text-align:left;color:var(--ink);font-size:14px}
+.wb-bar{height:10px;border-radius:5px;background:var(--sunken);overflow:hidden}
+.wb-bar i{display:block;height:100%;background:var(--accent);opacity:.55;border-radius:5px}
+.wb.me-x .wb-bar i,.wb.unit .wb-bar i{background:var(--danger);opacity:.75}
+.wb-v{text-align:right}
+.wb-me{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.wb.me-x .wb-me{color:var(--danger)}
 </style>
 </head>
 <body>
@@ -1382,24 +1410,30 @@ async function testsView(main, editId) {
   });
   function editor(x) {
     const box = document.getElementById('te');
-    const st = { n: (x?.answers || []).length || 20, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5 };
+    const st = { n: (x?.answers || []).length || 20, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5, units: Array.isArray(x?.units) ? [...x.units] : null };
     box.innerHTML = `<form class="card" id="tf" novalidate><h2 class="h2">${x?.id ? '시험지 수정' : '시험지 추가'}${x?.id && used[x.id] ? ` <small>이미 ${used[x.id]}개 회차에서 쓰고 있어요. 정답을 고치면 저장할 때 그 회차들을 다시 채점해요.</small>` : ''}</h2>
       <div class="row"><label class="f" style="grid-column:span 2">시험지 이름<input name="title" required value="${esc(x?.title || '')}" placeholder="예: 화학반응의 세계 복습 Test 4주차"></label>
         <label class="f">과목<input name="subject" value="${esc(x?.subject || '')}" placeholder="예: 화학"></label>
         <label class="f">문항 수<input name="n" type="number" min="1" max="100" value="${st.n}"></label></div>
       <div class="row" style="margin-top:14px"><label class="f" style="grid-column:span 3">정답 한 번에 넣기 <input name="quick" class="mono" placeholder="예: 31425 24135 … (띄어쓰기는 무시해요. 두 자리 답이 있으면 쉼표로, 복수 정답은 2|4)" autocomplete="off"></label>
         <label class="f">객관식 선지<select name="choices">${[4, 5].map(c => `<option${c === st.choices ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
-      <label class="tog" style="margin-top:14px"><input type="checkbox" name="usepts"${st.pts ? ' checked' : ''}> 문항마다 배점 따로 (끄면 100점 만점에 똑같이 나눠요)</label>
-      <div class="akey" id="akey"></div>
+      <div class="bar" style="margin-top:14px;gap:20px"><label class="tog"><input type="checkbox" name="usepts"${st.pts ? ' checked' : ''}> 문항마다 배점 따로 (끄면 100점 만점에 똑같이 나눠요)</label>
+        <label class="tog"><input type="checkbox" name="useunits"${st.units ? ' checked' : ''}> 문항마다 단원 입력 (성적표의 '자주 틀리는 단원'에 쓰여요)</label></div>
+      <div id="unit-quick"${st.units ? '' : ' hidden'} style="margin-top:12px"><label class="f">단원 한 번에 넣기<input name="uquick" placeholder="예: 1-5 화학 반응식, 6-12 몰, 13-20 화학 결합" autocomplete="off"></label></div>
+      <datalist id="unit-dl"></datalist>
+      <div class="akey${st.units ? ' units' : ''}" id="akey"></div>
       <div class="bar"><button class="btn solid" id="tf-go">저장</button><button type="button" class="btn" id="tf-x">닫기</button><p class="msg" id="tf-msg" role="status"></p></div></form>`;
     const tf = document.getElementById('tf'), ak = document.getElementById('akey');
     const msg = (t, k) => { const m = document.getElementById('tf-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
-    const sync = () => { st.ans = [...ak.querySelectorAll('input[data-k]')].map(i => i.value.trim()); if (st.pts) st.pts = [...ak.querySelectorAll('input[data-p]')].map(i => Number(i.value) || 0); };
+    const sync = () => { st.ans = [...ak.querySelectorAll('input[data-k]')].map(i => i.value.trim()); if (st.units) st.units = [...ak.querySelectorAll('input[data-u]')].map(i => i.value.trim()); if (st.pts) st.pts = [...ak.querySelectorAll('input[data-p]')].map(i => Number(i.value) || 0); };
     const total = () => st.pts ? st.pts.reduce((a, b) => a + (Number(b) || 0), 0) : 100;
     const paint = () => {
       while (st.ans.length < st.n) st.ans.push(''); st.ans.length = st.n;
       if (st.pts) { while (st.pts.length < st.n) st.pts.push(st.pts.at(-1) ?? 4); st.pts.length = st.n; }
-      ak.innerHTML = st.ans.map((a, i) => `<label class="ak"><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}</label>`).join('')
+      if (st.units) { while (st.units.length < st.n) st.units.push(st.units.at(-1) ?? ''); st.units.length = st.n; }
+      ak.classList.toggle('units', !!st.units);
+      document.getElementById('unit-dl').innerHTML = [...new Set((st.units || []).filter(Boolean))].map(u => `<option value="${esc(u)}">`).join('');
+      ak.innerHTML = st.ans.map((a, i) => `<label class="ak"><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}${st.units ? `<input data-u="${i}" class="un" list="unit-dl" value="${esc(st.units[i] || '')}" placeholder="단원" aria-label="${i + 1}번 단원">` : ''}</label>`).join('')
         + `<p class="help ak-sum">입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num" id="ak-tot">${fmtScore(total())}</b>점</p>`;
     };
     paint();
@@ -1409,6 +1443,11 @@ async function testsView(main, editId) {
       if (filled.length > st.n) { st.n = filled.length; tf.n.value = st.n; }
       st.ans = filled.concat(st.ans.slice(filled.length)); paint();
     });
+    tf.useunits.addEventListener('change', () => { sync(); st.units = tf.useunits.checked ? Array(st.n).fill('') : null; document.getElementById('unit-quick').hidden = !st.units; paint(); });
+    tf.uquick.addEventListener('change', () => { sync(); if (!st.units) return;
+      tf.uquick.value.split(',').forEach(part => { const m = part.trim().match(/^(\d+)\s*(?:[-~]\s*(\d+))?\s+(.+)$/); if (!m) return; const a = +m[1], b = +(m[2] || m[1]);
+        for (let i = Math.max(1, a); i <= Math.min(st.n, b); i++) st.units[i - 1] = m[3].trim(); });
+      paint(); });
     tf.usepts.addEventListener('change', () => { sync(); st.pts = tf.usepts.checked ? Array(st.n).fill(Math.round(100 / st.n * 10) / 10) : null; paint(); });
     ak.addEventListener('input', () => { sync(); const p = ak.querySelector('.ak-sum'); if (p) p.innerHTML = `입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num">${fmtScore(total())}</b>점`; });
     document.getElementById('tf-x').onclick = () => { box.innerHTML = ''; };
@@ -1418,6 +1457,7 @@ async function testsView(main, editId) {
       const miss = st.ans.map((a, i) => a ? 0 : i + 1).filter(Boolean);
       if (miss.length && !await dialog({ title: '정답이 비어 있어요', text: `${miss.slice(0, 10).join(', ')}${miss.length > 10 ? ' …' : ''}번 정답이 비어 있어요. 빈 문항은 아무도 맞히지 못한 걸로 채점돼요. 그대로 저장할까요?`, ok: '저장' })) return;
       const row = { title, subject: tf.subject.value.trim() || null, choices: +tf.choices.value, answers: st.ans, points: st.pts };
+      if (st.units || x?.units) row.units = st.units && st.units.some(Boolean) ? st.units : null;
       const go = document.getElementById('tf-go'); go.disabled = true; msg('저장하는 중…');
       const r = x?.id ? await sb.from('tests').update(row).eq('id', x.id) : await sb.from('tests').insert(row);
       if (r.error) { msg(r.error.message, 'bad'); go.disabled = false; return; }
@@ -1636,41 +1676,69 @@ async function reportPage() {
     return;
   }
   const d = data, t = d.test || {}, key = t.answers || [], n = key.length, ac = d.academy || {};
-  const st = d.stats || {}, pts = testPoints(t), mine = d.answers || [];
+  const st = d.stats || {}, pts = testPoints(t), mine = d.answers || [], units = Array.isArray(t.units) ? t.units : [];
   const full = Math.round(pts.reduce((a, b) => a + b, 0) * 10) / 10;
-  const rate = key.map((k, i) => { const all = d.class_answers || []; return all.length ? all.filter(a => isRight(k, (a || [])[i] || '')).length / all.length : 0; });
+  const all = d.class_answers || [];
+  const rate = key.map((k, i) => all.length ? all.filter(a => isRight(k, (a || [])[i] || '')).length / all.length : 0);
   const hist = (d.history || []).filter(h => h.score != null || h.absent);
-  const chart = hist.length >= 2 ? trendSvg(hist) : '';
   const tel = digits(ac.contact || '');
+  const sub = [d.school, d.grade].filter(Boolean).join(' · ');
+
+  /* 자주 틀리는 단원: 이 반에서 본 모든 회차의 문항을 단원별로 모아요 */
+  const uni = {};
+  hist.forEach(h => { const k = h.key || [], u = Array.isArray(h.units) ? h.units : [], a = h.answers || []; if (h.absent) return;
+    k.forEach((kk, i) => { const name = (u[i] || '').trim(); if (!name) return; const x = uni[name] ||= { name, n: 0, wrong: 0 }; x.n++; if (!isRight(kk, a[i] || '')) x.wrong++; }); });
+  const uList = Object.values(uni).filter(x => x.wrong).sort((a, b) => b.wrong / b.n - a.wrong / a.n || b.wrong - a.wrong).slice(0, 6);
+
+  const qList = key.map((k, i) => { const a = mine[i] || '', ok = isRight(k, a);
+    return `<div class="rq ${ok ? 'o' : 'x'}"><span class="num rq-no">${i + 1}</span><b>${ok ? '맞음' : '틀림'}</b>
+      <span class="rq-a">내 답 <b class="num">${esc(a || '-')}</b>${ok ? '' : ` · 정답 <b class="num">${esc(String(k).replace(/\|/g, ', '))}</b>`}${units[i] ? `<em>${esc(units[i])}</em>` : ''}</span>
+      <span class="rq-r num" title="반 정답률">반 ${Math.round(rate[i] * 100)}%</span></div>`; }).join('');
+  const wrongBars = key.map((k, i) => { const w = Math.round((1 - rate[i]) * 100), ok = isRight(k, mine[i] || '');
+    return `<div class="wb${ok ? '' : ' me-x'}"><span class="num wb-no">${i + 1}</span><span class="wb-bar"><i style="width:${w}%"></i></span><span class="num wb-v">${w}%</span><span class="wb-me">${ok ? '맞음' : '틀림'}</span></div>`; }).join('');
+  const scoreChart = hist.length >= 2 ? lineChart(hist.map(h => ({ x: `${h.round_no}회`, v: h.absent ? null : +h.score, v2: h.avg != null ? +h.avg : null })), { max: Math.max(100, ...hist.map(h => +h.score || 0)), label: v => fmtScore(v) }) : '';
+  const rankChart = hist.filter(h => h.rank).length >= 2 ? lineChart(hist.map(h => ({ x: `${h.round_no}회`, v: h.rank || null, tag: h.rank ? `${h.rank}/${h.n}` : '' })), { min: 1, max: Math.max(...hist.map(h => +h.n || 1)), invert: true, label: (v, p) => p.tag }) : '';
+
   app.innerHTML = `<div class="rp"><div class="rp-in">
     <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
-    <p class="eyebrow">${esc(d.class || '')} · ${d.round_no}회차 · ${fmtDay(d.held_on)}</p>
-    <h1 class="rp-title">${esc(d.student)} 학생 성적표</h1>
-    <p class="rp-test">${esc(t.title || '')}</p>
-    ${d.absent ? `<div class="lock" style="margin-top:20px">${ico('clock')}<b>이번 회차는 결시했어요</b><p>다음 수업 때 보충 일정을 안내해 드릴게요.</p></div>` : `
-    <section class="rp-score"><div><span>점수</span><b class="num">${fmtScore(d.score)}<small>/${fmtScore(full)}</small></b></div>
-      <div><span>맞은 문항</span><b class="num">${d.correct ?? '-'}<small>/${n}</small></b></div>
-      <div><span>반 평균</span><b class="num">${st.avg ?? '-'}</b></div>
-      <div><span>반 최고</span><b class="num">${st.max != null ? fmtScore(+st.max) : '-'}</b></div></section>
-    ${chart ? `<section class="card rp-card"><h2 class="h2">점수 흐름 <small>파란 선이 ${esc(d.student)} 학생, 회색 선이 반 평균</small></h2>${chart}</section>` : ''}
-    <section class="card rp-card"><h2 class="h2">문항별 결과 <small>틀린 문항 ${n - (d.correct || 0)}개</small></h2>
-      <div class="rp-q">${key.map((k, i) => { const a = mine[i] || '', ok = isRight(k, a);
-        return `<div class="rq ${ok ? 'o' : 'x'}"><span class="num rq-no">${i + 1}</span><b>${ok ? '맞음' : '틀림'}</b>
-          <span class="rq-a">내 답 <b class="num">${esc(a || '-')}</b>${ok ? '' : ` · 정답 <b class="num">${esc(String(k).replace(/\|/g, ', '))}</b>`}</span>
-          <span class="rq-r num" title="반 정답률">반 ${Math.round(rate[i] * 100)}%</span></div>`; }).join('')}</div></section>`}
+    <section class="card rp-hero">
+      <p class="eyebrow">${esc(d.class || '')} · ${d.round_no}회차 · ${fmtDay(d.held_on)}</p>
+      <h1 class="rp-title">${esc(d.student)}</h1>${sub ? `<p class="rp-sub">${esc(sub)}</p>` : ''}
+      <p class="rp-test">${esc(t.title || '')}</p>
+      ${d.absent ? `<p class="rp-absent">이번 회차는 결시했어요. 다음 수업 때 보충 일정을 안내해 드릴게요.</p>` : `
+      <div class="rp-score">
+        <div><span>내 점수</span><b class="num">${fmtScore(d.score)}<small>/${fmtScore(full)}</small></b></div>
+        <div><span>반 평균</span><b class="num">${st.avg ?? '-'}</b></div>
+        <div><span>석차</span><b class="num">${st.rank ?? '-'}<small>/${st.n ?? '-'}명</small></b></div>
+        <div><span>맞은 문항</span><b class="num">${d.correct ?? '-'}<small>/${n}</small></b></div></div>`}
+    </section>
+    <div class="rp-tabs" role="tablist"><button role="tab" class="on" data-tab="res" aria-selected="true">문항별 결과</button><button role="tab" data-tab="stat" aria-selected="false">통계</button></div>
+    <div data-pane="res"><section class="card rp-card"><h2 class="h2">문항별 결과 <small>틀린 문항 ${d.absent ? '-' : n - (d.correct || 0)}개</small></h2><div class="rp-q">${qList}</div></section></div>
+    <div data-pane="stat" hidden class="stack" style="gap:14px">
+      <section class="card rp-card"><h2 class="h2">문제별 오답률 <small>반 전체가 틀린 비율 · 빨간 줄은 내가 틀린 문항</small></h2><div class="wbs">${wrongBars}</div></section>
+      <section class="card rp-card"><h2 class="h2">내 점수 추이 <small>파란 선 = 내 점수, 점선 = 반 평균</small></h2>${scoreChart || '<p class="empty">시험을 두 번 이상 보면 그래프가 나와요.</p>'}</section>
+      <section class="card rp-card"><h2 class="h2">석차 추이 <small>위로 갈수록 높은 석차</small></h2>${rankChart || '<p class="empty">시험을 두 번 이상 보면 그래프가 나와요.</p>'}</section>
+      <section class="card rp-card"><h2 class="h2">자주 틀리는 단원 <small>이 반에서 본 시험 ${hist.length}회 기준</small></h2>
+        ${uList.length ? `<div class="wbs">${uList.map(u => `<div class="wb unit"><span class="wb-no">${esc(u.name)}</span><span class="wb-bar"><i style="width:${Math.round(u.wrong / u.n * 100)}%"></i></span><span class="num wb-v">${Math.round(u.wrong / u.n * 100)}%</span><span class="num wb-me">${u.wrong}/${u.n}문항</span></div>`).join('')}</div>`
+          : `<p class="empty">${Object.keys(uni).length ? '틀린 단원이 없어요. 잘했어요!' : '시험지에 단원이 등록되면 여기에 나와요.'}</p>`}</section>
+    </div>
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}${tel ? `<a class="btn" href="tel:${tel}">문의 ${esc(fmtPhone(tel))}</a>` : ''}</footer>
   </div></div>`;
+  app.querySelector('.rp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
+    app.querySelectorAll('.rp-tabs button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
+    app.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab); });
 }
-function trendSvg(h) {
-  const W = 600, H = 180, P = 28, xs = i => P + (W - 2 * P) * (h.length === 1 ? .5 : i / (h.length - 1));
-  const vals = h.flatMap(x => [x.score, x.avg]).filter(v => v != null).map(Number);
-  const top = Math.max(100, ...vals), ys = v => H - P - (H - 2 * P) * (Number(v) / top);
-  const line = (k, cls) => { const pts = h.map((x, i) => x[k] != null ? `${xs(i)},${ys(x[k])}` : null).filter(Boolean); return pts.length > 1 ? `<polyline class="${cls}" points="${pts.join(' ')}"/>` : ''; };
-  return `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="회차별 점수">
-    ${[0, 50, 100].filter(v => v <= top).map(v => `<line class="g" x1="${P}" x2="${W - P}" y1="${ys(v)}" y2="${ys(v)}"/><text class="ax" x="${P - 6}" y="${ys(v) + 4}" text-anchor="end">${v}</text>`).join('')}
-    ${line('avg', 'avg')}${line('score', 'me')}
-    ${h.map((x, i) => `${x.score != null ? `<circle class="me" cx="${xs(i)}" cy="${ys(x.score)}" r="4"/><text class="lb" x="${xs(i)}" y="${ys(x.score) - 10}" text-anchor="middle">${fmtScore(+x.score)}</text>` : ''}
-      <text class="ax" x="${xs(i)}" y="${H - 6}" text-anchor="middle">${x.round_no}회${x.absent ? '(결시)' : ''}</text>`).join('')}</svg>`;
+/* 꺾은선 그래프: pts = [{x, v, v2?, tag?}] */
+function lineChart(pts, { min = 0, max = 100, invert = false, label = v => v } = {}) {
+  const W = 600, H = 190, P = 30, n = pts.length, xs = i => P + (W - 2 * P) * (n === 1 ? .5 : i / (n - 1));
+  const span = Math.max(1, max - min), ys = v => { const r = (Number(v) - min) / span; return invert ? P + (H - 2 * P) * r : H - P - (H - 2 * P) * r; };
+  const line = (k, cls) => { const s = pts.map((p, i) => p[k] != null ? `${xs(i)},${ys(p[k])}` : null).filter(Boolean); return s.length > 1 ? `<polyline class="${cls}" points="${s.join(' ')}"/>` : ''; };
+  const grid = invert ? [min, Math.round((min + max) / 2), max] : [min, Math.round((min + max) / 2), max];
+  return `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img">
+    ${[...new Set(grid)].map(v => `<line class="g" x1="${P}" x2="${W - P}" y1="${ys(v)}" y2="${ys(v)}"/><text class="ax" x="${P - 6}" y="${ys(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+    ${line('v2', 'avg')}${line('v', 'me')}
+    ${pts.map((p, i) => `${p.v != null ? `<circle class="me" cx="${xs(i)}" cy="${ys(p.v)}" r="4"/><text class="lb" x="${xs(i)}" y="${ys(p.v) + (invert && ys(p.v) < 40 ? 18 : -10)}" text-anchor="middle">${esc(label(p.v, p))}</text>` : ''}
+      <text class="ax" x="${xs(i)}" y="${H - 6}" text-anchor="middle">${esc(p.x)}${p.v == null ? '(결시)' : ''}</text>`).join('')}</svg>`;
 }
 
 async function loadReportSettings() {
