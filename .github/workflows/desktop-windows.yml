@@ -1,0 +1,34 @@
+name: Windows desktop preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-uphn8c]
+    paths:
+      - 'desktop/**'
+      - 'index.html'
+      - '.github/workflows/desktop-windows.yml'
+permissions:
+  contents: read
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm install
+      - run: npm run build -- --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 5CIENCE-Windows-x64-preview
+          path: desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
