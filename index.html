@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f5f5f7">
+<meta name="theme-color" content="#030710">
 <title>오준석T 운영실</title>
 <script>
 /* 첫 화면이 깜빡이지 않게, 그리기 전에 라이트/다크를 먼저 정해요 */
 (function(){try{var t=localStorage.getItem('ops-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}})();
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500&family=JetBrains+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
@@ -21,30 +23,36 @@
    - 버튼: 주요 동작 = 파란 알약, 보조 = 테두리 알약, 작은 도구 = 8px 모서리
    ========================================================= */
 :root{
-  --primary:#0066cc; --primary-focus:#0071e3; --link:#0066cc; --on-primary:#ffffff;
-  --bg:#f5f5f7; --surface:#ffffff; --surface-2:#fafafc; --sunken:#f5f5f7;
-  --ink:#1d1d1f; --ink-2:#6e6e73; --ink-3:#86868b;
-  --line:rgba(0,0,0,.08); --hair:#e0e0e0;
-  --gnav:#000000; --gnav-ink:#f5f5f7;
-  --danger:#d70015; --danger-soft:rgba(215,0,21,.08);
-  --ok:#248a3d;
-  --sel:rgba(0,102,204,.08);
-  --veil:rgba(0,0,0,.32);
-  --r-sm:8px; --r-md:11px; --r-lg:18px; --pill:9999px;
-  --font:-apple-system,BlinkMacSystemFont,"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
-  --side:232px; --gnav-h:48px;
+  /* 라이트 = 아이스 화이트 바탕, 다크 = 검푸른 바탕. 강조는 파란 계열 하나 */
+  --primary:#030710; --primary-focus:#006ddd; --link:#006ddd; --on-primary:#e5f4ff;
+  --accent:#006ddd; --on-accent:#ffffff; --sky:#006ddd;
+  --bg:#f2faff; --surface:#ffffff; --surface-2:#f7fbff; --sunken:#eaf3fa;
+  --ink:#030710; --ink-2:#636870; --ink-3:#8b96a8;
+  --line:#dee6eb; --hair:#cbd3d9;
+  --frame-top:rgba(153,211,255,.25); --frame-bot:#99d3ff;
+  --gnav:#030710; --gnav-ink:#cce9ff;
+  --danger:#d70015; --danger-soft:rgba(215,0,21,.07);
+  --ok:#1f7a3a;
+  --sel:rgba(0,109,221,.08);
+  --veil:rgba(3,7,16,.45);
+  --r-sm:7px; --r-md:7px; --r-lg:18px; --pill:9999px;
+  --font:"Inter","Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --mono:"JetBrains Mono","Pretendard Variable",Pretendard,ui-monospace,Menlo,Consolas,monospace;
+  --side:232px; --gnav-h:52px;
   color-scheme:light;
 }
 :root[data-theme=dark]{
-  --primary:#0071e3; --primary-focus:#2997ff; --link:#2997ff;
-  --bg:#000000; --surface:#1d1d1f; --surface-2:#272729; --sunken:#151516;
-  --ink:#f5f5f7; --ink-2:#a1a1a6; --ink-3:#86868b;
-  --line:rgba(255,255,255,.12); --hair:#38383a;
-  --gnav:#000000; --gnav-ink:#f5f5f7;
-  --danger:#ff453a; --danger-soft:rgba(255,69,58,.12);
-  --ok:#30d158;
-  --sel:rgba(41,151,255,.14);
-  --veil:rgba(0,0,0,.6);
+  --primary:#e5f4ff; --primary-focus:#7fc8ff; --link:#7fc8ff; --on-primary:#030710;
+  --accent:#7fc8ff; --on-accent:#030710; --sky:#7fc8ff;
+  --bg:#030710; --surface:#0b1018; --surface-2:#0e1628; --sunken:#0d1322;
+  --ink:#cce9ff; --ink-2:#9a9c9f; --ink-3:#686a70;
+  --line:#1a2231; --hair:#2f4b68;
+  --frame-top:rgba(47,75,104,.35); --frame-bot:#2f4b68;
+  --gnav:#030710; --gnav-ink:#cce9ff;
+  --danger:#ff6b6b; --danger-soft:rgba(255,107,107,.1);
+  --ok:#5fd38a;
+  --sel:rgba(127,200,255,.12);
+  --veil:rgba(0,0,0,.65);
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -96,7 +104,7 @@ input,select,button{font:inherit;color:inherit;letter-spacing:inherit}
 .gnav-me{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--gnav-ink);font-size:13px;padding:4px 10px 4px 4px;border-radius:var(--pill);transition:background .15s}
 .gnav-me:hover{background:rgba(255,255,255,.12)}
 .gnav-me[aria-current]{background:rgba(255,255,255,.16)}
-.avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--primary);color:#fff;font-size:12px;font-weight:600;letter-spacing:0;flex:none}
+.avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:600;letter-spacing:0;flex:none}
 .avatar.xl{width:72px;height:72px;font-size:24px}
 
 /* ---------- 왼쪽 메뉴 + 본문 ---------- */
@@ -150,7 +158,7 @@ main{max-width:1080px;width:100%;margin:0 auto;padding:48px max(24px,env(safe-ar
 .btn.solid{background:var(--primary);border-color:var(--primary);color:var(--on-primary);font-size:17px;padding:11px 22px}
 .btn.sm{font-size:13px;padding:6px 12px;border-radius:var(--r-sm);border-color:var(--hair);color:var(--ink);background:var(--surface-2)}
 .btn.sm:hover{border-color:var(--ink-3)}
-.btn.sm.solid{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm.solid{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .btn.danger{color:var(--danger);border-color:transparent;background:var(--danger-soft)}
 .btn.sm.danger{border-color:transparent}
 .btn.wide{width:100%;padding:12px;font-size:17px;border-radius:var(--r-md)}
@@ -266,7 +274,7 @@ span.chip{cursor:default}
 .sel-pill{font-size:15px;height:36px;padding:0 12px;border-radius:var(--pill);border:1px solid var(--hair);background:var(--surface);color:var(--ink);max-width:220px}
 :root[data-theme=dark] .sel-pill{background:var(--surface-2)}
 .tog{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-2);cursor:pointer}
-.tog input{width:16px;height:16px;accent-color:var(--primary)}
+.tog input{width:16px;height:16px;accent-color:var(--accent)}
 label.btn{cursor:pointer}
 .sec-h{margin:0 0 12px;font-size:17px;font-weight:600;letter-spacing:-.02em;color:var(--ink-2)}
 .back{display:inline-block;margin:-24px 0 12px;font-size:14px}
@@ -284,11 +292,11 @@ label.btn{cursor:pointer}
 .ans{width:100%;min-width:220px;height:38px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--hair);background:var(--surface);color:var(--ink);font-size:16px}
 :root[data-theme=dark] .ans{background:var(--surface-2)}
 .ans:focus{outline:none;border-color:var(--primary-focus);box-shadow:0 0 0 3px var(--sel)}
-.ent input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary)}
+.ent input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
 .ent td[data-s]{font-weight:600;font-size:17px}
 .marks{display:flex;flex-wrap:wrap;gap:2px;margin-top:5px}
 .marks i{width:8px;height:8px;border-radius:2px;background:var(--hair)}
-.marks i.o{background:var(--primary)}
+.marks i.o{background:var(--accent)}
 .marks i.x{background:var(--danger)}
 .dash-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .dash-h a{font-size:14px;white-space:nowrap}
@@ -304,7 +312,7 @@ label.btn{cursor:pointer}
 .q-cells{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
 .qc{position:relative;height:44px;border-radius:var(--r-sm);background:var(--sunken);overflow:hidden;display:grid;align-content:center;justify-items:center}
 .qc i{position:absolute;left:0;right:0;bottom:0;background:var(--hair)}
-.qc.ok{box-shadow:inset 0 0 0 2px var(--primary)}
+.qc.ok{box-shadow:inset 0 0 0 2px var(--accent)}
 .qc.ok i{background:var(--sel)}
 .qc b,.qc small{position:relative;line-height:1.1}
 .qc b{font-size:12px;font-weight:600;color:var(--ink-2)}
@@ -339,9 +347,9 @@ label.btn{cursor:pointer}
 .trend .ax{font-size:11px;fill:var(--ink-3)}
 .trend .lb{font-size:12px;font-weight:600;fill:var(--link)}
 .trend polyline{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
-.trend polyline.me{stroke:var(--primary)}
+.trend polyline.me{stroke:var(--accent)}
 .trend polyline.avg{stroke:var(--ink-3);stroke-dasharray:4 4;stroke-width:1.5}
-.trend circle.me{fill:var(--primary)}
+.trend circle.me{fill:var(--accent)}
 .rp-q{display:grid;gap:6px}
 .rq{display:grid;grid-template-columns:30px 44px 1fr auto;align-items:center;gap:10px;padding:9px 12px;border-radius:var(--r-md);background:var(--sunken);font-size:15px}
 .rq-no{color:var(--ink-3);font-size:13px;text-align:right}
@@ -359,6 +367,111 @@ label.btn{cursor:pointer}
 .sms-h{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:15px}
 .sms-h .sent{margin-left:auto}
 .sms-body{margin:0;white-space:pre-wrap;word-break:break-all;font:inherit;font-size:14px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px}
+
+/* =========================================================
+   디자인 v2 (2026-12): 조용한 관제실 느낌
+   - 큰 글씨는 아주 가늘게(200~300), 자간 좁게. 굵기 대신 크기로 위계
+   - 버튼·메뉴·라벨·표 머리는 고정폭(mono) 글꼴
+   - 밝은 채움은 주요 버튼 하나뿐. 나머지는 선으로 구분
+   - 라이트 카드는 위에서 아래로 짙어지는 1px 하늘색 테두리, 다크 카드는 가는 선
+   ========================================================= */
+body{font-weight:300;letter-spacing:-.01em}
+b,strong{font-weight:500}
+.num{font-family:var(--mono);font-weight:400;letter-spacing:0;font-variant-numeric:tabular-nums}
+.gnav{border-bottom:1px solid #262c36}
+.gnav-brand b,.nav-g a,.nav-g>p,.eyebrow,.btn,.chip,.pill,.tag,.tbl th,.f,.fld,.help,.back,.dash-h a,.sec-h,.kpi span,.rp-score span,.seg-opt span,.soon,.tog,.toast,.gnav-me,.sel-pill,.q-n,.rq>b,.rq-r,.cls-meta,.h2 small,.h3 small{font-family:var(--mono)}
+.f,.fld{font-weight:400;font-size:13px;letter-spacing:.02em;color:var(--ink-2)}
+.help{font-size:13px;letter-spacing:0}
+.eyebrow{font-weight:400;font-size:13px;letter-spacing:.06em;color:var(--accent)}
+.nav-g>p{font-weight:400;font-size:11px;letter-spacing:.05em;text-transform:uppercase}
+.nav-g a{font-size:13.5px;font-weight:400;letter-spacing:0}
+.gnav-brand b{font-weight:400;font-size:13px;letter-spacing:.04em}
+.chap h1,.gate-title,.rp-title{font-weight:300;letter-spacing:-.035em}
+.chap h1{font-size:48px;line-height:1.08}
+.chap .lead{font-weight:300;color:var(--ink-2)}
+:root[data-theme=dark] .chap h1,:root[data-theme=dark] .rp-title,:root[data-theme=dark] .gate-title{color:#f2faff}
+:root[data-theme=dark] .chap .lead,:root[data-theme=dark] .rp-test{color:var(--sky)}
+.h2{font-weight:300;font-size:24px;letter-spacing:-.03em}
+.h2 small,.h3 small{font-size:12px;letter-spacing:0}
+.h3{font-weight:400}
+.sec-h{font-weight:400;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3)}
+.kpi b,.rp-score b{font-family:var(--font);font-weight:200;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.kpi b{font-size:48px}
+.kpi span,.rp-score span{font-size:12px;letter-spacing:.06em;color:var(--ink-3)}
+.pf-name,.tile b,.mat-body b{font-weight:400}
+.tbl th{font-weight:400;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;color:var(--ink-3)}
+.tbl .who b,.ent td[data-s],.q-no,.q-rate{font-weight:400}
+.cls-tile b{font-weight:300;font-size:22px;letter-spacing:-.02em}
+.card,.kpi,.tile,.lock,.gate-card,.modal,.rp-score>div{border:1px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,linear-gradient(to bottom,var(--frame-top),var(--frame-bot)) border-box}
+:root[data-theme=dark] .card,:root[data-theme=dark] .kpi,:root[data-theme=dark] .tile,:root[data-theme=dark] .lock,:root[data-theme=dark] .gate-card,:root[data-theme=dark] .modal,:root[data-theme=dark] .rp-score>div{background:var(--surface);border-color:#262c36}
+:root[data-theme=dark] .tile:hover{border-color:var(--accent)}
+.tile svg{color:var(--accent)}
+.tile:hover b{color:var(--accent)}
+.btn{border-radius:var(--r-sm);font-size:14px;letter-spacing:0;border-color:var(--hair);color:var(--ink)}
+:root[data-theme=dark] .btn:not(.sm):not(.solid):not(.danger){border-color:var(--hair)}
+.btn:hover{border-color:var(--accent)}
+.btn.solid{font-size:15px;padding:12px 24px;border-radius:var(--r-sm)}
+.btn.sm{border-radius:var(--r-sm);font-size:12.5px;background:transparent}
+.btn.solid:hover{opacity:.9}
+.btn.danger{border-color:transparent}
+.gate button.go{border-radius:var(--r-sm);font-family:var(--mono);font-size:15px}
+.mat-tools input,.sel-pill{border-radius:var(--r-sm);font-size:13.5px}
+.f input,.f select,.f textarea,.gate input,.ans,.ak input{border-radius:var(--r-sm);font-weight:300;font-family:var(--font);letter-spacing:-.01em}
+.ans,.ak input,.f input.mono{font-family:var(--mono);letter-spacing:.06em}
+:root[data-theme=dark] .f input,:root[data-theme=dark] .f select,:root[data-theme=dark] .f textarea,:root[data-theme=dark] .gate input,:root[data-theme=dark] .ans,:root[data-theme=dark] .mat-tools input,:root[data-theme=dark] .sel-pill,:root[data-theme=dark] .tbl select,:root[data-theme=dark] .ak input{background:#0e1628;border-color:#3a4a63}
+.chip{font-size:13px}
+.chip:has(input:checked){border-color:var(--accent);color:var(--accent);font-weight:400}
+.pill{font-weight:400;font-size:11.5px;letter-spacing:.02em;border:1px solid var(--line);background:transparent}
+.pill.admin{background:var(--sel);color:var(--accent);border-color:transparent}
+.pill.off{border-color:transparent}
+.tag{font-weight:400;font-size:11.5px;background:transparent;border:1px solid var(--hair);color:var(--ink-2);border-radius:var(--pill)}
+:root[data-theme=dark] .tag{color:var(--sky)}
+.nav-g a[aria-current=page]{background:var(--sel);color:var(--accent);font-weight:400}
+.nav-g a[aria-current=page] svg{color:var(--accent)}
+.avatar{font-family:var(--mono);font-weight:400;font-size:11px}
+.toast{border-radius:var(--r-sm);background:var(--primary);color:var(--on-primary)}
+.q-rate{border-radius:var(--r-sm)}
+.seg{border-radius:var(--r-sm)}
+.seg-opt span{border-radius:5px}
+.seg-opt input:checked+span{font-weight:400}
+.rq{border-radius:var(--r-sm)}
+.rq>b{font-weight:400}
+.lock b{font-size:22px;font-weight:300;letter-spacing:-.02em}
+.gate-title{font-size:44px}
+.rp-score>div:first-child b{color:var(--accent)}
+@media (max-width:640px){.chap h1{font-size:34px}.kpi b{font-size:34px}}
+
+/* ---------- 공지사항 발송 ---------- */
+.nt{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.nt-side{position:sticky;top:calc(var(--gnav-h) + 20px);display:grid;gap:10px}
+@media (max-width:980px){.nt{grid-template-columns:1fr}.nt-side{position:static}}
+.step{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--hair);font-size:12px;margin-right:4px;color:var(--accent)}
+.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.tpl{display:flex;gap:12px;align-items:flex-start;text-align:left;padding:16px;border-radius:var(--r-md);border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font:inherit}
+.tpl svg{width:20px;height:20px;flex:none;color:var(--ink-3);margin-top:2px}
+.tpl b{display:block;font-weight:400;font-size:16px}
+.tpl small{display:block;font-family:var(--mono);font-size:12px;color:var(--ink-3);margin-top:3px}
+.tpl:hover{border-color:var(--hair)}
+.tpl.on{border-color:var(--accent);background:var(--sel)}
+.tpl.on svg,.tpl.on b{color:var(--accent)}
+.nfields{display:grid;gap:14px;margin-top:14px}
+.phone{border-radius:22px;border:1px solid var(--hair);background:var(--surface);padding:14px;min-height:320px}
+:root[data-theme=dark] .phone{background:#0b1018;border-color:#262c36}
+.phone-top{font-family:var(--mono);font-size:12px;color:var(--ink-3);padding:0 4px 10px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.phone-msg{margin:0;white-space:pre-wrap;word-break:break-all;font:inherit;font-size:14px;line-height:1.55;font-weight:300;background:var(--sunken);color:var(--ink);border-radius:16px 16px 16px 4px;padding:12px 14px}
+.nt-count{text-align:right}
+.nt-tip{border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;font-size:13px;color:var(--ink-2)}
+.nt-tip b{font-family:var(--mono);font-weight:400;font-size:12px;color:var(--ink)}
+.nt-tip p{margin:4px 0 0}
+.nlist{display:grid}
+.nrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.nrow:first-child{border-top:0}
+.nrow .tog{color:var(--ink);font-family:var(--font);font-size:15px}
+.nrow .tog b{font-weight:400}
+.nrow .sent{margin-left:auto}
+.nrow .acts{display:flex;gap:6px}
+details.card>summary{list-style:none}
+details.card>summary::-webkit-details-marker{display:none}
 </style>
 </head>
 <body>
@@ -437,7 +550,7 @@ const NAV = [
   ['attend',   '수업 진행',  '출결',           'clock',  ['admin','ta'], 0],
   ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 0],
   ['students', '학생 관리',  '학생 명부',       'users',  ['admin'],      1],
-  ['sms',      '학생 관리',  '학부모 성적표',   'chat',   ['admin'],      1],
+  ['sms',      '학생 관리',  '공지사항 발송',   'chat',   ['admin'],      1],
   ['reports',  '학생 관리',  '월간 리포트',     'chart',  ['admin'],      0],
   ['worklog',  '조교',      '근무 기록',       'clock',  ['ta'],         0],
   ['payroll',  '조교',      '근무 정산',       'won',    ['admin'],      0],
@@ -1359,7 +1472,7 @@ async function roundView(main, rid) {
           <td><input type="checkbox" data-abs${st[s.id].absent ? ' checked' : ''} aria-label="${esc(s.name)} 결시"></td>
           <td class="num" data-c></td><td class="num" data-s></td></tr>`).join('')}</tbody></table></div>
         <div class="bar" style="margin-top:16px"><button class="btn solid" id="rsave">저장</button><p class="msg" id="rmsg" role="status"></p>
-          ${ME.role === 'admin' ? `<span style="flex:1"></span><a class="btn sm" href="#sms/${rid}">학부모 성적표 보내기</a><button class="btn sm danger" id="rdel">회차 삭제</button>` : ''}</div>`
+          ${ME.role === 'admin' ? `<span style="flex:1"></span><a class="btn sm" href="#sms/${rid}">시험 결과 보내기</a><button class="btn sm danger" id="rdel">회차 삭제</button>` : ''}</div>`
         : '<p class="empty">이 반에 학생이 없어요.</p>'}</div>
     <div class="card"><h2 class="h2">문항별 정답률 <small>막대는 선지별로 고른 비율, 파란 칸이 정답이에요</small></h2><div id="rstat"></div></div></div>`;
   const tb = main.querySelector('.ent tbody');
@@ -1500,100 +1613,171 @@ function trendSvg(h) {
       <text class="ax" x="${xs(i)}" y="${H - 6}" text-anchor="middle">${x.round_no}회${x.absent ? '(결시)' : ''}</text>`).join('')}</svg>`;
 }
 
-/* ---------- 관리자: 학부모 성적표 보내기 ---------- */
 async function loadReportSettings() {
   const { data } = await sb.from('app_settings').select('value').eq('key', 'report').maybeSingle();
   return { ...REPORT_DEFAULT, ...(data?.value || {}) };
 }
-function fillSms(tpl, v) { if (v.점수 === '결시') tpl = tpl.replace(/\{점수\}점/g, '결시'); return tpl.replace(/\{(학원|이름|반|회차|점수|평균|맞은수|문항수|시험|날짜|링크)\}/g, (_, k) => v[k] ?? ''); }
+/* ---------- 관리자: 공지사항 발송 (템플릿 → 내용 → 받는 사람) ---------- */
+const NOTICE_TPL = [
+  { id: 'lesson', icon: 'book', name: '수업 리포트', desc: '오늘 수업 내용과 과제를 알려요',
+    fields: [['day', '수업 날짜', 'date'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['hw', '과제', 'area', '예: 워크북 p.32~35'], ['note', '전달 사항', 'area']],
+    title: v => `${v.이름} 학생 수업 리포트`, blocks: v => [['반', v.반], ['날짜', v.day && fmtDay(v.day)]], sections: v => [['오늘 배운 내용', v.content], ['과제', v.hw], ['전달 사항', v.note]] },
+  { id: 'hw', icon: 'note', name: '과제 안내', desc: '과제와 제출 기한을 알려요',
+    fields: [['hw', '과제 내용', 'area', '예: 워크북 p.32~35, 오답 노트'], ['due', '제출 기한', 'date'], ['note', '참고', 'area']],
+    title: v => `${v.이름} 학생 과제 안내`, blocks: v => [['반', v.반], ['기한', v.due && fmtDay(v.due)]], sections: v => [['과제', v.hw], ['참고', v.note]] },
+  { id: 'clinic', icon: 'clock', name: '클리닉·보강 일정', desc: '클리닉이나 보강 날짜를 알려요',
+    fields: [['when', '일시', 'text', '예: 12월 9일(화) 오후 6시'], ['where', '장소', 'text', '예: 부천관 3강의실'], ['content', '내용', 'area', '예: 3회차 오답 클리닉'], ['note', '참고', 'area']],
+    title: v => `${v.이름} 학생 클리닉·보강 안내`, blocks: v => [['반', v.반], ['일시', v.when], ['장소', v.where]], sections: v => [['내용', v.content], ['참고', v.note]] },
+  { id: 'test', icon: 'chart', name: '시험 결과 안내', desc: '점수와 성적표 링크를 학생마다 보내요',
+    fields: [['round', '회차', 'round'], ['summary', '결과 요약', 'area', '예: 반 전체가 산화수 문항에서 많이 틀렸어요'], ['note', '안내 사항', 'area']],
+    title: v => `${v.이름} 학생 시험 결과 안내`, blocks: v => [['반', v.반], ['시험', v.시험], ['점수', v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '']],
+    sections: v => [['결과 요약', v.summary], ['안내 사항', v.note], ['성적표 자세히 보기', v.링크]] },
+  { id: 'supply', icon: 'folder', name: '준비물 안내', desc: '다음 수업 준비물을 알려요',
+    fields: [['day', '날짜', 'date'], ['items', '준비물', 'area', '예: 계산기, 주기율표, 지난 시험지'], ['note', '참고', 'area']],
+    title: v => `${v.이름} 학생 준비물 안내`, blocks: v => [['반', v.반], ['날짜', v.day && fmtDay(v.day)]], sections: v => [['준비물', v.items], ['참고', v.note]] },
+];
+function buildNotice(t, v, cfg) {
+  const lines = [`[${cfg.academy || '학원'}] ${t.title(v)}`, ''];
+  t.blocks(v).filter(b => b[1]).forEach(b => lines.push(`■ ${b[0]}: ${b[1]}`));
+  t.sections(v).filter(s => s[1] && String(s[1]).trim()).forEach(s => lines.push('', `▶ ${s[0]}`, String(s[1]).trim()));
+  const tel = digits(cfg.contact || '');
+  if (cfg.teacher || tel) lines.push('', `담당 ${cfg.teacher ? cfg.teacher + ' 선생님' : ''}${tel ? ` · 문의 ${fmtPhone(tel)}` : ''}`.replace('담당  · ', ''));
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+const smsBytes = s => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 127 ? 2 : 1), 0);
 
 async function smsView(main, rid) {
   const ok = live();
-  if (rid) return smsRound(main, rid);
-  const head = chapHead('학생 관리', '', '학부모 성적표', '회차를 고르면 학생마다 성적표 링크가 담긴 문자를 보낼 수 있어요.');
+  const head = chapHead('학생 관리', '', '공지사항 발송', '템플릿을 고르고 내용을 채우면 학생마다 문자가 만들어져요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  const [{ data: rounds, error }, cfg] = await Promise.all([sb.from('rounds').select('*, tests(title)').order('held_on', { ascending: false }).order('created_at', { ascending: false }).limit(40), loadReportSettings(), loadClasses()]);
+  const [cfg] = await Promise.all([loadReportSettings(), loadClasses()]);
+  let preRound = null;
+  if (rid) { const { data } = await sb.from('rounds').select('id, class_id').eq('id', rid).maybeSingle(); preRound = data; }
   if (!ok()) return;
-  if (error) { main.querySelector('.empty').textContent = /report_token|app_settings|get_report/.test(error.message) ? 'DB 반영(006)을 기다리고 있어요.' : '불러오지 못했어요: ' + error.message; return; }
-  const ids = (rounds || []).map(r => r.id);
-  const { data: res } = ids.length ? await sb.from('results').select('round_id, absent, score, sent_at').in('round_id', ids) : { data: [] };
-  if (!ok()) return;
-  const by = {}; (res || []).forEach(r => (by[r.round_id] ||= []).push(r));
-  main.innerHTML = head + `<div class="stack">
-    <div class="card"><h2 class="h2">회차 고르기 <small>답을 입력한 회차만 보낼 수 있어요</small></h2>
-      ${rounds?.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>반</th><th>회차</th><th>시험지</th><th>입력</th><th>보냄</th><th></th></tr></thead><tbody>
-      ${rounds.map(r => { const rs = by[r.id] || [], sent = rs.filter(x => x.sent_at).length;
-        return `<tr><td class="num dim">${fmtDay(r.held_on)}</td><td>${esc(clsName(r.class_id))}</td><td class="num">${r.round_no}회차</td><td>${esc(r.tests?.title || '')}</td>
-          <td class="num">${rs.length}명</td><td>${sent ? `<span class="pill ${sent >= rs.length ? 'admin' : ''}">${sent}/${rs.length}</span>` : '<span class="pill">안 보냄</span>'}</td>
-          <td><div class="acts">${rs.length ? `<a class="btn sm${sent ? '' : ' solid'}" href="#sms/${r.id}">보내기</a>` : '<span class="dim" style="font-size:13px">답 입력 전</span>'}</div></td></tr>`; }).join('')}</tbody></table></div>`
-      : '<p class="empty">아직 회차가 없어요.</p>'}</div>
-    <form class="card" id="cf" novalidate><h2 class="h2">성적표·문자 설정 <small>성적표 맨 위·아래에 나오는 정보와 문자 문구예요</small></h2>
-      <div class="row"><label class="f">학원 이름<input name="academy" value="${esc(cfg.academy)}"></label><label class="f">담당 선생님<input name="teacher" value="${esc(cfg.teacher)}"></label>
-        <label class="f">문의 번호<input name="contact" type="tel" value="${esc(fmtPhone(digits(cfg.contact)))}"></label></div>
-      <label class="f" style="margin-top:14px">문자 문구<textarea name="sms" rows="4">${esc(cfg.sms)}</textarea></label>
-      <p class="help" style="margin-top:6px">넣을 수 있는 칸: {학원} {이름} {반} {회차} {시험} {날짜} {점수} {평균} {맞은수} {문항수} {링크}</p>
-      <div class="bar"><button class="btn solid">설정 저장</button><p class="msg" id="cf-msg"></p></div></form></div>`;
-  const cf = document.getElementById('cf');
+  const st = { tpl: preRound ? 'test' : 'lesson', cls: preRound?.class_id || CLASSES[0]?.id || '', target: 'parent', v: { round: preRound?.id || '', day: today() }, studs: [], contact: {}, rounds: [], res: {}, test: null, pick: new Set(), sent: new Set() };
+  main.innerHTML = head + `<div class="nt">
+    <div class="stack nt-main">
+      <section class="card"><h2 class="h2"><span class="step num">1</span>템플릿 고르기</h2><div class="tpls" id="tpls"></div></section>
+      <section class="card"><h2 class="h2"><span class="step num">2</span>내용 채우기</h2>
+        <div class="row two"><label class="f">반<select id="ncls">${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
+          <label class="f">받는 사람<select id="ntgt"><option value="parent">학부모</option><option value="student">학생</option></select></label></div>
+        <div id="nfields" class="nfields"></div></section>
+      <section class="card"><h2 class="h2"><span class="step num">3</span>보내기 <small id="nsum"></small></h2>
+        <p class="help" style="margin-bottom:12px">${/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? "'문자'를 누르면 번호와 내용이 채워진 채 문자 앱이 열려요." : "PC에서는 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요. 휴대폰으로 이 화면을 열면 '문자' 버튼으로 바로 보낼 수 있어요."}</p>
+        <div class="bar" style="margin:0 0 10px"><label class="tog"><input type="checkbox" id="nall" checked> 전체 선택</label><span style="flex:1"></span><button class="btn sm" id="ncopy">고른 학생 문구 전체 복사</button></div>
+        <div id="nlist" class="nlist"></div></section>
+      <details class="card"><summary class="h2" style="margin:0;cursor:pointer">학원 정보 <small>문자 맨 위·아래와 성적표에 나와요</small></summary>
+        <form id="cf" novalidate style="margin-top:16px"><div class="row"><label class="f">학원 이름<input name="academy" value="${esc(cfg.academy)}"></label><label class="f">담당 선생님<input name="teacher" value="${esc(cfg.teacher)}"></label>
+          <label class="f">문의 번호<input name="contact" type="tel" value="${esc(fmtPhone(digits(cfg.contact)))}"></label></div>
+          <div class="bar"><button class="btn solid">저장</button><p class="msg" id="cf-msg"></p></div></form></details>
+    </div>
+    <aside class="nt-side"><div class="phone"><div class="phone-top">미리보기 <span id="pv-who"></span></div><pre class="phone-msg" id="pv"></pre></div>
+      <p class="help nt-count" id="pvn"></p>
+      <div class="nt-tip"><b>보내기 전에</b><p>할인·홍보 문구가 들어간 문자는 광고 문자 규정이 따로 있어요. 수업 안내만 담아 주세요.</p></div></aside></div>`;
+  const $ = id => document.getElementById(id);
+  $('ncls').value = st.cls; $('ntgt').value = st.target;
+  const tpl = () => NOTICE_TPL.find(t => t.id === st.tpl);
+  const scoreOf = sid => { const r = st.res[sid]; if (!r) return { 점수: '', 맞은수: '' }; return r.absent ? { 점수: '결시' } : { 점수: fmtScore(r.score), 맞은수: r.correct }; };
+  const avg = () => { const sc = Object.values(st.res).filter(x => !x.absent && x.score != null).map(x => +x.score); return sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-'; };
+  const rd = () => st.rounds.find(r => r.id === st.v.round);
+  const valsFor = s => ({ ...st.v, 이름: s ? s.name : '홍길동', 반: clsName(st.cls), 시험: st.test ? `${rd()?.round_no}회차 ${st.test.title}` : '', 평균: avg(),
+    ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : '') });
+  const phoneOf = s => st.target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone;
+  const eligible = s => st.tpl !== 'test' || !!st.res[s.id];
+
+  function drawTpls() {
+    $('tpls').innerHTML = NOTICE_TPL.map(t => `<button type="button" class="tpl${t.id === st.tpl ? ' on' : ''}" data-t="${t.id}" aria-pressed="${t.id === st.tpl}">${ico(t.icon)}<span><b>${t.name}</b><small>${t.desc}</small></span></button>`).join('');
+  }
+  function drawFields() {
+    const t = tpl();
+    $('nfields').innerHTML = t.fields.map(([k, label, type, ph]) => {
+      if (type === 'round') return `<label class="f">${label}<select data-k="round">${st.rounds.length ? st.rounds.map(r => `<option value="${r.id}"${r.id === st.v.round ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('') : '<option value="">이 반에 회차가 없어요</option>'}</select></label>`;
+      if (type === 'area') return `<label class="f">${label}<textarea data-k="${k}" rows="2" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>`;
+      return `<label class="f">${label}<input data-k="${k}" type="${type}" value="${esc(st.v[k] || '')}" placeholder="${esc(ph || '')}"></label>`;
+    }).join('');
+  }
+  function drawList() {
+    const rows = st.studs.filter(eligible);
+    if (!st.studs.length) { $('nlist').innerHTML = '<p class="empty">이 반에 학생이 없어요.</p>'; $('nsum').textContent = ''; return; }
+    if (!rows.length) { $('nlist').innerHTML = '<p class="empty">이 회차에 답을 입력한 학생이 없어요.</p>'; $('nsum').textContent = ''; return; }
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    $('nlist').innerHTML = rows.map(s => { const ph = phoneOf(s), body = buildNotice(tpl(), valsFor(s), cfg), sent = st.tpl === 'test' ? st.res[s.id]?.sent_at : st.sent.has(s.id);
+      return `<div class="nrow" data-id="${s.id}"><label class="tog"><input type="checkbox" data-pick${st.pick.has(s.id) ? ' checked' : ''}><b>${esc(s.name)}</b></label>
+        <span class="num dim">${ph ? esc(fmtPhone(ph)) : '<span class="pill off">번호 없음</span>'}</span>${st.tpl === 'test' ? `<span class="num">${esc(scoreOf(s.id).점수)}${scoreOf(s.id).점수 && scoreOf(s.id).점수 !== '결시' ? '점' : ''}</span>` : ''}
+        <span class="sent">${sent ? '<span class="pill admin">보냄</span>' : ''}</span>
+        <span class="acts">${ph && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}<button class="btn sm" data-a="copy">복사</button><button class="btn sm" data-a="view">미리보기</button></span></div>`; }).join('');
+    const picked = rows.filter(s => st.pick.has(s.id));
+    $('nsum').textContent = `${picked.length}/${rows.length}명 · 번호 없는 학생 ${rows.filter(s => !phoneOf(s)).length}명`;
+    $('nall').checked = picked.length === rows.length;
+  }
+  let pvSid = null;
+  function drawPreview() {
+    const s = st.studs.find(x => x.id === pvSid && eligible(x)) || st.studs.find(x => st.pick.has(x.id) && eligible(x)) || null;
+    const body = buildNotice(tpl(), valsFor(s), cfg);
+    $('pv').textContent = body; $('pv-who').textContent = s ? `· ${s.name}` : '· 예시';
+    const b = smsBytes(body); $('pvn').textContent = `${body.length}자 · ${b <= 90 ? '단문(SMS)' : b <= 2000 ? '장문(LMS)' : '너무 길어요'}`;
+  }
+  const redraw = () => { drawList(); drawPreview(); };
+  async function loadClass() {
+    const [en, rds] = await Promise.all([
+      sb.from('enrollments').select('students(id, name, active)').eq('class_id', st.cls),
+      sb.from('rounds').select('*, tests(title)').eq('class_id', st.cls).order('round_no', { ascending: false }),
+    ]);
+    st.studs = (en.data || []).map(e => e.students).filter(s => s && s.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    st.rounds = rds.data || [];
+    if (!st.rounds.some(r => r.id === st.v.round)) st.v.round = st.rounds[0]?.id || '';
+    const ids = st.studs.map(s => s.id);
+    const { data: cts } = ids.length ? await sb.from('student_contacts').select('*').in('student_id', ids) : { data: [] };
+    st.contact = {}; (cts || []).forEach(c => st.contact[c.student_id] = c);
+    st.pick = new Set(ids); st.sent = new Set();
+    await loadRound();
+  }
+  async function loadRound() {
+    st.res = {}; st.test = null;
+    if (st.tpl === 'test' && st.v.round) {
+      const r = rd();
+      const [{ data: res }, { data: t }] = await Promise.all([sb.from('results').select('*').eq('round_id', st.v.round), sb.from('tests').select('*').eq('id', r.test_id).single()]);
+      (res || []).forEach(x => st.res[x.student_id] = x); st.test = t;
+    }
+    if (!ok()) return;
+    drawFields(); redraw();
+  }
+  $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; drawTpls(); loadRound(); });
+  $('ncls').addEventListener('change', e => { st.cls = e.target.value; loadClass(); });
+  $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
+  $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value; if (k === 'round') loadRound(); else redraw(); });
+  $('nall').addEventListener('change', e => { st.studs.filter(eligible).forEach(s => e.target.checked ? st.pick.add(s.id) : st.pick.delete(s.id)); redraw(); });
+  const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('복사했어요'); return true; } catch (x) { toast('복사하지 못했어요. 미리보기 글자를 길게 눌러 복사해 주세요.', 4000); return false; } };
+  const markSent = async ids => {
+    if (st.tpl === 'test') {
+      const at = new Date().toISOString(), ok2 = ids.filter(id => st.res[id]);
+      if (ok2.length) { await sb.from('results').update({ sent_at: at }).eq('round_id', st.v.round).in('student_id', ok2); ok2.forEach(id => st.res[id].sent_at = at); }
+      const r = rd(); if (r && !r.sent_at) { r.sent_at = at; await sb.from('rounds').update({ sent_at: at }).eq('id', r.id); }
+    } else ids.forEach(id => st.sent.add(id));
+    drawList();
+  };
+  $('nlist').addEventListener('change', e => { if (!e.target.matches('[data-pick]')) return; const id = e.target.closest('.nrow').dataset.id; e.target.checked ? st.pick.add(id) : st.pick.delete(id); redraw(); });
+  $('nlist').addEventListener('click', async e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const s = st.studs.find(x => x.id === b.closest('.nrow').dataset.id), body = buildNotice(tpl(), valsFor(s), cfg);
+    if (b.dataset.a === 'view') { pvSid = s.id; drawPreview(); if (innerWidth < 980) $('pv').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (b.dataset.a === 'sms') markSent([s.id]);
+    if (b.dataset.a === 'copy' && await copy(body)) markSent([s.id]);
+  });
+  $('ncopy').onclick = async () => {
+    const rows = st.studs.filter(s => eligible(s) && st.pick.has(s.id)); if (!rows.length) return toast('보낼 학생을 골라 주세요');
+    if (await copy(rows.map(s => `▶ ${s.name} (${fmtPhone(phoneOf(s) || '') || '번호 없음'})\n${buildNotice(tpl(), valsFor(s), cfg)}`).join('\n\n'))) markSent(rows.map(s => s.id));
+  };
+  const cf = $('cf');
   cf.contact.addEventListener('input', () => { cf.contact.value = liveFmt(cf.contact.value); });
   cf.addEventListener('submit', async e => {
     e.preventDefault();
-    const value = { academy: cf.academy.value.trim(), teacher: cf.teacher.value.trim(), contact: digits(cf.contact.value), sms: cf.sms.value.trim() || REPORT_DEFAULT.sms };
-    const r = await sb.from('app_settings').upsert({ key: 'report', value, updated_at: new Date().toISOString() });
-    const m = document.getElementById('cf-msg'); m.textContent = r.error ? r.error.message : '저장했어요'; m.className = 'msg ' + (r.error ? 'bad' : 'ok');
+    Object.assign(cfg, { academy: cf.academy.value.trim(), teacher: cf.teacher.value.trim(), contact: digits(cf.contact.value) });
+    const r = await sb.from('app_settings').upsert({ key: 'report', value: { ...cfg }, updated_at: new Date().toISOString() });
+    const m = $('cf-msg'); m.textContent = r.error ? r.error.message : '저장했어요'; m.className = 'msg ' + (r.error ? 'bad' : 'ok'); redraw();
   });
-}
-
-async function smsRound(main, rid) {
-  const ok = live();
-  main.innerHTML = '<p class="empty">불러오는 중…</p>';
-  const [{ data: r, error }, cfg] = await Promise.all([sb.from('rounds').select('*, tests(*)').eq('id', rid).single(), loadReportSettings(), loadClasses()]);
-  if (!ok()) return;
-  if (error || !r) { main.innerHTML = chapHead('학부모 성적표', '', '회차', '') + '<p class="empty">회차를 찾지 못했어요.</p>'; return; }
-  const { data: res } = await sb.from('results').select('*, students(id, name)').eq('round_id', rid);
-  const sids = (res || []).map(x => x.student_id);
-  const { data: cts } = sids.length ? await sb.from('student_contacts').select('*').in('student_id', sids) : { data: [] };
-  if (!ok()) return;
-  const contact = {}; (cts || []).forEach(c => contact[c.student_id] = c);
-  const rows = (res || []).filter(x => x.students).sort((a, b) => a.students.name.localeCompare(b.students.name, 'ko'));
-  const sc = rows.filter(x => !x.absent && x.score != null).map(x => +x.score);
-  const avg = sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-';
-  const n = (r.tests.answers || []).length;
-  const bodyOf = x => fillSms(cfg.sms, { 학원: cfg.academy, 이름: x.students.name, 반: clsName(r.class_id), 회차: r.round_no, 시험: r.tests.title, 날짜: fmtDay(r.held_on),
-    점수: x.absent ? '결시' : fmtScore(x.score), 평균: avg, 맞은수: x.correct ?? '-', 문항수: n, 링크: reportUrl(x.report_token) });
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const back = `<a class="back" href="#sms">‹ 회차 목록</a>`;
-  const head = chapHead(`${clsName(r.class_id)} · ${fmtDay(r.held_on)}`, '', `${r.round_no}회차 성적표 보내기`, r.tests.title);
-  main.innerHTML = back + head + `<div class="stack">
-    <div class="card"><p class="help">${mobile ? "'문자'를 누르면 휴대폰 문자 앱이 학부모 번호와 내용이 채워진 채로 열려요. 보내고 돌아오면 '보냄'으로 바뀌어 있어요." : "PC에서는 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요. 휴대폰으로 이 화면을 열면 '문자' 버튼으로 바로 보낼 수 있어요."}</p></div>
-    <div class="card"><h2 class="h2">학생 <small>${rows.length}명 · 반 평균 ${avg}점</small></h2>
-      <div class="sms-list">${rows.map(x => { const pp = contact[x.student_id]?.parent_phone || '';
-        return `<div class="sms" data-id="${x.student_id}"><div class="sms-h"><b>${esc(x.students.name)}</b><span class="num">${x.absent ? '결시' : fmtScore(x.score) + '점'}</span>
-            <span class="num dim">${pp ? esc(fmtPhone(pp)) : '<span class="pill off">학부모 번호 없음</span>'}</span><span class="sent">${x.sent_at ? `<span class="pill admin">보냄 ${new Date(x.sent_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : ''}</span></div>
-          <pre class="sms-body">${esc(bodyOf(x))}</pre>
-          <div class="acts" style="justify-content:flex-start">${pp && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${pp}?&body=${encodeURIComponent(bodyOf(x))}">문자</a>` : ''}
-            <button class="btn sm" data-a="copy">복사</button><a class="btn sm" href="${esc(reportUrl(x.report_token))}" target="_blank" rel="noopener">성적표 보기</a>
-            <button class="btn sm" data-a="mark">${x.sent_at ? '안 보냄으로' : '보냄으로 표시'}</button></div></div>`; }).join('') || '<p class="empty">답을 입력한 학생이 없어요.</p>'}</div>
-      ${rows.length ? '<div class="bar" style="margin-top:16px"><button class="btn" id="allcopy">전체 문구 복사</button><button class="btn" id="allmark">모두 보냄으로 표시</button></div>' : ''}</div></div>`;
-  const mark = async (ids, on) => {
-    const at = on ? new Date().toISOString() : null;
-    const q = await sb.from('results').update({ sent_at: at }).eq('round_id', rid).in('student_id', ids); if (q.error) { toast(q.error.message, 4000); return; }
-    if (on && !r.sent_at) { r.sent_at = at; await sb.from('rounds').update({ sent_at: at }).eq('id', rid); }
-    ids.forEach(id => { const x = rows.find(y => y.student_id === id); x.sent_at = at; const el = main.querySelector(`.sms[data-id="${id}"]`);
-      el.querySelector('.sent').innerHTML = at ? `<span class="pill admin">보냄 ${new Date(at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>` : '';
-      el.querySelector('[data-a=mark]').textContent = at ? '안 보냄으로' : '보냄으로 표시'; });
-  };
-  const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('복사했어요'); return true; } catch (e) { toast('복사하지 못했어요. 글자를 길게 눌러 직접 복사해 주세요.', 4000); return false; } };
-  main.querySelector('.sms-list')?.addEventListener('click', async e => {
-    const b = e.target.closest('[data-a]'); if (!b) return;
-    const id = b.closest('.sms').dataset.id, x = rows.find(y => y.student_id === id);
-    if (b.dataset.a === 'sms') mark([id], true);
-    if (b.dataset.a === 'copy' && await copy(bodyOf(x))) mark([id], true);
-    if (b.dataset.a === 'mark') mark([id], !x.sent_at);
-  });
-  const ac = document.getElementById('allcopy');
-  if (ac) ac.onclick = () => copy(rows.map(x => `▶ ${x.students.name} (${fmtPhone(contact[x.student_id]?.parent_phone || '') || '번호 없음'})\n${bodyOf(x)}`).join('\n\n'));
-  const am = document.getElementById('allmark');
-  if (am) am.onclick = () => mark(rows.map(x => x.student_id), true);
+  drawTpls();
+  if (st.cls) await loadClass(); else { drawFields(); redraw(); }
 }
 
 let REP_OK = null;
@@ -1603,7 +1787,7 @@ async function smsGate(main, rid) {
     const { error } = await sb.from('results').select('report_token').limit(1);
     REP_OK = !error;
     if (seq !== VIEW_SEQ) return;
-    if (error) { main.innerHTML = chapHead('학생 관리', '', '학부모 성적표', '') + `<div class="lock">${ico('lock')}<b>DB 반영을 기다리고 있어요</b><p>화면은 준비됐어요. 성적표 링크용 DB 변경(006)이 반영되면 바로 쓸 수 있어요.</p></div>`; return; }
+    if (error) { main.innerHTML = chapHead('학생 관리', '', '공지사항 발송', '') + `<div class="lock">${ico('lock')}<b>DB 반영을 기다리고 있어요</b><p>화면은 준비됐어요. 성적표 링크용 DB 변경(006)이 반영되면 바로 쓸 수 있어요.</p></div>`; return; }
   }
   smsView(main, rid);
 }
