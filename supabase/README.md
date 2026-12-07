@@ -39,4 +39,5 @@
 '기록 내보내기' 화면의 **노션으로 보내기**가 쓰는 부분이에요. 노션 토큰은 `notion_config` 표(브라우저 권한 없음)에 저장되고 `notion-sync` 함수만 읽어요.
 1. `migrations/017_notion_sync.sql`을 SQL Editor에서 실행해요.
 2. `supabase functions deploy notion-sync --no-verify-jwt` (대시보드에서 붙여 넣을 때는 'Verify JWT'를 꺼요. 관리자인지는 함수 안에서 확인해요.)
-3. 노션에서 내부 통합을 만들고, 기록을 모을 페이지의 ··· > 연결에 그 통합을 추가한 뒤 사이트에서 시크릿과 페이지 주소를 넣어 연결해요.
+3. 017에는 자동 올리기도 들어 있어요: 기록 표에 트리거를 달아 바뀐 줄을 `notion_queue`에 쌓고, pg_cron이 5분마다 `notion-sync`를 `x-cron-secret`(notion_config.cron_secret) 헤더로 불러 반영해요. 자동 올리기를 켰을 때만 쌓여요.
+4. 노션에서 내부 통합을 만들고, 기록을 모을 페이지의 ··· > 연결에 그 통합을 추가한 뒤 사이트에서 시크릿과 페이지 주소를 넣어 연결해요.

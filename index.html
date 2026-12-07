@@ -3727,11 +3727,11 @@ async function exportView(main, cid) {
         const ids = rounds.map(r => r.id); let res = [];
         for (let i = 0; i < ids.length; i += 100) res = res.concat(await fetchAll(() => sb.from('results').select('round_id, student_id, answers, correct, score, absent').in('round_id', ids.slice(i, i + 100))));
         const by = {}; res.forEach(r => (by[r.round_id] ||= []).push(r));
-        if (want('score')) { const rows = [['날짜', '지점', '반', '회차', '시험지', '이름', '학교', '점수', '맞은 수', '문항 수', '결시', '반 평균', '석차', '응시 인원']];
+        if (want('score')) { const sk = [], rows = [['날짜', '지점', '반', '회차', '시험지', '이름', '학교', '점수', '맞은 수', '문항 수', '결시', '반 평균', '석차', '응시 인원']];
           rounds.forEach(r => { const rs = by[r.id] || [], tk = rs.filter(x => !x.absent && x.score != null), av = tk.length ? Math.round(tk.reduce((a, b) => a + +b.score, 0) / tk.length * 10) / 10 : '';
-            rs.sort((a, b) => (stu[a.student_id]?.name || '').localeCompare(stu[b.student_id]?.name || '', 'ko')).forEach(x => rows.push([r.held_on, br(r.class_id), cn(r.class_id), r.round_no, r.tests?.title || '', stu[x.student_id]?.name || '', stu[x.student_id]?.school || '',
+            rs.sort((a, b) => (stu[a.student_id]?.name || '').localeCompare(stu[b.student_id]?.name || '', 'ko')).forEach(x => sk.push(r.id + '|' + x.student_id) && rows.push([r.held_on, br(r.class_id), cn(r.class_id), r.round_no, r.tests?.title || '', stu[x.student_id]?.name || '', stu[x.student_id]?.school || '',
               x.absent ? '' : +x.score, x.absent ? '' : x.correct, (r.tests?.answers || []).length, x.absent ? '결시' : '', av, x.absent ? '' : tk.filter(y => +y.score > +x.score).length + 1, tk.length])); });
-          add('성적', rows, [11, 10, 16, 6, 28, 10, 10, 7, 8, 8, 6, 8, 6, 9], r => [r[0], r[2], r[3], r[5], r[6]].join('|')); }
+          add('성적', rows, [11, 10, 16, 6, 28, 10, 10, 7, 8, 8, 6, 8, 6, 9], sk); }
         if (want('ans')) { const maxN = Math.max(0, ...rounds.map(r => (r.tests?.answers || []).length)); const rows = [['날짜', '반', '회차', '이름', '구분', ...Array.from({ length: maxN }, (_, i) => `${i + 1}번`)]];
           rounds.forEach(r => { const key = r.tests?.answers || []; rows.push([r.held_on, cn(r.class_id), r.round_no, '(정답)', '정답', ...key]);
             (by[r.id] || []).filter(x => !x.absent).forEach(x => { const a = x.answers || []; rows.push([r.held_on, cn(r.class_id), r.round_no, stu[x.student_id]?.name || '', '답', ...key.map((k, i) => a[i] ? (isRight(k, a[i]) ? a[i] : a[i] + ' ✕') : '-')]); }); });
@@ -3743,12 +3743,12 @@ async function exportView(main, cid) {
           const ids = ss.map(x => x.id); let bk = [];
           for (let i = 0; i < ids.length; i += 100) bk = bk.concat(await fetchAll(() => sb.from('clinic_bookings').select('*').in('session_id', ids.slice(i, i + 100))));
           const bs = {}; bk.forEach(b => (bs[b.session_id] ||= []).push(b));
-          const rows = [['날짜', '요일', '시작', '끝', '지점', '반', '내용', '장소', '담당', '정원', '이름', '학교', '상태', '메모']];
+          const ck = [], rows = [['날짜', '요일', '시작', '끝', '지점', '반', '내용', '장소', '담당', '정원', '이름', '학교', '상태', '메모']];
           ss.forEach(x => { const base = [x.day, wdOf(x.day), hm(x.start_time), hm(x.end_time), x.class_id ? br(x.class_id) : '', x.class_id ? cn(x.class_id) : '모든 반', x.title || '', x.place || '', x.staff_name || '', x.capacity || ''];
             const list = (bs[x.id] || []).filter(b => !inCls || x.class_id || inCls.has(b.student_id)).sort((a, b) => (stu[a.student_id]?.name || '').localeCompare(stu[b.student_id]?.name || '', 'ko'));
-            if (!list.length) rows.push([...base, '', '', '예약 없음', x.memo || '']);
-            list.forEach(b => rows.push([...base, stu[b.student_id]?.name || '', stu[b.student_id]?.school || '', clnLabel(b.status), b.note || ''])); });
-          add('클리닉', rows, [11, 4, 6, 6, 10, 16, 22, 12, 10, 6, 10, 10, 7, 20], r => [r[0], r[2], r[5], r[6], r[10], r[11]].join('|'));
+            if (!list.length) { ck.push(x.id + '|'); rows.push([...base, '', '', '예약 없음', x.memo || '']); }
+            list.forEach(b => ck.push(x.id + '|' + b.student_id) && rows.push([...base, stu[b.student_id]?.name || '', stu[b.student_id]?.school || '', clnLabel(b.status), b.note || ''])); });
+          add('클리닉', rows, [11, 4, 6, 6, 10, 16, 22, 12, 10, 6, 10, 10, 7, 20], ck);
         } catch (x) { skipped.push('클리닉'); }
       }
       if (want('msg')) {
@@ -3800,8 +3800,18 @@ async function notionPanel(box, ok) {
       const dbs = Object.entries(st.databases || {}).filter(([, u]) => u);
       box.innerHTML = head + `<p style="margin:0">연결됨 · <a href="${esc(st.page_url)}" target="_blank" rel="noopener">${esc(st.page_title || '노션 페이지')}</a></p>
         ${dbs.length ? `<div class="chips" style="margin:0">${dbs.map(([k, u]) => `<a class="chip" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join('')}</div>` : '<p class="help" style="margin:0">아직 보낸 기록이 없어요. 위에서 기간과 기록을 고르고 <b>노션으로 보내기</b>를 눌러 보세요.</p>'}
+        <div class="xopt" style="cursor:default;${st.auto ? 'border-color:var(--accent);background:var(--sel)' : ''}"><input type="checkbox" id="nxauto"${st.auto ? ' checked' : ''} style="cursor:pointer"><span style="flex:1"><b>자동으로 올리기</b><small>출결·성적·숙제·내신·클리닉·문자 기록이 저장되거나 지워지면 5분 안에 노션에도 반영돼요.${st.auto ? `<br>${st.last_sync ? '마지막 반영 ' + esc(new Date(st.last_sync).toLocaleString('ko-KR')) : '아직 반영 전'}${st.queued ? ` · 대기 ${st.queued}건` : ''}${st.last_result?.errors?.length ? ` · 오류: ${esc(st.last_result.errors[0])}` : ''}` : ''}</small></span>${st.auto ? '<button type="button" class="btn sm" id="nxnow">지금 올리기</button>' : ''}</div>
         <div class="bar"><button type="button" class="btn sm" id="nxedit">다른 페이지·토큰으로 바꾸기</button><button type="button" class="btn sm" id="nxoff">연결 끊기</button><p class="msg" id="nxmsg" role="status"></p></div>`;
       box.querySelector('#nxedit').onclick = () => draw(st, true);
+      const nm = () => box.querySelector('#nxmsg');
+      box.querySelector('#nxauto').onchange = async e => { const on = e.target.checked; let backfill = false;
+        if (on) backfill = confirm('자동 올리기를 켤게요.\n\n지금까지 쌓인 기록도 한 번 노션에 올릴까요?\n(확인 = 전체 올리기 · 취소 = 앞으로 바뀌는 기록만)');
+        e.target.disabled = true; nm().textContent = on ? '켜는 중…' : '끄는 중…';
+        try { draw(await callNotion({ action: 'auto_set', on, backfill })); toast(on ? (backfill ? '자동 올리기를 켰어요. 기존 기록은 몇 분에 걸쳐 올라가요' : '자동 올리기를 켰어요') : '자동 올리기를 껐어요'); }
+        catch (x) { e.target.checked = !on; e.target.disabled = false; nm().textContent = x.message; nm().className = 'msg bad'; } };
+      const now = box.querySelector('#nxnow'); if (now) now.onclick = async () => { now.disabled = true; nm().textContent = '노션에 올리는 중… (기록이 많으면 1~2분 걸려요)'; nm().className = 'msg';
+        try { const r = await callNotion({ action: 'auto' }); if (!ok()) return; draw(r); const m = r.run || {}; nm().textContent = m.busy ? '이미 올리는 중이에요. 잠시 뒤 다시 확인해 주세요.' : `올렸어요 · ${m.sent || 0}줄${m.archived ? `, 지운 ${m.archived}줄` : ''}${m.left ? `, 남은 ${m.left}건은 이어서 올라가요` : ''}${m.failed ? `, 실패 ${m.failed}줄` : ''}`; nm().className = 'msg ' + (m.failed || m.errors?.length ? 'bad' : 'ok'); }
+        catch (x) { nm().textContent = x.message; nm().className = 'msg bad'; now.disabled = false; } };
       box.querySelector('#nxoff').onclick = async e => { if (!confirm('노션 연결을 끊을까요? 이미 보낸 노션 기록은 그대로 남아요.')) return; e.target.disabled = true; try { draw(await callNotion({ action: 'disconnect' })); toast('노션 연결을 끊었어요'); } catch (x) { box.querySelector('#nxmsg').textContent = x.message; e.target.disabled = false; } };
       return;
     }
