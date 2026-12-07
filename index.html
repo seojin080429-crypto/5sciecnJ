@@ -343,6 +343,11 @@ label.btn{cursor:pointer}
 .rp-score b small{font-size:15px;color:var(--ink-3);font-weight:400}
 @media (max-width:520px){.rp-score{grid-template-columns:1fr 1fr}}
 .rp-card{padding:20px}
+@media (max-width:760px){.mr-tbl td[data-h]::before{content:attr(data-h);display:inline-block;min-width:64px;margin-right:8px;font-family:var(--mono);font-size:12px;color:var(--ink-3)}}
+.mr-cmt{margin:0;white-space:pre-wrap;line-height:1.7;font-size:15px}
+.mr-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.mr-days{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink-2)}
+.mr-day{display:inline-flex;align-items:center;gap:6px}.mr-day i{width:8px;height:8px;border-radius:50%;background:var(--c)}
 .trend{width:100%;height:auto;display:block}
 .trend .g{stroke:var(--line);stroke-width:1}
 .trend .ax{font-size:12px;fill:var(--ink-3)}
@@ -2066,6 +2071,89 @@ async function homeDashboard(el) {
    ========================================================= */
 const REPORT_TOKEN = (new URLSearchParams(location.search).get('r') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
 const reportUrl = tok => location.origin + location.pathname + '?r=' + tok;
+const MONTH_TOKEN = (new URLSearchParams(location.search).get('m') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
+const monthUrl = tok => location.origin + location.pathname + '?m=' + tok;
+const nextMonth = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
+const prevMonth = ym => { let [y, m] = ym.split('-').map(Number); m--; if (m < 1) { m = 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; };
+/* 여러 줄 입력 창 (코멘트 등) */
+function textDialog({ title, text = '', value = '', ok = '저장' }) {
+  return new Promise(res => {
+    const v = document.createElement('div'); v.className = 'modal-veil';
+    v.innerHTML = `<form class="modal" style="width:min(520px,100%)" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
+      <label class="f">내용<textarea name="v" rows="7" maxlength="2000">${esc(value)}</textarea></label>
+      <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>취소</button><button class="btn solid">${esc(ok)}</button></div></form>`;
+    const close = val => { v.remove(); document.removeEventListener('keydown', onKey); res(val); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
+    v.querySelector('form').addEventListener('submit', e => { e.preventDefault(); close(e.target.v.value); });
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', () => { if (v.isConnected) close(null); }, { once: true });
+    document.body.appendChild(v); v.querySelector('textarea').focus();
+  });
+}
+
+/* 학부모용 월말 종합 평가 리포트: ?m=<token> (DB: 016_monthly_eval.sql) */
+async function monthlyPage() {
+  document.title = '월말 종합 평가 · 오준석T';
+  app.innerHTML = '<div class="boot">리포트를 불러오는 중…</div>';
+  const { data, error } = await sb.rpc('get_monthly_report', { t: MONTH_TOKEN });
+  if (error || !data) {
+    app.innerHTML = `<div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<div class="lock" style="margin-top:24px">${ico('lock')}<b>리포트를 찾지 못했어요</b><p>링크가 잘못됐거나 기록이 지워졌어요. 학원에 문의해 주세요.</p></div></div></div>`;
+    return;
+  }
+  const d = data, ac = d.academy || {}, tel = digits(ac.contact || ''), sub = [d.school, d.grade].filter(Boolean).join(' · ');
+  const [y, mo] = String(d.month).split('-').map(Number);
+  const att = d.attendance || [], hw = d.homework || [], tests = d.tests || [], cur = tests.filter(t => t.in_month), prev = tests.filter(t => !t.in_month);
+  const pct = (a, b) => b ? Math.round(a / b * 100) : null;
+  const attOk = att.filter(a => ['present', 'late', 'early'].includes(a.status)).length, attRate = pct(attOk, att.length);
+  const hwDone = hw.filter(h => h.completed).length, hwRate = pct(hwDone, hw.length);
+  const norm = t => !t.absent && t.score != null && +t.full > 0 ? 100 * t.score / t.full : null;
+  const nAvg = list => { const a = list.map(norm).filter(v => v != null); return a.length ? a.reduce((p, q) => p + q, 0) / a.length : null; };
+  const clsAvg = list => { const a = list.filter(t => t.avg != null && +t.full > 0).map(t => 100 * t.avg / t.full); return a.length ? a.reduce((p, q) => p + q, 0) / a.length : null; };
+  const myAvg = nAvg(cur), pAvg = nAvg(prev), cAvg = clsAvg(cur), diff = myAvg != null && pAvg != null ? myAvg - pAvg : null;
+  const md = s => { const [, m, dd] = String(s).split('-'); return `${+m}/${+dd}`; };
+  const cnt = k => att.filter(a => a.status === k).length;
+  const ATT_C = { present: 'var(--ok)', late: '#e0912b', early: '#e0912b', absent: 'var(--danger)', excused: 'var(--ink-3)' };
+
+  /* 이번 달 시험의 단원별 오답률 */
+  const uni = {};
+  cur.forEach(t => { if (t.absent) return; const k = t.key || [], u = Array.isArray(t.units) ? t.units : [], a = t.answers || [];
+    k.forEach((kk, i) => { const name = (u[i] || '').trim(); if (!name) return; const x = uni[name] ||= { name, n: 0, wrong: 0 }; x.n++; if (!isRight(kk, a[i] || '')) x.wrong++; }); });
+  const uList = Object.values(uni).filter(x => x.wrong).sort((a, b) => b.wrong / b.n - a.wrong / a.n || b.wrong - a.wrong).slice(0, 6);
+  const chartPts = tests.filter(t => t.absent || t.score != null);
+  const chart = chartPts.length >= 2 ? lineChart(chartPts.map(t => ({ x: md(t.held_on), v: norm(t), v2: t.avg != null && +t.full > 0 ? 100 * t.avg / t.full : null })), { label: v => fmtScore(v) }) : '';
+  const tbl = (h, rows) => `<div class="tbl-wrap"><table class="tbl mr-tbl"><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  const card = (title, small, body) => `<section class="card rp-card"><h2 class="h2">${title}${small ? ` <small>${small}</small>` : ''}</h2>${body}</section>`;
+  const kpi = (label, v, unit) => `<div><span>${label}</span><b class="num">${v == null ? '-' : v}${v == null ? '' : `<small>${unit}</small>`}</b></div>`;
+  const CL = { booked: '예약', attended: '참석', absent: '불참' };
+
+  app.innerHTML = `<div class="rp"><div class="rp-in">
+    <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
+    <section class="card rp-hero">
+      <p class="eyebrow">${esc(d.class || '')} · ${y}년 ${mo}월</p>
+      <h1 class="rp-title">${esc(d.student || '')}</h1>${sub ? `<p class="rp-sub">${esc(sub)}</p>` : ''}
+      <p class="rp-test">${mo}월 종합 평가 리포트</p>
+      <div class="rp-score">
+        ${kpi('출석률', attRate, '%')}${kpi('과제 이행률', hwRate, '%')}
+        <div><span>테스트 평균</span><b class="num">${myAvg == null ? '-' : fmtScore(myAvg)}${myAvg == null ? '' : `<small>/100</small>`}</b></div>
+        <div><span>${diff != null ? '지난 달 대비' : '반 평균'}</span><b class="num">${diff != null ? (diff > 0 ? '+' : '') + fmtScore(diff) : cAvg == null ? '-' : fmtScore(cAvg)}</b></div>
+      </div>
+      <p class="help" style="margin-top:12px">테스트 점수는 100점 만점으로 환산했어요. 기록이 없는 항목은 '-'로 나와요.</p>
+    </section>
+    ${d.comment ? card('선생님 한마디', ac.teacher ? esc(ac.teacher) + ' 선생님' : '', `<p class="mr-cmt">${esc(d.comment)}</p>`) : ''}
+    ${card('이번 달 테스트', `${cur.length}회`, cur.length ? tbl(['날짜', '시험', '점수', '반 평균', '석차'], cur.map(t => `<tr><td class="num">${md(t.held_on)}</td><td>${t.round_no}회 · ${esc(t.title || '')}</td><td class="num">${t.absent ? '결시' : t.score == null ? '-' : `<b>${fmtScore(+t.score)}</b> / ${fmtScore(+t.full)}`}</td><td class="num">${t.avg ?? '-'}</td><td class="num">${t.rank ? `${t.rank} / ${t.n}` : '-'}</td></tr>`)) : '<p class="empty">이번 달에 본 테스트가 없어요.</p>')}
+    ${card('점수 추이', '최근 4개월 · 파란 선 = 내 점수, 점선 = 반 평균 (100점 환산)', chart || '<p class="empty">테스트를 두 번 이상 보면 그래프가 나와요.</p>')}
+    ${card('자주 틀린 단원', '이번 달 테스트 기준', uList.length ? `<div class="wbs">${uList.map(u => `<div class="wb unit"><span class="wb-no">${esc(u.name)}</span><span class="wb-bar"><i style="width:${Math.round(u.wrong / u.n * 100)}%"></i></span><span class="num wb-v">${Math.round(u.wrong / u.n * 100)}%</span><span class="num wb-me">${u.wrong}/${u.n}문항</span></div>`).join('')}</div>` : `<p class="empty">${Object.keys(uni).length ? '틀린 단원이 없어요. 잘했어요!' : '시험지에 단원이 등록되면 여기에 나와요.'}</p>`)}
+    ${card('출결', `기록 ${att.length}회`, att.length ? `<div class="mr-chips">${ATT.map(([k, l]) => cnt(k) ? `<span class="tag">${l} <b class="num">${cnt(k)}</b></span>` : '').join('')}</div>
+      <div class="mr-days">${att.map(a => `<span class="mr-day" style="--c:${ATT_C[a.status] || 'var(--ink-3)'}"><i></i><span class="num">${md(a.day)}</span> ${esc(attLabel(a.status))}</span>`).join('')}</div>` : '<p class="empty">출결 기록이 없어요.</p>')}
+    ${card('과제', hw.length ? `${hwDone}/${hw.length} 완료` : '', hw.length ? tbl(['날짜', '과제', '이행'], hw.map(h => `<tr><td class="num">${md(h.day)}</td><td>${esc(h.title)}</td><td>${h.completed ? '<span style="color:var(--ok)">완료</span>' : '<span style="color:var(--danger)">미완료</span>'}</td></tr>`)) : '<p class="empty">과제 기록이 없어요.</p>')}
+    ${(d.clinic || []).length ? card('클리닉', `${d.clinic.length}회`, tbl(['날짜', '내용', '상태'], d.clinic.map(c => `<tr><td class="num">${md(c.day)} ${esc(c.time || '')}</td><td>${esc(c.title || '클리닉')}</td><td>${CL[c.status] || ''}</td></tr>`))) : ''}
+    ${(d.school_exams || []).length ? card('학교 시험', '', tbl(['날짜', '과목', '시험', '점수'], d.school_exams.map(x => `<tr><td class="num">${md(x.day)}</td><td>${esc(x.subject)}</td><td>${esc(x.title)}</td><td class="num"><b>${fmtScore(+x.score)}</b> / ${fmtScore(+x.max)}</td></tr>`))) : ''}
+    <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}${tel ? `<a class="btn" href="tel:${tel}">문의 ${esc(fmtPhone(tel))}</a>` : ''}</footer>
+  </div></div>`;
+  /* 휴대폰에서 표가 세로로 접힐 때 칸 이름을 앞에 붙여요 */
+  app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
+}
 const REPORT_DEFAULT = { academy: '오준석 과학연구소', teacher: '오준석', contact: '', sms: '[{학원}] {이름} 학생의 {반} {회차}회차 성적표가 나왔어요.\n점수 {점수}점 (반 평균 {평균}점)\n자세히 보기: {링크}' };
 
 async function reportPage() {
@@ -2148,6 +2236,18 @@ async function loadReportSettings() {
 }
 /* ---------- 관리자: 공지사항 발송 (템플릿 → 내용 → 받는 사람) ---------- */
 const NOTICE_TPL = [
+  { id: 'combo', icon: 'book', name: '수업 종합 리포트', desc: '수업·과제·시험 결과·준비물을 한 번에 보내요',
+    fields: [['day', '수업 날짜', 'date'], ['cround', '시험 결과 (선택)', 'round0'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['hw', '과제', 'area', '예: 워크북 p.32~35'], ['due', '과제 기한', 'date'], ['items', '다음 수업 준비물', 'area', '예: 계산기, 주기율표'], ['note', '전달 사항', 'area']],
+    title: v => `${v.이름} 학생 수업 리포트`,
+    blocks: v => [['반', v.반], ['날짜', v.day && fmtDay(v.day) + (v.주차 ? ` · ${v.주차}주차` : '')], ['출결', v.출결], ['지난 과제', v.과제이행],
+      ['시험', v.시험 && (v.점수 === '결시' ? `${v.시험} · 결시` : v.점수 !== '' && v.점수 != null ? `${v.시험} · ${v.점수}점 (반 평균 ${v.평균}점)` : '')]],
+    sections: v => [['오늘 배운 내용', v.content], [v.due ? `과제 (기한 ${fmtDay(v.due)})` : '과제', v.hw], ['준비물', v.items], ['전달 사항', v.note],
+      ['성적표 자세히 보기', v.시험 && v.점수 !== '' && v.점수 != null && v.점수 !== '결시' ? v.링크 : '']] },
+  { id: 'monthly', icon: 'chart', name: '월말 종합 평가', desc: '한 달 출결·과제·시험·선생님 코멘트를 링크로 보내요',
+    fields: [['month', '평가할 달', 'month'], ['note', '전달 사항', 'area', '예: 1월 수업은 1월 5일(월)부터예요']],
+    title: v => `${v.이름} 학생 ${v.월이름} 종합 평가 리포트`,
+    blocks: v => [['반', v.반], ['출석률', v.출석률], ['과제 이행률', v.과제율], ['테스트 평균', v.테스트평균]],
+    sections: v => [['전달 사항', v.note], ['리포트 자세히 보기', v.링크]] },
   { id: 'lesson', icon: 'book', name: '수업 리포트', desc: '오늘 수업 내용과 과제를 알려요',
     fields: [['day', '수업 날짜', 'date'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['hw', '과제', 'area', '예: 워크북 p.32~35'], ['note', '전달 사항', 'area']],
     title: v => `${v.이름} 학생 수업 리포트`, blocks: v => [['반', v.반], ['날짜', v.day && fmtDay(v.day)]], sections: v => [['오늘 배운 내용', v.content], ['과제', v.hw], ['전달 사항', v.note]] },
@@ -2183,7 +2283,9 @@ async function smsView(main, rid) {
   let preRound = null;
   if (rid) { const { data } = await sb.from('rounds').select('id, class_id').eq('id', rid).maybeSingle(); preRound = data; }
   if (!ok()) return;
-  const st = { tpl: preRound ? 'test' : 'lesson', cls: preRound?.class_id || '', target: 'parent', v: { round: preRound?.id || '', day: today() }, studs: [], contact: {}, rounds: [], res: {}, test: null, pick: new Set(), sent: new Set() };
+  const t0 = today(), defMonth = +t0.slice(8) >= 20 ? t0.slice(0, 7) : prevMonth(t0.slice(0, 7));
+  const st = { tpl: preRound ? 'test' : 'combo', cls: preRound?.class_id || '', target: 'parent', v: { round: preRound?.id || '', cround: '', day: t0, month: defMonth }, studs: [], contact: {}, rounds: [], res: {}, test: null, pick: new Set(), sent: new Set(),
+    day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false };
   main.innerHTML = head + `<div class="nt">
     <div class="stack nt-main">
       <section class="card"><h2 class="h2"><span class="step num">1</span>템플릿 고르기</h2><div class="tpls" id="tpls"></div></section>
@@ -2208,15 +2310,24 @@ async function smsView(main, rid) {
   const tpl = () => NOTICE_TPL.find(t => t.id === st.tpl);
   const scoreOf = sid => { const r = st.res[sid]; if (!r) return { 점수: '', 맞은수: '' }; return r.absent ? { 점수: '결시' } : { 점수: fmtScore(r.score), 맞은수: r.correct }; };
   const avg = () => { const sc = Object.values(st.res).filter(x => !x.absent && x.score != null).map(x => +x.score); return sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-'; };
-  const rd = () => st.rounds.find(r => r.id === st.v.round);
+  const curRound = () => st.tpl === 'combo' ? st.v.cround : st.v.round;
+  const rd = () => st.rounds.find(r => r.id === curRound());
+  const hwText = l => !l?.length ? '' : l.length === 1 ? `${l[0].completed ? '완료' : '미완료'} (${l[0].title})` : `${l.length}개 중 ${l.filter(x => x.completed).length}개 완료`;
+  const extraVals = s => {
+    if (st.tpl === 'combo') return { 주차: st.cls && st.v.day ? weekOf(st.cls, st.v.day) : null,
+      출결: s ? attLabel(st.day.att[s.id]) : '출석', 과제이행: s ? hwText(st.day.hw[s.id]) : '완료 (워크북 p.20~25)' };
+    if (st.tpl === 'monthly') { const m = s ? st.mon[s.id] || {} : { 출석률: '100%', 과제율: '90%', 테스트평균: '85점' }, r = s && st.mr[s.id];
+      return { 월이름: /^\d{4}-\d{2}$/.test(st.v.month || '') ? `${+st.v.month.slice(5)}월` : '이번 달', ...m, 링크: r ? monthUrl(r.token) : monthUrl('…') }; }
+    return {};
+  };
   const valsFor = s => ({ ...st.v, 이름: s ? s.name : '홍길동', 반: clsName(st.cls), 시험: st.test ? `${rd()?.round_no}회차 ${st.test.title}` : '', 평균: avg(),
-    ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : '') });
+    ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : ''), ...extraVals(s) });
   const targets = () => st.target === 'both' ? ['student','parent'] : [st.target];
   const phoneOf = (s,target) => digits(target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone);
   const recipientRows = () => st.studs.filter(eligible).flatMap(s => targets().map(target => ({s,target,ph:phoneOf(s,target)})));
   const targetLabel = target => target === 'parent' ? '학부모' : '학생';
-  const sentKey = (id,target) => [st.tpl,st.tpl==='test'?st.v.round:'',id,target].join('|');
-  const eligible = s => st.pick.has(s.id) && (st.tpl !== 'test' || !!st.res[s.id]);
+  const sentKey = (id,target) => [st.tpl,st.tpl==='test'||st.tpl==='combo'?curRound()+'|'+st.v.day:st.tpl==='monthly'?st.v.month:'',id,target].join('|');
+  const eligible = s => st.pick.has(s.id) && (st.tpl !== 'test' || !!st.res[s.id]) && (st.tpl !== 'monthly' || !!st.mr[s.id]);
 
   function drawTpls() {
     $('tpls').innerHTML = NOTICE_TPL.map(t => `<button type="button" class="tpl${t.id === st.tpl ? ' on' : ''}" data-t="${t.id}" aria-pressed="${t.id === st.tpl}">${ico(t.icon)}<span><b>${t.name}</b><small>${t.desc}</small></span></button>`).join('');
@@ -2225,6 +2336,8 @@ async function smsView(main, rid) {
     const t = tpl();
     $('nfields').innerHTML = t.fields.map(([k, label, type, ph]) => {
       if (type === 'round') return `<label class="f">${label}<select data-k="round">${!st.cls ? '<option value="">받는 학생(반)을 먼저 골라 주세요</option>' : st.rounds.length ? st.rounds.map(r => `<option value="${r.id}"${r.id === st.v.round ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('') : '<option value="">이 반에 회차가 없어요</option>'}</select></label>`;
+      if (type === 'round0') return `<label class="f">${label}<select data-k="${k}"><option value="">${st.cls ? '시험 결과 넣지 않음' : '받는 학생(반)을 먼저 골라 주세요'}</option>${st.rounds.map(r => `<option value="${r.id}"${r.id === st.v[k] ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('')}</select></label>`;
+      if (type === 'month') return `<label class="f">${label}<input data-k="${k}" type="month" value="${esc(st.v[k] || '')}" placeholder="2026-12" pattern="\\d{4}-\\d{2}"></label>`;
       if (type === 'area') return `<label class="f">${label}<textarea data-k="${k}" rows="2" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>`;
       return `<label class="f">${label}<input data-k="${k}" type="${type}" value="${esc(st.v[k] || '')}" placeholder="${esc(ph || '')}"></label>`;
     }).join('');
@@ -2237,14 +2350,15 @@ async function smsView(main, rid) {
     drawPick();
     const rows = st.studs.filter(eligible);
     if (!st.cls) { $('nlist').innerHTML = "<p class=\"empty\">'학생 선택'에서 반과 학생을 먼저 골라 주세요.</p>"; $('nsum').textContent = ''; return; }
-    if (!rows.length) { $('nlist').innerHTML = `<p class="empty">${st.tpl === 'test' ? '고른 학생 중 이 회차에 답을 입력한 학생이 없어요.' : '고른 학생이 없어요.'}</p>`; $('nsum').textContent = ''; return; }
+    if (st.tpl === 'monthly' && st.monErr) { $('nlist').innerHTML = `<p class="msg bad">${esc(st.monErr)}</p><p class="help">월말 평가용 DB 변경(016)이 반영돼야 해요.</p>`; $('nsum').textContent = ''; return; }
+    if (!rows.length) { $('nlist').innerHTML = `<p class="empty">${st.tpl === 'test' ? '고른 학생 중 이 회차에 답을 입력한 학생이 없어요.' : st.tpl === 'monthly' ? '평가할 달을 골라 주세요.' : '고른 학생이 없어요.'}</p>`; $('nsum').textContent = ''; return; }
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const recipients=recipientRows();
     $('nlist').innerHTML = recipients.map(({s,target,ph}) => { const body = buildNotice(tpl(), valsFor(s), cfg), sent = st.sent.has(sentKey(s.id,target));
       return `<div class="nrow" data-id="${s.id}" data-target="${target}"><b class="nm">${esc(s.name)} <small>${targetLabel(target)}</small></b>
-        <span class="num dim">${ph ? esc(fmtPhone(ph)) : '<span class="pill off">번호 없음</span>'}</span>${st.tpl === 'test' ? `<span class="num">${esc(scoreOf(s.id).점수)}${scoreOf(s.id).점수 && scoreOf(s.id).점수 !== '결시' ? '점' : ''}</span>` : ''}
+        <span class="num dim">${ph ? esc(fmtPhone(ph)) : '<span class="pill off">번호 없음</span>'}</span>${st.tpl === 'test' || (st.tpl === 'combo' && st.test) ? `<span class="num">${esc(scoreOf(s.id).점수)}${scoreOf(s.id).점수 && scoreOf(s.id).점수 !== '결시' ? '점' : ''}</span>` : ''}${st.tpl === 'monthly' ? (st.mr[s.id]?.comment ? '<span class="pill admin">코멘트 있음</span>' : '<span class="pill off">코멘트 없음</span>') : ''}
         <span class="sent">${sent ? '<span class="pill admin">보냄</span>' : ''}</span>
-        <span class="acts">${ph && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}<button class="btn sm" data-a="copy">복사</button><button class="btn sm" data-a="view">미리보기</button></span></div>`; }).join('');
+        <span class="acts">${ph && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}<button class="btn sm" data-a="copy">복사</button><button class="btn sm" data-a="view">미리보기</button>${st.tpl === 'monthly' ? '<button class="btn sm" data-a="cmt">코멘트</button><button class="btn sm" data-a="open">리포트 열기</button>' : ''}</span></div>`; }).join('');
     $('nsum').textContent = `학생 ${rows.length}명 · 수신 대상 ${recipients.length}건 · 번호 없음 ${recipients.filter(x=>!x.ph).length}건`;
   }
   let pvSid = null;
@@ -2267,22 +2381,69 @@ async function smsView(main, rid) {
     const { data: cts } = sids.length ? await sb.from('student_contacts').select('*').in('student_id', sids) : { data: [] };
     st.contact = {}; (cts || []).forEach(c => st.contact[c.student_id] = c);
     st.pick = new Set(ids || st.studs.map(s => s.id)); st.sent = new Set();
+    st.croundSet = false; autoCround();
     await loadRound();
   }
-  async function loadRound() {
+  /* 수업 종합 리포트: 수업 날짜에 본 회차가 있으면 자동으로 넣어요 (직접 고르면 그대로) */
+  function autoCround() { if (st.croundSet) return; st.v.cround = st.rounds.find(r => r.held_on === st.v.day)?.id || ''; }
+  async function loadDay() {
+    st.day = { att: {}, hw: {} };
+    if (!st.cls || !st.v.day) return;
+    const [a, h] = await Promise.all([
+      sb.from('attendance').select('student_id, status').eq('class_id', st.cls).eq('day', st.v.day),
+      sb.from('homework_records').select('student_id, title, completed').eq('class_id', st.cls).eq('day', st.v.day).order('title')]);
+    (a.data || []).forEach(x => st.day.att[x.student_id] = x.status);
+    (h.data || []).forEach(x => (st.day.hw[x.student_id] ||= []).push(x));
+  }
+  async function loadMonth() {
+    st.mr = {}; st.mon = {}; st.monErr = '';
+    const mo = st.v.month; if (!st.cls || !/^\d{4}-\d{2}$/.test(mo || '')) return;
+    const s0 = mo + '-01', e0 = nextMonth(mo) + '-01', ids = st.studs.filter(x => st.pick.has(x.id)).map(x => x.id);
+    let { data, error } = await sb.from('monthly_reports').select('*').eq('class_id', st.cls).eq('month', s0);
+    if (error) { st.monErr = error.message; return; }
+    data = data || [];
+    const miss = ids.filter(id => !data.some(x => x.student_id === id));
+    if (miss.length) { const r = await sb.from('monthly_reports').upsert(miss.map(id => ({ class_id: st.cls, student_id: id, month: s0 })), { onConflict: 'class_id,student_id,month', ignoreDuplicates: true }).select();
+      if (r.error) { st.monErr = r.error.message; return; } data = data.concat(r.data || []); }
+    data.forEach(x => st.mr[x.student_id] = x);
+    const [att, hw, rds] = await Promise.all([
+      fetchAll(() => sb.from('attendance').select('student_id, status').eq('class_id', st.cls).gte('day', s0).lt('day', e0).order('day').order('student_id')).catch(() => []),
+      fetchAll(() => sb.from('homework_records').select('student_id, completed').eq('class_id', st.cls).gte('day', s0).lt('day', e0).order('day').order('student_id').order('title')).catch(() => []),
+      sb.from('rounds').select('id, tests(answers, points)').eq('class_id', st.cls).gte('held_on', s0).lt('held_on', e0)]);
+    const rlist = rds.data || [], full = {}; rlist.forEach(r => full[r.id] = testPoints(r.tests || {}).reduce((a, b) => a + b, 0));
+    const res = rlist.length ? (await sb.from('results').select('round_id, student_id, score, absent').in('round_id', rlist.map(r => r.id))).data || [] : [];
+    const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '기록 없음';
+    st.studs.forEach(x => {
+      const a = att.filter(y => y.student_id === x.id), h = hw.filter(y => y.student_id === x.id), sc = res.filter(y => y.student_id === x.id && !y.absent && y.score != null && full[y.round_id] > 0).map(y => 100 * y.score / full[y.round_id]);
+      st.mon[x.id] = { 출석률: pct(a.filter(y => ['present', 'late', 'early'].includes(y.status)).length, a.length), 과제율: pct(h.filter(y => y.completed).length, h.length),
+        테스트평균: sc.length ? `${fmtScore(sc.reduce((p, q) => p + q, 0) / sc.length)}점 (${sc.length}회)` : '응시 기록 없음' };
+    });
+  }
+  async function loadRound(fields = true) {
     st.res = {}; st.test = null;
-    if (st.tpl === 'test' && st.v.round) {
-      const r = rd();
-      const [{ data: res }, { data: t }] = await Promise.all([sb.from('results').select('*').eq('round_id', st.v.round), sb.from('tests').select('*').eq('id', r.test_id).single()]);
-      (res || []).forEach(x => st.res[x.student_id] = x); st.test = t;
-    }
+    if (st.tpl === 'test' && !st.v.round) st.v.round = st.rounds[0]?.id || '';
+    const r = (st.tpl === 'test' || st.tpl === 'combo') && rd();
+    try {
+      if (r) {
+        const [{ data: res }, { data: t }] = await Promise.all([sb.from('results').select('*').eq('round_id', r.id), sb.from('tests').select('*').eq('id', r.test_id).single()]);
+        (res || []).forEach(x => st.res[x.student_id] = x); st.test = t;
+      }
+      if (st.tpl === 'combo') await loadDay();
+      if (st.tpl === 'monthly') await loadMonth();
+    } catch (e) { toast(e.message || '기록을 불러오지 못했어요', 4000); }
     if (!ok()) return;
-    drawFields(); redraw();
+    if (fields) drawFields(); else { const sel = $('nfields').querySelector('[data-k=cround]'); if (sel) sel.value = st.v.cround; }
+    redraw();
   }
   $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; drawTpls(); loadRound(); });
   $('pkbtn').onclick = async () => { const r = await pickStudents({ cls: st.cls, picked: [...st.pick] }); if (!r) return; st.cls = r.cls; await loadClass(r.ids); };
   $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
-  $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value; if (k === 'round') loadRound(); else redraw(); });
+  $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value;
+    if (k === 'round') loadRound();
+    else if (k === 'cround') { st.croundSet = true; loadRound(false); }
+    else if (k === 'day' && st.tpl === 'combo') { autoCround(); loadRound(false); }
+    else if (k === 'month' && st.tpl === 'monthly') { if (/^\d{4}-\d{2}$/.test(st.v.month)) loadRound(false); }
+    else redraw(); });
   const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('복사했어요'); return true; } catch (x) { toast('복사하지 못했어요. 미리보기 글자를 길게 눌러 복사해 주세요.', 4000); return false; } };
   const markSent = async entries => {
     const valid=entries.filter(x=>x.ph);
@@ -2291,9 +2452,13 @@ async function smsView(main, rid) {
     const {error}=await sb.from('message_log').insert(rows);
     if(error){toast('발송 기록을 저장하지 못했어요: '+error.message,4000);return;}
     valid.forEach(({s,target})=>st.sent.add(sentKey(s.id,target)));
-    if(st.tpl==='test'){
+    if(st.tpl==='monthly'){
+      const at=new Date().toISOString(),rids=[...new Set(valid.map(x=>st.mr[x.s.id]?.id).filter(Boolean))];
+      if(rids.length){const r=await sb.from('monthly_reports').update({sent_at:at}).in('id',rids);if(r.error)toast(r.error.message,4000);}
+    }
+    if((st.tpl==='test'||st.tpl==='combo')&&st.test&&rd()){
       const at=new Date().toISOString(),ids=[...new Set(valid.map(x=>x.s.id))].filter(id=>st.res[id]);
-      if(ids.length){const r=await sb.from('results').update({sent_at:at}).eq('round_id',st.v.round).in('student_id',ids);if(r.error){toast(r.error.message,4000);}else ids.forEach(id=>st.res[id].sent_at=at);}
+      if(ids.length){const r=await sb.from('results').update({sent_at:at}).eq('round_id',rd().id).in('student_id',ids);if(r.error){toast(r.error.message,4000);}else ids.forEach(id=>st.res[id].sent_at=at);}
       const r=rd();if(r&&!r.sent_at){const z=await sb.from('rounds').update({sent_at:at}).eq('id',r.id);if(!z.error)r.sent_at=at;}
     }
     if(ok())drawList();
@@ -2302,6 +2467,9 @@ async function smsView(main, rid) {
     const b=e.target.closest('[data-a]');if(!b)return;
     const row=b.closest('.nrow'),s=st.studs.find(x=>x.id===row.dataset.id),target=row.dataset.target;if(!s)return;
     const ph=phoneOf(s,target),body=buildNotice(tpl(),valsFor(s),cfg);
+    if(b.dataset.a==='open'&&st.mr[s.id]){window.open(monthUrl(st.mr[s.id].token),'_blank','noopener');return;}
+    if(b.dataset.a==='cmt'&&st.mr[s.id]){const r=st.mr[s.id];const v=await textDialog({title:`${s.name} 학생 · 선생님 한마디`,text:'월말 리포트 맨 위에 나와요. 한 달 동안의 태도, 잘한 점, 다음 달 목표를 적어 주세요.',value:r.comment||''});if(v==null)return;
+      const {error}=await sb.from('monthly_reports').update({comment:v.trim()||null,updated_at:new Date().toISOString()}).eq('id',r.id);if(error)return toast(error.message,4000);r.comment=v.trim()||null;toast('저장했어요');if(ok())redraw();return;}
     if(b.dataset.a==='view'){pvSid=s.id;drawPreview();if(innerWidth<980)$('pv').scrollIntoView({behavior:'smooth',block:'center'});}
     if(b.dataset.a==='sms')markSent([{s,target,ph}]);
     if(b.dataset.a==='copy'&&await copy(body))markSent([{s,target,ph}]);
@@ -2877,7 +3045,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
   const f = document.getElementById('xf'), msg = (x, k) => { const m = document.getElementById('xmsg'); m.textContent = x; m.className = 'msg ' + (k || ''); };
   const iso = d => { d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -2888,7 +3056,7 @@ async function exportView(main, cid) {
     e.preventDefault();
     const from = f.from.value, to = f.to.value, cls = f.cls.value;
     if (!from || !to || from > to) return msg('기간을 확인해 주세요.', 'bad');
-    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay', 'hw', 'school'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
+    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay', 'hw', 'school', 'monthly'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
     const go = document.getElementById('xgo'); go.disabled = true; msg('기록을 모으는 중…');
     try {
       const X = await loadXLSX(), wb = X.utils.book_new(), skipped = [];
@@ -2949,6 +3117,7 @@ async function exportView(main, cid) {
       if(want('pay')) {try {const [pr,ps]=await Promise.all([fetchAll(()=>sb.from('staff_payroll').select('*').gte('day',from).lte('day',to).order('day').order('id')),fetchAll(()=>sb.from('profiles').select('id,name').order('id'))]);const names=Object.fromEntries(ps.map(x=>[x.id,x.name]));add('급여 기록',[['날짜','조교','급여(원)','메모'],...pr.map(x=>[x.day,names[x.user_id]||'',x.amount,x.note])],[12,16,14,35]);}catch(e){skipped.push('급여 기록');}}
       if(want('hw')){try{const a=await fetchAll(()=>{let q=sb.from('homework_records').select('*').gte('day',from).lte('day',to).order('day').order('student_id').order('title');return cls?q.eq('class_id',cls):q;});add('숙제 이행 기록',[['날짜','반','학생','숙제','이행 여부'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.title,x.completed?'완료':'미완료'])],[12,20,14,32,12]);}catch(e){skipped.push('숙제 이행 기록');}}
       if(want('school')){try{const a=await fetchAll(()=>{let q=sb.from('school_exam_scores').select('*').gte('day',from).lte('day',to).order('day').order('id');return cls?q.eq('class_id',cls):q;});add('내신 성적',[['날짜','반','학생','과목','시험','원점수','만점'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.subject,x.title,Number(x.score),Number(x.max_score)])],[12,20,14,14,24,10,10]);}catch(e){skipped.push('내신 성적');}}
+      if(want('monthly')){try{const a=await fetchAll(()=>{let q=sb.from('monthly_reports').select('*').gte('month',from.slice(0,7)+'-01').lte('month',to).order('month').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('월말 평가 리포트',[['달','반','학생','선생님 코멘트','리포트 링크','보낸 시각'],...a.map(x=>[x.month.slice(0,7),clsName(x.class_id),stu[x.student_id]?.name||'',x.comment||'',monthUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[9,20,12,50,40,20]);}catch(e){skipped.push('월말 평가 리포트');}}
       if (!wb.SheetNames.length) throw new Error(skipped.length ? `${skipped.join(', ')} 표가 아직 DB에 없어요(007 반영 필요).` : '내보낼 기록이 없어요.');
       const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -3021,11 +3190,12 @@ async function showWhatsNew() {
   localStorage.removeItem(WHATSNEW_KEY);
   dialog({ title: `v${cur}로 업데이트했어요`, text: saved.notes ? '이번에 바뀐 점\n' + saved.notes : '새 버전으로 바뀌었어요.', ok: '확인' });
 }
-if (DESK && !REPORT_TOKEN) {
+if (DESK && !REPORT_TOKEN && !MONTH_TOKEN) {
   setTimeout(() => { showWhatsNew(); checkUpdate(); }, 1500);
   setInterval(checkUpdate, 30 * 60 * 1000);
 }
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
+else if (MONTH_TOKEN) monthlyPage();   // 학부모용 월말 종합 평가 링크
 else if (!DESK && !STAFF_WEB_LOGIN) appOnlyPage();
 else sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') setTimeout(() => boot(session), 0);

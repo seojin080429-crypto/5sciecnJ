@@ -6,6 +6,9 @@ let html = await readFile(root,'utf8');
 const old = "const reportUrl = tok => location.origin + location.pathname + '?r=' + tok;";
 if (!html.includes(old)) throw new Error('Report URL definition changed; verify public report links.');
 html = html.replace(old, "const reportUrl = tok => 'https://seojin080429-crypto.github.io/5sciecnJ/?r=' + encodeURIComponent(tok);");
+const oldM = "const monthUrl = tok => location.origin + location.pathname + '?m=' + tok;";
+if (!html.includes(oldM)) throw new Error('Monthly report URL definition changed; verify public report links.');
+html = html.replace(oldM, "const monthUrl = tok => 'https://seojin080429-crypto.github.io/5sciecnJ/?m=' + encodeURIComponent(tok);");
 await writeFile(new URL('index.html',dist),html);
 
 /* Generate a small Windows ICO (32x32, BGRA DIB) without binary dependencies. */

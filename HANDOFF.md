@@ -41,6 +41,7 @@ supabase/README.md          Supabase·구글 드라이브 설정 방법
 | 007_attendance_message_log | attendance(present/late/early/absent/excused), message_log(관리자 전용) | ✅ |
 | 008_units_report_v2 | tests.units(문항별 단원), get_report v2(석차·추이) | ✅ |
 | 009_clinic | clinic_sessions, clinic_bookings(booked/attended/absent/canceled) | ✅ (2026-12-06 확인) |
+| 016_monthly_eval | monthly_reports(반·학생·월, 코멘트, token), `get_monthly_report(token)` anon 실행 (?m=<token>) | 실행 요청 (2026-12-07) |
 
 ## 4. 로그인과 계정
 - 아이디 = 휴대폰 번호. 내부적으로 `{번호}@ta.example.com` 가짜 이메일과 비밀번호로 Supabase Auth 로그인. 이메일 확인이나 리디렉트는 안 씀.
@@ -61,7 +62,8 @@ supabase/README.md          Supabase·구글 드라이브 설정 방법
 | #grades → /반 → /r/회차 | 반별 성적, 답안 입력, 문항 통계 | gradesView, classView, roundView, questionStats |
 | #attend/반/날짜 | 출결 | attGate, attList, attClass |
 | #clinic | 클리닉 일정·예약·참석·안내 문자 | clinicGate, clinicView |
-| #sms(/회차) | 공지사항 발송(템플릿 5종, 문자/복사) | smsView, NOTICE_TPL, buildNotice |
+| #sms(/회차) | 공지사항 발송(템플릿 7종: 수업 종합 리포트·월말 종합 평가 포함, 문자/복사) | smsView, NOTICE_TPL, buildNotice |
+| ?m=<token> | 학부모용 월말 종합 평가(로그인 없음) | monthlyPage, monthUrl |
 | #export | 기간 지정 엑셀(출결, 출결 요약, 성적, 문항별 답안, 클리닉, 문자 기록, 명부) | exportView |
 | #admin | 계정·반 배정 | adminView |
 | #profile | 내 정보, 라이트/다크/자동 | profileView |
