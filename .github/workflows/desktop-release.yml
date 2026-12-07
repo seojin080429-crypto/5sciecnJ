@@ -37,7 +37,9 @@ jobs:
         env:
           ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID || vars.FIVECIENCE_GOOGLE_CLIENT_ID }}
           SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET || vars.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
+          KEY: ${{ secrets.FIVECIENCE_GOOGLE_API_KEY || vars.FIVECIENCE_GOOGLE_API_KEY }}
         run: |
+          [[ "$KEY" == AIza* ]] || { echo "::error::FIVECIENCE_GOOGLE_API_KEY secret이 없거나 형식이 달라요 (AIza…)"; exit 1; }
           [[ "$ID" == *.apps.googleusercontent.com ]] || { echo "::error::FIVECIENCE_GOOGLE_CLIENT_ID secret이 없거나 형식이 달라요 (…apps.googleusercontent.com)"; exit 1; }
           [[ -n "$SECRET" ]] || { echo "::error::FIVECIENCE_GOOGLE_CLIENT_SECRET secret이 없어요"; exit 1; }
       - uses: tauri-apps/tauri-action@v0
