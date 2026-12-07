@@ -813,12 +813,16 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .tut-card small{font-family:var(--mono);font-size:12px;color:var(--ink-3);margin-top:4px}.tut-card.is-done small{color:var(--accent)}
 .tut-ico{width:34px;height:34px;border-radius:var(--r-md);display:grid;place-items:center;background:var(--sunken);color:var(--accent)}.tut-ico svg{width:19px;height:19px}
 .sec-h small{font-family:var(--mono);font-size:13px;color:var(--ink-3);font-weight:400;margin-left:6px}
-.tour-veil{position:fixed;inset:0;z-index:400}
-.tour-hole{position:fixed;border-radius:12px;box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(3,7,16,.55);pointer-events:none;transition:left .25s var(--ease-out,ease),top .25s var(--ease-out,ease),width .25s var(--ease-out,ease),height .25s var(--ease-out,ease),opacity .2s}
+.tour-veil{position:fixed;inset:0;z-index:400;transition:background .18s}
+.tour-hole{position:fixed;border-radius:12px;box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(3,7,16,.55);pointer-events:none;transition:opacity .18s ease}
 .tour-veil.no-target{background:rgba(3,7,16,.55)}.tour-veil.no-target .tour-hole{opacity:0}
 :root[data-theme=dark] .tour-hole{box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(0,0,0,.7)}:root[data-theme=dark] .tour-veil.no-target{background:rgba(0,0,0,.7)}
-.tour-pop{position:fixed;width:min(340px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px 20px 16px;box-shadow:0 18px 50px rgba(3,7,16,.28);transition:left .25s var(--ease-out,ease),top .25s var(--ease-out,ease),opacity .15s}
-.tour-veil.is-moving .tour-pop{opacity:.55}
+.tour-pop{position:fixed;width:min(340px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px 20px 16px;box-shadow:0 18px 50px rgba(3,7,16,.28);transition:opacity .18s ease,transform .18s ease;will-change:left,top}
+.tour-veil.tour-anim .tour-hole{transition:left .34s var(--ease-out,ease),top .34s var(--ease-out,ease),width .34s var(--ease-out,ease),height .34s var(--ease-out,ease),opacity .18s}
+.tour-veil.tour-anim .tour-pop{transition:left .34s var(--ease-out,ease),top .34s var(--ease-out,ease),opacity .18s}
+.tour-body.in{animation:tourIn .26s var(--ease-out,ease) both}
+@keyframes tourIn{from{opacity:0;transform:translateY(5px)}}
+.tour-veil.is-moving .tour-pop{opacity:0;transform:translateY(6px) scale(.98)}.tour-veil.is-moving .tour-hole{opacity:0}.tour-veil.is-moving{background:rgba(3,7,16,.55);transition:background .18s}:root[data-theme=dark] .tour-veil.is-moving{background:rgba(0,0,0,.7)}
 .tour-n{margin:0 0 6px;font-family:var(--mono);font-size:13px;font-weight:600;color:var(--accent)}
 .tour-pop h3{margin:0 0 8px;font-size:19px;font-weight:500;letter-spacing:-.02em}
 .tour-d{margin:0;font-size:15px;line-height:1.6;color:var(--ink-2)}
@@ -4154,7 +4158,7 @@ function startTour(id, at = 0) {
   const steps = tourSteps(tr);
   const veil = document.createElement('div'); veil.className = 'tour-veil';
   veil.innerHTML = `<div class="tour-hole"></div><div class="tour-pop" role="dialog" aria-modal="true" aria-live="polite"><i class="tour-arrow"></i>
-    <p class="tour-n num"></p><h3></h3><p class="tour-d"></p>
+    <div class="tour-body"><p class="tour-n num"></p><h3></h3><p class="tour-d"></p></div>
     <div class="tour-bar"><button type="button" class="tour-skip">건너뛰기</button><span style="flex:1"></span><button type="button" class="btn tour-prev">이전</button><button type="button" class="btn solid tour-next">다음</button></div></div>`;
   document.body.appendChild(veil);
   const from = location.hash || '#home';
@@ -4178,31 +4182,41 @@ const tourNarrow = () => matchMedia('(max-width:833px)').matches;
 async function tourGo(i, dir) {
   const T = TOUR; if (!T || i < 0 || i >= T.steps.length) return;
   const seq = ++T.seq, s = T.steps[i];
-  T.i = i; T.el = null;
-  T.veil.classList.add('is-moving');
-  const cur = (location.hash || '#home').slice(1);
-  if (cur !== s.go) location.hash = '#' + s.go;
-  const wantRail = s.el.some(q => q.startsWith('.rail'));
-  if (tourNarrow() && typeof toggleNav === 'function') toggleNav(wantRail);
-  let el = null; const t0 = performance.now();
-  while (performance.now() - t0 < 3500) {   // 화면이 불러오는 동안 기다려요
-    await new Promise(r => setTimeout(r, 90));
-    if (!TOUR || T.seq !== seq) return;
-    if (!document.querySelector('#main .empty') || performance.now() - t0 > 1500) el = tourFind(s);
-    if (el || (performance.now() - t0 > 700 && document.querySelector('#main .lock'))) break;   // 잠긴 화면이면 기다리지 않아요
+  T.i = i;
+  const pageChange = (location.hash || '#home').slice(1) !== s.go;
+  if (tourNarrow() && typeof toggleNav === 'function') toggleNav(s.el.some(q => q.startsWith('.rail')));
+  let el = pageChange ? null : tourFind(s);   // 같은 화면이면 기다리지 않고 바로 넘어가요
+  if (!el && !(s.opt && !pageChange)) {
+    T.veil.classList.add('is-moving');
+    if (pageChange) { const hc = new Promise(r => { window.addEventListener('hashchange', r, { once: true }); setTimeout(r, 300); }); location.hash = '#' + s.go; await hc; }
+    const t0 = performance.now(); let readyAt = 0;
+    while (performance.now() - t0 < 3000) {   // 화면을 불러오는 동안만 프레임마다 찾아요
+      if (!TOUR || T.seq !== seq) return;
+      el = tourFind(s); if (el) break;
+      const loading = [...document.querySelectorAll('#main .empty')].some(e => e.textContent.includes('불러오는'));
+      if (!loading && document.querySelector('#main .lock')) break;   // 잠긴 화면은 기다리지 않아요
+      if (!loading) { readyAt ||= performance.now(); if (performance.now() - readyAt > (s.opt ? 150 : 400)) break; } else readyAt = 0;
+      await new Promise(r => requestAnimationFrame(r));
+    }
   }
+  if (!TOUR || T.seq !== seq) return;
   if (!el && s.opt && T.steps.length > 1) { T.steps.splice(i, 1); return tourGo(dir > 0 ? Math.min(i, T.steps.length - 1) : Math.max(i - 1, 0), dir); }   // 없는 선택 단계는 빼고 번호를 다시 매겨요
   T.el = el;
-  if (el && !el.closest('.rail,.gnav')) { const r = el.getBoundingClientRect(); if (r.top < 80 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: r.height > innerHeight * .6 ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  if (el && !el.closest('.rail,.gnav')) { const r = el.getBoundingClientRect(); if (r.top < 80 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: r.height > innerHeight * .6 ? 'start' : 'center', behavior: still || pageChange ? 'auto' : 'smooth' }); }
   const p = T.veil.querySelector('.tour-pop');
   p.querySelector('.tour-n').textContent = `${i + 1} / ${T.steps.length}`;
   p.querySelector('h3').textContent = s.t;
   p.querySelector('.tour-d').textContent = s.d;
   p.querySelector('.tour-prev').hidden = i === 0;
   p.querySelector('.tour-next').textContent = i === T.steps.length - 1 ? '완료' : '다음';
+  const body = p.querySelector('.tour-body'); body.classList.remove('in'); void body.offsetWidth; body.classList.add('in');   // 글자는 살짝 밀려 들어와요
+  const fromHidden = T.veil.classList.contains('is-moving') || !T.placed;
+  T.veil.classList.toggle('tour-anim', !fromHidden && !still);   // 같은 화면 안에서는 강조 틀이 다음 자리로 미끄러져요
   T.veil.classList.remove('is-moving');
+  clearTimeout(T.animT); T.animT = setTimeout(() => T.veil.classList.remove('tour-anim'), 420);   // 그 뒤엔 스크롤을 바로 따라가요
   cancelAnimationFrame(T.raf);
-  const loop = () => { if (TOUR !== T) return; tourPlace(); T.raf = requestAnimationFrame(loop); };
+  const loop = () => { if (TOUR !== T) return; tourPlace(); T.placed = true; T.raf = requestAnimationFrame(loop); };
   loop();
   p.querySelector('.tour-next').focus({ preventScroll: true });
 }
@@ -4212,7 +4226,7 @@ function tourPlace() {
   const W = innerWidth, H = innerHeight, pad = 8, gap = 14;
   const pw = pop.offsetWidth, ph = pop.offsetHeight;
   let r = T.el && T.el.isConnected ? T.el.getBoundingClientRect() : null;
-  if (r && (r.bottom < 0 || r.top > H || r.width < 2)) r = null;
+  if (r && r.width < 2) r = null;   // 화면 밖에 있어도 스크롤되는 동안 따라가요
   T.veil.classList.toggle('no-target', !r);
   if (!r) { pop.style.left = Math.round((W - pw) / 2) + 'px'; pop.style.top = Math.round((H - ph) / 2) + 'px'; arrow.dataset.side = ''; return; }
   const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad), w = Math.min(W - 8, r.right + pad) - x, h = Math.min(H - 8, r.bottom + pad) - y;
@@ -4224,6 +4238,7 @@ function tourPlace() {
   else if (x - gap - pw >= 8) { side = 'right'; left = x - gap - pw; top = Math.min(Math.max(8, y + h / 2 - ph / 2), H - ph - 8); }
   else { side = ''; top = H - ph - 12; }
   if (left == null) left = Math.min(Math.max(8, x + w / 2 - pw / 2), W - pw - 8);
+  top = Math.min(Math.max(8, top), H - ph - 8);
   pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
   arrow.dataset.side = side;
   if (side === 'top' || side === 'bottom') arrow.style.cssText = `left:${Math.round(Math.min(Math.max(18, x + w / 2 - left), pw - 18))}px`;
