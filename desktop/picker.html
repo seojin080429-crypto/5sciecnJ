@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Google Drive에서 고르기</title>
+<!-- 5CIENCE 데스크톱 전용 작은 창. Google 공식 Picker로 선생님 Drive 파일을 고르고, 고른 ID만 앱(Rust)으로 돌려줘요.
+     접근 토큰은 이 창이 열릴 때 한 번 받아 Picker에만 넘기고 저장하지 않아요. -->
+<style>
+html,body{margin:0;height:100%;background:#f2faff;color:#030710;font:14px system-ui,'Pretendard',sans-serif}
+@media (prefers-color-scheme:dark){html,body{background:#030710;color:#cce9ff}}
+main{height:100%;display:grid;place-items:center;text-align:center;padding:0 24px}
+button{margin-top:14px;font:inherit;padding:8px 16px;border-radius:7px;border:1px solid currentColor;background:none;color:inherit;cursor:pointer}
+</style>
+</head>
+<body>
+<main><div><p id="m">Google Drive를 여는 중이에요…</p><button id="x" hidden>닫기</button></div></main>
+<script>
+(async () => {
+  const invoke = window.__TAURI__.core.invoke;
+  const m = document.getElementById('m'), x = document.getElementById('x');
+  let sent = false;
+  const done = ids => { if (sent) return; sent = true; invoke('drive_picker_done', { ids }).catch(() => {}); };
+  const fail = text => { m.textContent = text; x.hidden = false; x.onclick = () => done(null); };
+  let s;
+  try { s = await invoke('drive_picker_session'); } catch (e) { return fail(e?.message || String(e)); }
+  const load = src => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => no(new Error('Google 스크립트를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.')); document.head.appendChild(el); });
+  try { await load('https://apis.google.com/js/api.js'); await new Promise((ok, no) => gapi.load('picker', { callback: ok, onerror: () => no(new Error('Google 선택 창을 불러오지 못했어요.')) })); }
+  catch (e) { return fail(e.message); }
+  const P = google.picker;
+  const all = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
+  const mine = new P.DocsView(P.ViewId.DOCS).setParent('root').setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
+  const drives = new P.DocsView(P.ViewId.DOCS).setEnableDrives(true).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
+  const picker = new P.PickerBuilder()
+    .setAppId(s.app_id).setOAuthToken(s.token).setDeveloperKey(s.api_key)
+    .setOrigin(location.origin).setLocale('ko').setTitle('자료실에 등록할 파일 고르기 (여러 개 가능)')
+    .addView(mine).addView(all).addView(drives)
+    .enableFeature(P.Feature.MULTISELECT_ENABLED).enableFeature(P.Feature.SUPPORT_DRIVES)
+    .setMaxItems(50)
+    .setSize(Math.max(600, innerWidth - 16), Math.max(420, innerHeight - 16))
+    .setCallback(d => {
+      const a = d[P.Response.ACTION];
+      if (a === P.Action.PICKED) done((d[P.Response.DOCUMENTS] || []).map(x => String(x[P.Document.ID] || '')).filter(Boolean));
+      else if (a === P.Action.CANCEL) done(null);
+    })
+    .build();
+  s = null;
+  m.textContent = '';
+  picker.setVisible(true);
+})();
+</script>
+</body>
+</html>

@@ -125,7 +125,7 @@ fn picked_ids_are_checked() {
 
 #[test]
 fn auth_url_has_picker_and_pkce() {
-    let u = auth_url(&eps("http://x"), "id.apps.googleusercontent.com", 5555, "CH", "ST", Some("t@example.com"));
+    let u = auth_url(&eps("http://x"), "id.apps.googleusercontent.com", 5555, "CH", "ST", Some("t@example.com"), true);
     let q: HashMap<String, String> = url::Url::parse(&u).unwrap().query_pairs().into_owned().collect();
     assert_eq!(q["redirect_uri"], "http://127.0.0.1:5555/callback");
     assert_eq!(q["scope"], DRIVE_SCOPE);
@@ -136,6 +136,8 @@ fn auth_url_has_picker_and_pkce() {
     assert_eq!(q["access_type"], "offline");
     assert_eq!(q["login_hint"], "t@example.com");
     assert!(!q.contains_key("client_secret"));
+    let u = auth_url(&eps("http://x"), "id.apps.googleusercontent.com", 5555, "CH", "ST", None, false);
+    assert!(!u.contains("trigger_onepick"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -236,4 +238,24 @@ async fn revoked_refresh_token_is_forgotten() {
     let d = Drive::with_browser(client(), eps(&base), Box::new(FixedVault(M::new(Some("dead".into())))), Box::new(|_: &str| true));
     let st = d.status(JWT).await.unwrap();
     assert!(!st.connected && st.expired, "{st:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_then_in_app_picker() {
+    let seen = Arc::new(M::new(Seen::default()));
+    let base = fake_server(true, seen.clone());
+    let opened = Arc::new(M::new(vec![]));
+    let d = Drive::with_browser(client(), eps(&base), Box::new(MemoryOnlyVault), browser("", opened.clone()));
+    // 선택 창 전에 연결이 없으면 안내해요
+    assert_eq!(d.picker_begin(JWT).await.unwrap_err().code, "disconnected");
+    let st = d.connect(JWT).await.unwrap();
+    assert!(st.connected);
+    assert!(!opened.lock().unwrap()[0].contains("trigger_onepick"));
+    let (uid, tok) = d.picker_begin(JWT).await.unwrap();
+    assert_eq!(tok, "AT");
+    let r = d.picker_finish(&uid, vec!["FILE_ID_1234".into(), "bad id".into()]).await.unwrap();
+    assert_eq!(r.files.len(), 1);
+    // 선택 창에서 고른 파일은 공유할 수 있어요
+    assert!(d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Anyone, vec![]).await.unwrap()[0].ok);
+    assert_eq!(d.picker_finish(&uid, vec![]).await.unwrap_err().code, "cancelled");
 }

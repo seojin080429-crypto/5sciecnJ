@@ -144,7 +144,7 @@ pub struct DriveError {
 }
 
 impl DriveError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self { code, message: message.into() }
     }
     fn network() -> Self {
@@ -252,7 +252,7 @@ pub fn redirect_uri(port: u16) -> String {
     format!("http://127.0.0.1:{port}/callback")
 }
 
-pub fn auth_url(ep: &Endpoints, client_id: &str, port: u16, challenge: &str, state: &str, login_hint: Option<&str>) -> String {
+pub fn auth_url(ep: &Endpoints, client_id: &str, port: u16, challenge: &str, state: &str, login_hint: Option<&str>, onepick: bool) -> String {
     let mut u = url::Url::parse(&ep.auth).expect("auth url");
     {
         let mut q = u.query_pairs_mut();
@@ -264,10 +264,11 @@ pub fn auth_url(ep: &Endpoints, client_id: &str, port: u16, challenge: &str, sta
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", state)
             .append_pair("access_type", "offline")
-            // 설치형 Google 파일 선택 창의 필수 값
-            .append_pair("prompt", "consent")
-            .append_pair("trigger_onepick", "true")
-            .append_pair("allow_multiple", "true");
+            .append_pair("prompt", "consent");
+        if onepick {
+            // 설치형 Google 파일 선택 창 (prompt=consent 가 필수)
+            q.append_pair("trigger_onepick", "true").append_pair("allow_multiple", "true");
+        }
         if let Some(h) = login_hint.filter(|h| valid_email(h)) {
             q.append_pair("login_hint", h);
         }
@@ -660,6 +661,40 @@ impl Drive {
     /// 처음이면 이것이 곧 연결이에요. 고를 때마다 새 갱신 토큰을 보관하고, 이전 것은 폐기하지 않아요
     /// (폐기는 이 앱의 허락 전체를 끝내서 전에 고른 파일에도 닿지 못하게 돼요).
     pub async fn pick(&self, jwt: &str) -> R<PickResult> {
+        let (uid, picked) = self.sign_in(jwt, true).await?;
+        if picked.is_empty() {
+            return Err(DriveError::new("cancelled", "고른 파일이 없어요."));
+        }
+        self.describe(&uid, picked).await
+    }
+
+    /// 마이페이지의 'Google Drive 연결': 파일 선택 없이 로그인·동의만 해요.
+    pub async fn connect(&self, jwt: &str) -> R<DriveStatus> {
+        self.sign_in(jwt, false).await?;
+        self.status(jwt).await
+    }
+
+    /// 앱 안 선택 창을 열기 전: 선생님 확인과 짧게 쓰는 접근 토큰. 토큰은 선택 창(별도 창)에만 건네요.
+    pub async fn picker_begin(&self, jwt: &str) -> R<(String, String)> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
+        let tok = self.access_token(&uid).await?;
+        Ok((uid, tok))
+    }
+
+    /// 앱 안 선택 창이 돌려준 ID: 모양을 확인하고, 이후 공유할 수 있는 '고른 파일'로 기억한 뒤 정보를 읽어요.
+    pub async fn picker_finish(&self, uid: &str, raw: Vec<String>) -> R<PickResult> {
+        let ids = picked_file_ids(Some(&raw.join(",")));
+        if ids.is_empty() {
+            return Err(DriveError::new("cancelled", "고른 파일이 없어요."));
+        }
+        if let Some(sess) = self.sessions.lock().await.get_mut(uid) {
+            sess.picked.extend(ids.iter().cloned());
+        }
+        self.describe(uid, ids).await
+    }
+
+    async fn sign_in(&self, jwt: &str, onepick: bool) -> R<(String, Vec<String>)> {
         let client = self.client()?.clone();
         let uid = self.verify_teacher(jwt).await?;
         self.ensure_loaded(&uid).await;
@@ -674,7 +709,7 @@ impl Drive {
         if let Some(old) = self.pending.lock().unwrap().replace(tx) {
             let _ = old.send(());
         }
-        let url = auth_url(&self.ep, &client.id, port, &challenge, &state, hint.as_deref());
+        let url = auth_url(&self.ep, &client.id, port, &challenge, &state, hint.as_deref(), onepick);
         if !(self.open_browser)(&url) {
             self.pending.lock().unwrap().take();
             return Err(DriveError::new("browser", "기본 브라우저를 열지 못했어요."));
@@ -684,7 +719,7 @@ impl Drive {
             Callback::Code { code, picked } => (code, picked),
             Callback::Failed("timeout") => return Err(DriveError::new("timeout", "10분 안에 Google 로그인이 끝나지 않았어요. 다시 시도해 주세요.")),
             Callback::Failed("scope") => return Err(DriveError::new("scope", "Google 동의 화면에서 Drive 파일 권한을 허용해 주세요.")),
-            Callback::Failed(_) => return Err(DriveError::new("cancelled", "Google 파일 선택을 취소했어요.")),
+            Callback::Failed(_) => return Err(DriveError::new("cancelled", if onepick { "Google 파일 선택을 취소했어요." } else { "Google 연결을 취소했어요." })),
         };
 
         let form = self.token_form(
@@ -727,11 +762,11 @@ impl Drive {
         if hint.is_none() {
             self.fetch_email(&uid).await;
         }
-        if picked.is_empty() {
-            return Err(DriveError::new("cancelled", "고른 파일이 없어요."));
-        }
+        Ok((uid, picked))
+    }
 
-        let tok = self.access_token(&uid).await?;
+    async fn describe(&self, uid: &str, picked: Vec<String>) -> R<PickResult> {
+        let tok = self.access_token(uid).await?;
         let mut files = Vec::new();
         let mut skipped = Vec::new();
         for id in picked {

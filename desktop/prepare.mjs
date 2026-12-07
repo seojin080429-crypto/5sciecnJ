@@ -7,6 +7,8 @@ const old = "const reportUrl = tok => location.origin + location.pathname + '?r=
 if (!html.includes(old)) throw new Error('Report URL definition changed; verify public report links.');
 html = html.replace(old, "const reportUrl = tok => 'https://seojin080429-crypto.github.io/5sciecnJ/?r=' + encodeURIComponent(tok);");
 await writeFile(new URL('index.html',dist),html);
+/* 앱 안 Google Drive 선택 창 */
+await writeFile(new URL('picker.html',dist),await readFile(new URL('./picker.html', import.meta.url)));
 
 /* Generate a small Windows ICO (32x32, BGRA DIB) without binary dependencies. */
 const icons = new URL('./src-tauri/icons/', import.meta.url);

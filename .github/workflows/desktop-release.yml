@@ -49,6 +49,8 @@ jobs:
           # 데스크톱 앱 유형 Google OAuth 클라이언트
           FIVECIENCE_GOOGLE_CLIENT_ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID || vars.FIVECIENCE_GOOGLE_CLIENT_ID }}
           FIVECIENCE_GOOGLE_CLIENT_SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET || vars.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
+          # 앱 안 Google Drive 선택 창(Picker)용 API 키. 웹사이트 제한 http://tauri.localhost/*, API 제한 Google Picker API
+          FIVECIENCE_GOOGLE_API_KEY: ${{ secrets.FIVECIENCE_GOOGLE_API_KEY || vars.FIVECIENCE_GOOGLE_API_KEY }}
         with:
           projectPath: desktop
           tagName: v__VERSION__
