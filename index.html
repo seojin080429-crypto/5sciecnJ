@@ -827,16 +827,13 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .tut-card small{font-family:var(--mono);font-size:12px;color:var(--ink-3);margin-top:4px}.tut-card.is-done small{color:var(--accent)}
 .tut-ico{width:34px;height:34px;border-radius:var(--r-md);display:grid;place-items:center;background:var(--sunken);color:var(--accent)}.tut-ico svg{width:19px;height:19px}
 .sec-h small{font-family:var(--mono);font-size:13px;color:var(--ink-3);font-weight:400;margin-left:6px}
-.tour-veil{position:fixed;inset:0;z-index:400;transition:background .18s}
-.tour-hole{position:fixed;border-radius:12px;box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(3,7,16,.55);pointer-events:none;transition:opacity .18s ease}
-.tour-veil.no-target{background:rgba(3,7,16,.55)}.tour-veil.no-target .tour-hole{opacity:0}
-:root[data-theme=dark] .tour-hole{box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(0,0,0,.7)}:root[data-theme=dark] .tour-veil.no-target{background:rgba(0,0,0,.7)}
-.tour-pop{position:fixed;width:min(340px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px 20px 16px;box-shadow:0 18px 50px rgba(3,7,16,.28);transition:opacity .18s ease,transform .18s ease;will-change:left,top}
-.tour-veil.tour-anim .tour-hole{transition:left .34s var(--ease-out,ease),top .34s var(--ease-out,ease),width .34s var(--ease-out,ease),height .34s var(--ease-out,ease),opacity .18s}
-.tour-veil.tour-anim .tour-pop{transition:left .34s var(--ease-out,ease),top .34s var(--ease-out,ease),opacity .18s}
+.tour-veil{position:fixed;inset:0;z-index:400;contain:strict}
+.tour-svg{position:absolute;inset:0;width:100%;height:100%;display:block}.tour-svg .m{fill:rgba(3,7,16,.55)}.tour-svg .r{fill:none;stroke:var(--accent);stroke-width:2}
+:root[data-theme=dark] .tour-svg .m{fill:rgba(0,0,0,.7)}
+.tour-pop{position:absolute;left:0;top:0;width:min(340px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px 20px 16px;box-shadow:0 12px 32px rgba(3,7,16,.22);transition:opacity .16s ease}
 .tour-body.in{animation:tourIn .26s var(--ease-out,ease) both}
 @keyframes tourIn{from{opacity:0;transform:translateY(5px)}}
-.tour-veil.is-moving .tour-pop{opacity:0;transform:translateY(6px) scale(.98)}.tour-veil.is-moving .tour-hole{opacity:0}.tour-veil.is-moving{background:rgba(3,7,16,.55);transition:background .18s}:root[data-theme=dark] .tour-veil.is-moving{background:rgba(0,0,0,.7)}
+.tour-veil.is-moving .tour-pop{opacity:0;pointer-events:none}.tour-veil.is-moving .tour-svg .r{display:none}
 .tour-n{margin:0 0 6px;font-family:var(--mono);font-size:13px;font-weight:600;color:var(--accent)}
 .tour-pop h3{margin:0 0 8px;font-size:19px;font-weight:500;letter-spacing:-.02em}
 .tour-d{margin:0;font-size:15px;line-height:1.6;color:var(--ink-2)}
@@ -848,7 +845,7 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .tour-arrow[data-side=left]{display:block;left:-8px;margin-top:-7px;border-right:0;border-top:0}
 .tour-arrow[data-side=right]{display:block;right:-8px;margin-top:-7px;border-left:0;border-bottom:0}
 .tour-veil.mv-out{animation:mvFade .18s ease-in reverse both}
-@media (prefers-reduced-motion:reduce){.tour-hole,.tour-pop{transition:none}}
+@media (prefers-reduced-motion:reduce){.tour-pop{transition:none}}
 </style>
 </head>
 <body>
@@ -4174,12 +4171,16 @@ function startTour(id, at = 0) {
   endTour(false);
   const steps = tourSteps(tr);
   const veil = document.createElement('div'); veil.className = 'tour-veil';
-  veil.innerHTML = `<div class="tour-hole"></div><div class="tour-pop" role="dialog" aria-modal="true" aria-live="polite"><i class="tour-arrow"></i>
+  veil.innerHTML = `<svg class="tour-svg" aria-hidden="true"><path class="m" fill-rule="evenodd"/><path class="r"/></svg><div class="tour-pop" role="dialog" aria-modal="true" aria-live="polite"><i class="tour-arrow"></i>
     <div class="tour-body"><p class="tour-n num"></p><h3></h3><p class="tour-d"></p></div>
     <div class="tour-bar"><button type="button" class="tour-skip">건너뛰기</button><span style="flex:1"></span><button type="button" class="btn tour-prev">이전</button><button type="button" class="btn solid tour-next">다음</button></div></div>`;
   document.body.appendChild(veil);
   const from = location.hash || '#home';
-  TOUR = { tr, steps, i: -1, veil, from, el: null, raf: 0, seq: 0 };
+  TOUR = { tr, steps, i: -1, veil, from, el: null, raf: 0, seq: 0, until: 0, key: '', mask: veil.querySelector('.m'), ring: veil.querySelector('.r'), pop: veil.querySelector('.tour-pop') };
+  const T = TOUR;
+  T.onScroll = () => tourWake(150); T.onResize = () => { tourMeasure(T); tourWake(150); };
+  window.addEventListener('scroll', T.onScroll, { capture: true, passive: true }); window.addEventListener('resize', T.onResize);
+  T.iv = setInterval(() => tourWake(0), 400);   // 데이터가 늦게 와서 자리가 바뀌어도 따라가요(0.4초에 한 번만 재요)
   veil.querySelector('.tour-skip').onclick = () => endTour(false);
   veil.querySelector('.tour-prev').onclick = () => tourGo(TOUR.i - 1, -1);
   veil.querySelector('.tour-next').onclick = () => TOUR.i >= TOUR.steps.length - 1 ? endTour(true) : tourGo(TOUR.i + 1, 1);
@@ -4204,7 +4205,7 @@ async function tourGo(i, dir) {
   if (tourNarrow() && typeof toggleNav === 'function') toggleNav(s.el.some(q => q.startsWith('.rail')));
   let el = pageChange ? null : tourFind(s);   // 같은 화면이면 기다리지 않고 바로 넘어가요
   if (!el && !(s.opt && !pageChange)) {
-    T.veil.classList.add('is-moving');
+    T.veil.classList.add('is-moving'); T.el = null; T.cur = null; T.a0 = null; T.key = ''; tourWake(0);
     if (pageChange) { const hc = new Promise(r => { window.addEventListener('hashchange', r, { once: true }); setTimeout(r, 300); }); location.hash = '#' + s.go; await hc; }
     const t0 = performance.now(); let readyAt = 0;
     while (performance.now() - t0 < 3000) {   // 화면을 불러오는 동안만 프레임마다 찾아요
@@ -4228,42 +4229,73 @@ async function tourGo(i, dir) {
   p.querySelector('.tour-prev').hidden = i === 0;
   p.querySelector('.tour-next').textContent = i === T.steps.length - 1 ? '완료' : '다음';
   const body = p.querySelector('.tour-body'); body.classList.remove('in'); void body.offsetWidth; body.classList.add('in');   // 글자는 살짝 밀려 들어와요
-  const fromHidden = T.veil.classList.contains('is-moving') || !T.placed;
-  T.veil.classList.toggle('tour-anim', !fromHidden && !still);   // 같은 화면 안에서는 강조 틀이 다음 자리로 미끄러져요
+  const fromHidden = T.veil.classList.contains('is-moving') || !T.cur;
   T.veil.classList.remove('is-moving');
-  clearTimeout(T.animT); T.animT = setTimeout(() => T.veil.classList.remove('tour-anim'), 420);   // 그 뒤엔 스크롤을 바로 따라가요
-  cancelAnimationFrame(T.raf);
-  const loop = () => { if (TOUR !== T) return; tourPlace(); T.placed = true; T.raf = requestAnimationFrame(loop); };
-  loop();
+  tourMeasure(T);
+  T.a0 = fromHidden || still ? null : T.cur; T.t0 = performance.now();   // 같은 화면 안에서는 강조 틀이 다음 자리로 미끄러져요
+  T.key = ''; tourWake(900);
   p.querySelector('.tour-next').focus({ preventScroll: true });
 }
-function tourPlace() {
+/* 그리기: 어두운 막은 SVG 한 장(가운데 구멍), 강조 틀은 같은 SVG의 선. 말풍선은 transform으로만 옮겨요.
+   (예전 9999px 그림자 방식은 넘길 때마다 화면 전체를 다시 칠해서 느렸어요)
+   움직일 때(단계 전환·스크롤·창 크기)만 프레임마다 그리고, 가만히 있을 땐 쉬어요. */
+const tourEase = k => 1 - Math.pow(1 - k, 3);
+function tourMeasure(T) { T.pw = T.pop.offsetWidth; T.ph = T.pop.offsetHeight; }
+function tourWake(ms) {
   const T = TOUR; if (!T) return;
-  const hole = T.veil.querySelector('.tour-hole'), pop = T.veil.querySelector('.tour-pop'), arrow = pop.querySelector('.tour-arrow');
-  const W = innerWidth, H = innerHeight, pad = 8, gap = 14;
-  const pw = pop.offsetWidth, ph = pop.offsetHeight;
-  let r = T.el && T.el.isConnected ? T.el.getBoundingClientRect() : null;
-  if (r && r.width < 2) r = null;   // 화면 밖에 있어도 스크롤되는 동안 따라가요
-  T.veil.classList.toggle('no-target', !r);
-  if (!r) { pop.style.left = Math.round((W - pw) / 2) + 'px'; pop.style.top = Math.round((H - ph) / 2) + 'px'; arrow.dataset.side = ''; return; }
-  const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad), w = Math.min(W - 8, r.right + pad) - x, h = Math.min(H - 8, r.bottom + pad) - y;
-  Object.assign(hole.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-  let side, left, top;
-  if (y + h + gap + ph <= H - 8) { side = 'top'; top = y + h + gap; }
-  else if (y - gap - ph >= 8) { side = 'bottom'; top = y - gap - ph; }
-  else if (x + w + gap + pw <= W - 8) { side = 'left'; left = x + w + gap; top = Math.min(Math.max(8, y + h / 2 - ph / 2), H - ph - 8); }
-  else if (x - gap - pw >= 8) { side = 'right'; left = x - gap - pw; top = Math.min(Math.max(8, y + h / 2 - ph / 2), H - ph - 8); }
-  else { side = ''; top = H - ph - 12; }
-  if (left == null) left = Math.min(Math.max(8, x + w / 2 - pw / 2), W - pw - 8);
-  top = Math.min(Math.max(8, top), H - ph - 8);
-  pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
-  arrow.dataset.side = side;
-  if (side === 'top' || side === 'bottom') arrow.style.cssText = `left:${Math.round(Math.min(Math.max(18, x + w / 2 - left), pw - 18))}px`;
-  else if (side) arrow.style.cssText = `top:${Math.round(Math.min(Math.max(18, y + h / 2 - top), ph - 18))}px`;
+  T.until = Math.max(T.until, performance.now() + ms);
+  if (!T.raf) T.raf = requestAnimationFrame(tourTick);
+}
+function tourTarget(T) {
+  const r = T.el && T.el.isConnected ? T.el.getBoundingClientRect() : null;
+  if (!r || r.width < 2) return null;
+  const W = innerWidth, H = innerHeight, pad = 8;
+  const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad);
+  return { x, y, w: Math.max(0, Math.min(W - 8, r.right + pad) - x), h: Math.max(0, Math.min(H - 8, r.bottom + pad) - y) };
+}
+function tourTick() {
+  const T = TOUR; if (!T) return;
+  T.raf = 0;
+  const t = performance.now(), tgt = tourTarget(T);
+  let h = tgt;
+  const animating = T.a0 && tgt && t - T.t0 < 340;
+  if (animating) { const k = tourEase((t - T.t0) / 340); h = { x: T.a0.x + (tgt.x - T.a0.x) * k, y: T.a0.y + (tgt.y - T.a0.y) * k, w: T.a0.w + (tgt.w - T.a0.w) * k, h: T.a0.h + (tgt.h - T.a0.h) * k }; }
+  else T.a0 = null;
+  T.cur = h; tourPlace(T, h);
+  if (animating || t < T.until) T.raf = requestAnimationFrame(tourTick);
+}
+const tourRR = ({ x, y, w, h }) => { const r = Math.min(12, w / 2, h / 2); return `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`; };
+function tourPlace(T, h) {
+  const W = innerWidth, H = innerHeight, gap = 14, pw = T.pw || 340, ph = T.ph || 200;
+  if (h) h = { x: Math.round(h.x), y: Math.round(h.y), w: Math.round(h.w), h: Math.round(h.h) };
+  const key = h ? `${h.x},${h.y},${h.w},${h.h},${W},${H},${pw},${ph}` : `-,${W},${H},${pw},${ph}`;
+  if (key === T.key) return;   // 바뀐 게 없으면 아무것도 안 건드려요
+  T.key = key;
+  const outer = `M0 0H${W}V${H}H0Z`;
+  T.mask.setAttribute('d', h ? outer + tourRR(h) : outer);
+  T.ring.setAttribute('d', h ? tourRR(h) : '');
+  const pop = T.pop, arrow = pop.firstElementChild;
+  let side = '', left, top;
+  if (!h) { left = (W - pw) / 2; top = (H - ph) / 2; }
+  else {
+    const { x, y, w } = h, hh = h.h;
+    if (y + hh + gap + ph <= H - 8) { side = 'top'; top = y + hh + gap; }
+    else if (y - gap - ph >= 8) { side = 'bottom'; top = y - gap - ph; }
+    else if (x + w + gap + pw <= W - 8) { side = 'left'; left = x + w + gap; top = y + hh / 2 - ph / 2; }
+    else if (x - gap - pw >= 8) { side = 'right'; left = x - gap - pw; top = y + hh / 2 - ph / 2; }
+    else top = H - ph - 12;
+    if (left == null) left = Math.min(Math.max(8, x + w / 2 - pw / 2), W - pw - 8);
+    top = Math.min(Math.max(8, top), H - ph - 8);
+    if (side === 'top' || side === 'bottom') arrow.style.cssText = `left:${Math.round(Math.min(Math.max(18, x + w / 2 - left), pw - 18))}px`;
+    else if (side) arrow.style.cssText = `top:${Math.round(Math.min(Math.max(18, y + hh / 2 - top), ph - 18))}px`;
+  }
+  if (arrow.dataset.side !== side) arrow.dataset.side = side;
+  pop.style.transform = `translate3d(${Math.round(left)}px,${Math.round(top)}px,0)`;
 }
 function endTour(finished) {
   const T = TOUR; if (!T) return;
-  TOUR = null; cancelAnimationFrame(T.raf);
+  TOUR = null; cancelAnimationFrame(T.raf); clearInterval(T.iv);
+  window.removeEventListener('scroll', T.onScroll, { capture: true }); window.removeEventListener('resize', T.onResize);
   document.removeEventListener('keydown', tourKey, true);
   if (tourNarrow() && typeof toggleNav === 'function') toggleNav(false);
   T.veil.classList.add('mv-out'); setTimeout(() => T.veil.remove(), 180);
