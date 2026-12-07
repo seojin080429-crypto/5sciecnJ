@@ -3710,7 +3710,7 @@ async function monthlyReportView(main){
 
 async function exportView(main, cid) {
   const ok = live();
-  const head = chapHead('관리자', '', '기록 내보내기', '기간을 정하면 출결·성적·클리닉·발송 기록을 엑셀 파일 하나로 내려받거나 노션 데이터베이스로 보내요.');
+  const head = chapHead('관리자', '', '기록 내보내기', '기간을 정하면 출결·성적·클리닉·발송 기록을 엑셀 파일 하나로 내려받아요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   await loadClasses(); if (!ok()) return;
   const t = today(), first = t.slice(0, 8) + '01';
@@ -3720,9 +3720,7 @@ async function exportView(main, cid) {
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
       ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
-    <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><button class="btn" id="xnotion" disabled title="아래에서 노션을 먼저 연결해 주세요">노션으로 보내기</button><p class="msg" id="xmsg" role="status"></p></div></form>
-  <section class="card stack" id="nx" style="max-width:720px;margin-top:16px"><p class="empty">노션 연결을 확인하는 중…</p></section>`;
-  notionPanel(document.getElementById('nx'), ok);
+    <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
   const f = document.getElementById('xf'), msg = (x, k) => { const m = document.getElementById('xmsg'); m.textContent = x; m.className = 'msg ' + (k || ''); };
   const iso = d => { d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   f.querySelector('.chips').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; const n = new Date(), y = n.getFullYear(), m = n.getMonth();
@@ -3733,12 +3731,10 @@ async function exportView(main, cid) {
     const from = f.from.value, to = f.to.value, cls = f.cls.value;
     if (!from || !to || from > to) return msg('기간을 확인해 주세요.', 'bad');
     const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay', 'hw', 'school', 'monthly'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
-    const toNotion = e.submitter?.id === 'xnotion';
-    if (toNotion && !NOTION_ST?.connected) return msg('아래에서 노션을 먼저 연결해 주세요.', 'bad');
-    const go = document.getElementById('xgo'), gn = document.getElementById('xnotion'); go.disabled = gn.disabled = true; msg('기록을 모으는 중…');
+    const go = document.getElementById('xgo'); go.disabled = true; msg('기록을 모으는 중…');
     try {
-      const X = toNotion ? null : await loadXLSX(), wb = X ? X.utils.book_new() : null, skipped = [], sheets = [];
-      const add = (name, rows, cols, keys) => { sheets.push({ name, rows, keys }); if (!X) return; const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = cols.map(w => ({ wch: w })); X.utils.book_append_sheet(wb, ws, name); };
+      const X = await loadXLSX(), wb = X.utils.book_new(), skipped = [];
+      const add = (name, rows, cols) => { const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = cols.map(w => ({ wch: w })); X.utils.book_append_sheet(wb, ws, name); };
       const stuAll = await fetchAll(() => sb.from('students').select('*').order('name'));
       const stu = {}; stuAll.forEach(s => stu[s.id] = s);
       const br = id => { const c = CLASSES.find(x => x.id === id); return c ? (BRANCHES.find(b => b.id === c.branch_id)?.name || '') : ''; };
@@ -3746,10 +3742,10 @@ async function exportView(main, cid) {
       if (want('att') || want('attsum')) {
         try {
           const att = await fetchAll(() => { let q = sb.from('attendance').select('*').gte('day', from).lte('day', to).order('day'); return cls ? q.eq('class_id', cls) : q; });
-          if (want('att')) add('출결', [['날짜', '지점', '반', '이름', '학교', '출결', '메모'], ...att.map(a => [a.day, br(a.class_id), cn(a.class_id), stu[a.student_id]?.name || '', stu[a.student_id]?.school || '', attLabel(a.status), a.memo || ''])], [11, 10, 16, 10, 10, 7, 24], att.map(a => a.class_id + '|' + a.student_id + '|' + a.day));
+          if (want('att')) add('출결', [['날짜', '지점', '반', '이름', '학교', '출결', '메모'], ...att.map(a => [a.day, br(a.class_id), cn(a.class_id), stu[a.student_id]?.name || '', stu[a.student_id]?.school || '', attLabel(a.status), a.memo || ''])], [11, 10, 16, 10, 10, 7, 24]);
           if (want('attsum')) { const g = {}; att.forEach(a => { const k = a.class_id + '|' + a.student_id; (g[k] ||= { c: a.class_id, s: a.student_id, n: {} }).n[a.status] = (g[k].n[a.status] || 0) + 1; });
             add('출결 요약', [['지점', '반', '이름', '출석', '지각', '조퇴', '결석', '사유 결석', '체크한 날', '출석률(%)'], ...Object.values(g).sort((a, b) => (cn(a.c) + stu[a.s]?.name).localeCompare(cn(b.c) + stu[b.s]?.name, 'ko')).map(x => { const tot = Object.values(x.n).reduce((p, q) => p + q, 0), pres = (x.n.present || 0) + (x.n.late || 0) + (x.n.early || 0);
-              return [br(x.c), cn(x.c), stu[x.s]?.name || '', x.n.present || 0, x.n.late || 0, x.n.early || 0, x.n.absent || 0, x.n.excused || 0, tot, tot ? Math.round(pres / tot * 100) : '']; })], [10, 16, 10, 6, 6, 6, 6, 8, 9, 9], r => from + '~' + to + '|' + r[1] + '|' + r[2]); }
+              return [br(x.c), cn(x.c), stu[x.s]?.name || '', x.n.present || 0, x.n.late || 0, x.n.early || 0, x.n.absent || 0, x.n.excused || 0, tot, tot ? Math.round(pres / tot * 100) : '']; })], [10, 16, 10, 6, 6, 6, 6, 8, 9, 9]); }
         } catch (x) { skipped.push('출결'); }
       }
       if (want('score') || want('ans')) {
@@ -3757,15 +3753,15 @@ async function exportView(main, cid) {
         const ids = rounds.map(r => r.id); let res = [];
         for (let i = 0; i < ids.length; i += 100) res = res.concat(await fetchAll(() => sb.from('results').select('round_id, student_id, answers, correct, score, absent').in('round_id', ids.slice(i, i + 100))));
         const by = {}; res.forEach(r => (by[r.round_id] ||= []).push(r));
-        if (want('score')) { const sk = [], rows = [['날짜', '지점', '반', '회차', '시험지', '이름', '학교', '점수', '맞은 수', '문항 수', '결시', '반 평균', '석차', '응시 인원']];
+        if (want('score')) { const rows = [['날짜', '지점', '반', '회차', '시험지', '이름', '학교', '점수', '맞은 수', '문항 수', '결시', '반 평균', '석차', '응시 인원']];
           rounds.forEach(r => { const rs = by[r.id] || [], tk = rs.filter(x => !x.absent && x.score != null), av = tk.length ? Math.round(tk.reduce((a, b) => a + +b.score, 0) / tk.length * 10) / 10 : '';
-            rs.sort((a, b) => (stu[a.student_id]?.name || '').localeCompare(stu[b.student_id]?.name || '', 'ko')).forEach(x => sk.push(r.id + '|' + x.student_id) && rows.push([r.held_on, br(r.class_id), cn(r.class_id), r.round_no, r.tests?.title || '', stu[x.student_id]?.name || '', stu[x.student_id]?.school || '',
+            rs.sort((a, b) => (stu[a.student_id]?.name || '').localeCompare(stu[b.student_id]?.name || '', 'ko')).forEach(x => rows.push([r.held_on, br(r.class_id), cn(r.class_id), r.round_no, r.tests?.title || '', stu[x.student_id]?.name || '', stu[x.student_id]?.school || '',
               x.absent ? '' : +x.score, x.absent ? '' : x.correct, (r.tests?.answers || []).length, x.absent ? '결시' : '', av, x.absent ? '' : tk.filter(y => +y.score > +x.score).length + 1, tk.length])); });
-          add('성적', rows, [11, 10, 16, 6, 28, 10, 10, 7, 8, 8, 6, 8, 6, 9], sk); }
+          add('성적', rows, [11, 10, 16, 6, 28, 10, 10, 7, 8, 8, 6, 8, 6, 9]); }
         if (want('ans')) { const maxN = Math.max(0, ...rounds.map(r => (r.tests?.answers || []).length)); const rows = [['날짜', '반', '회차', '이름', '구분', ...Array.from({ length: maxN }, (_, i) => `${i + 1}번`)]];
           rounds.forEach(r => { const key = r.tests?.answers || []; rows.push([r.held_on, cn(r.class_id), r.round_no, '(정답)', '정답', ...key]);
             (by[r.id] || []).filter(x => !x.absent).forEach(x => { const a = x.answers || []; rows.push([r.held_on, cn(r.class_id), r.round_no, stu[x.student_id]?.name || '', '답', ...key.map((k, i) => a[i] ? (isRight(k, a[i]) ? a[i] : a[i] + ' ✕') : '-')]); }); });
-          add('문항별 답안', rows, [11, 16, 6, 10, 6, ...Array(maxN).fill(5)], r => r.slice(0, 4).join('|')); }
+          add('문항별 답안', rows, [11, 16, 6, 10, 6, ...Array(maxN).fill(5)]); }
       }
       if (want('clinic')) {
         try { let ss = await fetchAll(() => sb.from('clinic_sessions').select('*').gte('day', from).lte('day', to).order('day').order('start_time'));
@@ -3773,111 +3769,37 @@ async function exportView(main, cid) {
           const ids = ss.map(x => x.id); let bk = [];
           for (let i = 0; i < ids.length; i += 100) bk = bk.concat(await fetchAll(() => sb.from('clinic_bookings').select('*').in('session_id', ids.slice(i, i + 100))));
           const bs = {}; bk.forEach(b => (bs[b.session_id] ||= []).push(b));
-          const ck = [], rows = [['날짜', '요일', '시작', '끝', '지점', '반', '내용', '장소', '담당', '정원', '이름', '학교', '상태', '메모']];
+          const rows = [['날짜', '요일', '시작', '끝', '지점', '반', '내용', '장소', '담당', '정원', '이름', '학교', '상태', '메모']];
           ss.forEach(x => { const base = [x.day, wdOf(x.day), hm(x.start_time), hm(x.end_time), x.class_id ? br(x.class_id) : '', x.class_id ? cn(x.class_id) : '모든 반', x.title || '', x.place || '', x.staff_name || '', x.capacity || ''];
             const list = (bs[x.id] || []).filter(b => !inCls || x.class_id || inCls.has(b.student_id)).sort((a, b) => (stu[a.student_id]?.name || '').localeCompare(stu[b.student_id]?.name || '', 'ko'));
-            if (!list.length) { ck.push(x.id + '|'); rows.push([...base, '', '', '예약 없음', x.memo || '']); }
-            list.forEach(b => ck.push(x.id + '|' + b.student_id) && rows.push([...base, stu[b.student_id]?.name || '', stu[b.student_id]?.school || '', clnLabel(b.status), b.note || ''])); });
-          add('클리닉', rows, [11, 4, 6, 6, 10, 16, 22, 12, 10, 6, 10, 10, 7, 20], ck);
+            if (!list.length) rows.push([...base, '', '', '예약 없음', x.memo || '']);
+            list.forEach(b => rows.push([...base, stu[b.student_id]?.name || '', stu[b.student_id]?.school || '', clnLabel(b.status), b.note || ''])); });
+          add('클리닉', rows, [11, 4, 6, 6, 10, 16, 22, 12, 10, 6, 10, 10, 7, 20]);
         } catch (x) { skipped.push('클리닉'); }
       }
       if (want('msg')) {
         try { const ms = await fetchAll(() => { let q = sb.from('message_log').select('*').gte('sent_at', from + 'T00:00:00').lte('sent_at', to + 'T23:59:59.999').order('sent_at'); return cls ? q.eq('class_id', cls) : q; });
-          add('문자 발송 기록', [['보낸 시각', '반', '이름', '받는 사람', '번호', '템플릿', '내용'], ...ms.map(m => [new Date(m.sent_at).toLocaleString('ko-KR'), m.class_id ? clsName(m.class_id) : '', stu[m.student_id]?.name || '', m.target || '', fmtPhone(m.phone || ''), m.template || '', m.body || ''])], [20, 16, 10, 8, 14, 14, 60], ms.map(m => m.id));
+          add('문자 발송 기록', [['보낸 시각', '반', '이름', '받는 사람', '번호', '템플릿', '내용'], ...ms.map(m => [new Date(m.sent_at).toLocaleString('ko-KR'), m.class_id ? clsName(m.class_id) : '', stu[m.student_id]?.name || '', m.target || '', fmtPhone(m.phone || ''), m.template || '', m.body || ''])], [20, 16, 10, 8, 14, 14, 60]);
         } catch (x) { skipped.push('문자 발송 기록'); }
       }
       if (want('stu')) {
         const [ct, en] = await Promise.all([fetchAll(() => sb.from('student_contacts').select('*')), fetchAll(() => sb.from('enrollments').select('class_id, student_id'))]);
         const c = {}; ct.forEach(x => c[x.student_id] = x); const ens = {}; en.forEach(x => (ens[x.student_id] ||= []).push(x.class_id));
         const list = stuAll.filter(s => !cls || (ens[s.id] || []).includes(cls));
-        add('학생 명부', [['이름', '학교', '학년', '학생 번호', '학부모 번호', '수강 반', '상태', '등록일', '메모'], ...list.map(s => [s.name, s.school || '', s.grade || '', fmtPhone(c[s.id]?.phone || ''), fmtPhone(c[s.id]?.parent_phone || ''), (ens[s.id] || []).map(clsName).join(', '), s.active ? '재원' : '퇴원', String(s.created_at || '').slice(0, 10), s.memo || ''])], [10, 10, 6, 15, 15, 30, 6, 11, 20], list.map(s => s.id));
+        add('학생 명부', [['이름', '학교', '학년', '학생 번호', '학부모 번호', '수강 반', '상태', '등록일', '메모'], ...list.map(s => [s.name, s.school || '', s.grade || '', fmtPhone(c[s.id]?.phone || ''), fmtPhone(c[s.id]?.parent_phone || ''), (ens[s.id] || []).map(clsName).join(', '), s.active ? '재원' : '퇴원', String(s.created_at || '').slice(0, 10), s.memo || ''])], [10, 10, 6, 15, 15, 30, 6, 11, 20]);
       }
-      if(want('pay')) {try {const [pr,ps]=await Promise.all([fetchAll(()=>sb.from('staff_payroll').select('*').gte('day',from).lte('day',to).order('day').order('id')),fetchAll(()=>sb.from('profiles').select('id,name').order('id'))]);const names=Object.fromEntries(ps.map(x=>[x.id,x.name]));add('급여 기록',[['날짜','조교','급여(원)','메모'],...pr.map(x=>[x.day,names[x.user_id]||'',x.amount,x.note])],[12,16,14,35],pr.map(x=>String(x.id)));}catch(e){skipped.push('급여 기록');}}
-      if(want('hw')){try{const a=await fetchAll(()=>{let q=sb.from('homework_records').select('*').gte('day',from).lte('day',to).order('day').order('student_id').order('title');return cls?q.eq('class_id',cls):q;});add('숙제 이행 기록',[['날짜','반','학생','숙제','이행 여부'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.title,x.completed?'완료':'미완료'])],[12,20,14,32,12],a.map(x=>[x.class_id,x.student_id,x.day,x.title].join('|')));}catch(e){skipped.push('숙제 이행 기록');}}
-      if(want('school')){try{const a=await fetchAll(()=>{let q=sb.from('school_exam_scores').select('*').gte('day',from).lte('day',to).order('day').order('id');return cls?q.eq('class_id',cls):q;});add('내신 성적',[['날짜','반','학생','과목','시험','원점수','만점'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.subject,x.title,Number(x.score),Number(x.max_score)])],[12,20,14,14,24,10,10],a.map(x=>String(x.id)));}catch(e){skipped.push('내신 성적');}}
-      if(want('monthly')){try{const a=await fetchAll(()=>{let q=sb.from('monthly_reports').select('*').gte('month',from.slice(0,7)+'-01').lte('month',to).order('month').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('월말 평가 리포트',[['달','반','학생','선생님 코멘트','리포트 링크','보낸 시각'],...a.map(x=>[x.month.slice(0,7),clsName(x.class_id),stu[x.student_id]?.name||'',x.comment||'',monthUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[9,20,12,50,40,20],a.map(x=>[x.class_id,x.student_id,x.month].join('|')));}catch(e){skipped.push('월말 평가 리포트');}}
-      if (!sheets.length) throw new Error(skipped.length ? `${skipped.join(', ')} 표가 아직 DB에 없어요(007 반영 필요).` : '내보낼 기록이 없어요.');
-      if (toNotion) { await pushNotion(sheets, msg, skipped); go.disabled = false; gn.disabled = !NOTION_ST?.connected; return; }
+      if(want('pay')) {try {const [pr,ps]=await Promise.all([fetchAll(()=>sb.from('staff_payroll').select('*').gte('day',from).lte('day',to).order('day').order('id')),fetchAll(()=>sb.from('profiles').select('id,name').order('id'))]);const names=Object.fromEntries(ps.map(x=>[x.id,x.name]));add('급여 기록',[['날짜','조교','급여(원)','메모'],...pr.map(x=>[x.day,names[x.user_id]||'',x.amount,x.note])],[12,16,14,35]);}catch(e){skipped.push('급여 기록');}}
+      if(want('hw')){try{const a=await fetchAll(()=>{let q=sb.from('homework_records').select('*').gte('day',from).lte('day',to).order('day').order('student_id').order('title');return cls?q.eq('class_id',cls):q;});add('숙제 이행 기록',[['날짜','반','학생','숙제','이행 여부'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.title,x.completed?'완료':'미완료'])],[12,20,14,32,12]);}catch(e){skipped.push('숙제 이행 기록');}}
+      if(want('school')){try{const a=await fetchAll(()=>{let q=sb.from('school_exam_scores').select('*').gte('day',from).lte('day',to).order('day').order('id');return cls?q.eq('class_id',cls):q;});add('내신 성적',[['날짜','반','학생','과목','시험','원점수','만점'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.subject,x.title,Number(x.score),Number(x.max_score)])],[12,20,14,14,24,10,10]);}catch(e){skipped.push('내신 성적');}}
+      if(want('monthly')){try{const a=await fetchAll(()=>{let q=sb.from('monthly_reports').select('*').gte('month',from.slice(0,7)+'-01').lte('month',to).order('month').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('월말 평가 리포트',[['달','반','학생','선생님 코멘트','리포트 링크','보낸 시각'],...a.map(x=>[x.month.slice(0,7),clsName(x.class_id),stu[x.student_id]?.name||'',x.comment||'',monthUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[9,20,12,50,40,20]);}catch(e){skipped.push('월말 평가 리포트');}}
+      if (!wb.SheetNames.length) throw new Error(skipped.length ? `${skipped.join(', ')} 표가 아직 DB에 없어요(007 반영 필요).` : '내보낼 기록이 없어요.');
       const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       a.download = `운영실_기록_${cls ? clsName(cls).replace(/\s/g, '') + '_' : ''}${from}_${to}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       msg(`내려받았어요 · 시트 ${wb.SheetNames.length}개${skipped.length ? ` (${skipped.join(', ')}는 DB 반영 전이라 뺐어요)` : ''}`, 'ok');
     } catch (x) { msg(x.message, 'bad'); }
-    go.disabled = false; document.getElementById('xnotion').disabled = !NOTION_ST?.connected;
+    go.disabled = false;
   });
-}
-
-/* ----- 노션으로 보내기 (토큰은 notion-sync Edge Function 안에만 있어요) ----- */
-let NOTION_ST = null;
-async function callNotion(body) {
-  const { data, error } = await sb.functions.invoke('notion-sync', { body });
-  if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch (e) {} if (/Failed to send|FunctionsFetchError|FunctionsRelayError|Requested function was not found/i.test(m)) m = '노션 연결 기능이 아직 서버에 없어요 (notion-sync 함수 배포 필요).'; throw new Error(m); }
-  if (data?.error) throw new Error(data.error);
-  return data;
-}
-async function notionPanel(box, ok) {
-  const btn = () => { const b = document.getElementById('xnotion'); if (b) { b.disabled = !NOTION_ST?.connected; b.title = NOTION_ST?.connected ? '' : '아래에서 노션을 먼저 연결해 주세요'; } };
-  const head = `<div><h3 style="margin:0 0 4px;font-weight:300">노션으로 보내기</h3><p class="help" style="margin:0">고른 기록마다 노션 데이터베이스가 하나씩 생겨요. 같은 기록을 다시 보내면 새로 쌓지 않고 고쳐 써요. 노션 토큰은 서버에만 저장되고 화면에는 다시 나오지 않아요.</p></div>`;
-  const form = st => `${st?.connected ? '' : `<ol class="help" style="margin:0;padding-left:20px;line-height:1.8">
-      <li><a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener">노션 통합 페이지</a>에서 <b>새 통합</b> → 이름은 '5CIENCE 운영실', 유형은 <b>내부</b>로 저장하고 <b>내부 통합 시크릿</b>을 복사해요.</li>
-      <li>기록을 모을 노션 페이지를 하나 만들고, 오른쪽 위 <b>···</b> → <b>연결</b>에서 방금 만든 통합을 추가해요.</li>
-      <li>아래에 시크릿과 그 페이지 주소(공유 › 링크 복사)를 붙여 넣고 연결을 눌러요.</li></ol>`}
-    <form id="nxf" class="stack" novalidate><div class="row two" style="grid-template-columns:1fr 1fr"><label class="f">내부 통합 시크릿<input name="token" type="password" autocomplete="off" placeholder="ntn_…" required></label><label class="f">노션 페이지 주소<input name="page" placeholder="https://www.notion.so/…" required></label></div>
-    <div class="bar"><button class="btn solid">연결</button>${st?.connected ? '<button type="button" class="btn" id="nxcancel">취소</button>' : ''}<p class="msg" id="nxmsg" role="status"></p></div></form>`;
-  const draw = (st, editing) => {
-    NOTION_ST = st; btn();
-    if (st?.connected && !editing) {
-      const dbs = Object.entries(st.databases || {}).filter(([, u]) => u);
-      box.innerHTML = head + `<p style="margin:0">연결됨 · <a href="${esc(st.page_url)}" target="_blank" rel="noopener">${esc(st.page_title || '노션 페이지')}</a></p>
-        ${dbs.length ? `<div class="chips" style="margin:0">${dbs.map(([k, u]) => `<a class="chip" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join('')}</div>` : '<p class="help" style="margin:0">아직 보낸 기록이 없어요. 위에서 기간과 기록을 고르고 <b>노션으로 보내기</b>를 눌러 보세요.</p>'}
-        <div class="xopt" style="cursor:default;${st.auto ? 'border-color:var(--accent);background:var(--sel)' : ''}"><input type="checkbox" id="nxauto"${st.auto ? ' checked' : ''} style="cursor:pointer"><span style="flex:1"><b>자동으로 올리기</b><small>출결·성적·숙제·내신·클리닉·문자 기록이 저장되거나 지워지면 5분 안에 노션에도 반영돼요.${st.auto ? `<br>${st.last_sync ? '마지막 반영 ' + esc(new Date(st.last_sync).toLocaleString('ko-KR')) : '아직 반영 전'}${st.queued ? ` · 대기 ${st.queued}건` : ''}${st.last_result?.errors?.length ? ` · 오류: ${esc(st.last_result.errors[0])}` : ''}` : ''}</small></span>${st.auto ? '<button type="button" class="btn sm" id="nxnow">지금 올리기</button>' : ''}</div>
-        <div class="bar"><button type="button" class="btn sm" id="nxedit">다른 페이지·토큰으로 바꾸기</button><button type="button" class="btn sm" id="nxoff">연결 끊기</button><p class="msg" id="nxmsg" role="status"></p></div>`;
-      box.querySelector('#nxedit').onclick = () => draw(st, true);
-      const nm = () => box.querySelector('#nxmsg');
-      box.querySelector('#nxauto').onchange = async e => { const on = e.target.checked; let backfill = false;
-        if (on) backfill = confirm('자동 올리기를 켤게요.\n\n지금까지 쌓인 기록도 한 번 노션에 올릴까요?\n(확인 = 전체 올리기 · 취소 = 앞으로 바뀌는 기록만)');
-        e.target.disabled = true; nm().textContent = on ? '켜는 중…' : '끄는 중…';
-        try { draw(await callNotion({ action: 'auto_set', on, backfill })); toast(on ? (backfill ? '자동 올리기를 켰어요. 기존 기록은 몇 분에 걸쳐 올라가요' : '자동 올리기를 켰어요') : '자동 올리기를 껐어요'); }
-        catch (x) { e.target.checked = !on; e.target.disabled = false; nm().textContent = x.message; nm().className = 'msg bad'; } };
-      const now = box.querySelector('#nxnow'); if (now) now.onclick = async () => { now.disabled = true; nm().textContent = '노션에 올리는 중… (기록이 많으면 1~2분 걸려요)'; nm().className = 'msg';
-        try { const r = await callNotion({ action: 'auto' }); if (!ok()) return; draw(r); const m = r.run || {}; nm().textContent = m.busy ? '이미 올리는 중이에요. 잠시 뒤 다시 확인해 주세요.' : `올렸어요 · ${m.sent || 0}줄${m.archived ? `, 지운 ${m.archived}줄` : ''}${m.left ? `, 남은 ${m.left}건은 이어서 올라가요` : ''}${m.failed ? `, 실패 ${m.failed}줄` : ''}`; nm().className = 'msg ' + (m.failed || m.errors?.length ? 'bad' : 'ok'); }
-        catch (x) { nm().textContent = x.message; nm().className = 'msg bad'; now.disabled = false; } };
-      box.querySelector('#nxoff').onclick = async e => { if (!confirm('노션 연결을 끊을까요? 이미 보낸 노션 기록은 그대로 남아요.')) return; e.target.disabled = true; try { draw(await callNotion({ action: 'disconnect' })); toast('노션 연결을 끊었어요'); } catch (x) { box.querySelector('#nxmsg').textContent = x.message; e.target.disabled = false; } };
-      return;
-    }
-    box.innerHTML = head + form(st);
-    const f = box.querySelector('#nxf'), m = box.querySelector('#nxmsg');
-    const c = box.querySelector('#nxcancel'); if (c) c.onclick = () => draw(st);
-    f.onsubmit = async e => { e.preventDefault(); const token = f.token.value.trim(), page = f.page.value.trim(); if (!token || !page) { m.textContent = '시크릿과 페이지 주소를 모두 넣어 주세요.'; m.className = 'msg bad'; return; }
-      const b = f.querySelector('button'); b.disabled = true; m.textContent = '노션에 확인하는 중…'; m.className = 'msg';
-      try { const r = await callNotion({ action: 'connect', token, page }); if (!ok()) return; draw(r); toast('노션을 연결했어요'); } catch (x) { m.textContent = x.message; m.className = 'msg bad'; b.disabled = false; } };
-  };
-  try { const st = await callNotion({ action: 'status' }); if (ok()) draw(st); }
-  catch (x) { if (!ok()) return; NOTION_ST = null; btn(); box.innerHTML = head + `<p class="msg bad" style="margin:0">${esc(x.message)}</p>`; }
-}
-async function pushNotion(sheets, msg, skipped) {
-  const SEL = new Set(['출결', '지점', '반', '상태', '구분', '이행 여부', '결시', '받는 사람', '과목', '요일', '조교', '템플릿', '학년', '학교']);
-  let created = 0, updated = 0, bad = 0; const errs = [], done = [];
-  for (const sh of sheets) {
-    const [header, ...data] = sh.rows; if (!data.length) continue;
-    const types = header.map((h, i) => { const vs = data.map(r => r[i]).filter(v => v !== '' && v != null);
-      if (vs.length && vs.every(v => /^\d{4}-\d{2}-\d{2}$/.test(String(v)))) return 'date';
-      if (vs.length && vs.every(v => typeof v === 'number')) return 'number';
-      return SEL.has(h) ? 'select' : 'text'; });
-    const ni = ['이름', '학생', '조교'].map(h => header.indexOf(h)).find(i => i >= 0) ?? -1, di = types.indexOf('date');
-    const keyOf = (r, i) => typeof sh.keys === 'function' ? sh.keys(r) : Array.isArray(sh.keys) ? String(sh.keys[i]) : r.join('|');
-    const rows = data.map((r, i) => ({ key: keyOf(r, i), title: [ni >= 0 ? r[ni] : '', di >= 0 ? r[di] : ''].filter(Boolean).join(' · ') || String(r[0] ?? ''), cells: r }));
-    for (let i = 0; i < rows.length; i += 30) {
-      msg(`노션으로 보내는 중… ${sh.name} ${Math.min(i + 30, rows.length)} / ${rows.length}`);
-      try { const r = await callNotion({ action: 'push', sheet: sh.name, header, types, rows: rows.slice(i, i + 30) }); created += r.created; updated += r.updated; bad += r.failed_count || 0; if (r.failed?.length && errs.length < 3) errs.push(...r.failed.slice(0, 3 - errs.length)); }
-      catch (x) { bad += Math.min(30, rows.length - i); if (errs.length < 3) errs.push(`${sh.name}: ${x.message}`); if (/연결|토큰|서버에 없어요|관리자/.test(x.message)) { i = rows.length; } }
-    }
-    done.push(sh.name);
-  }
-  const box = document.getElementById('nx'); if (box) notionPanel(box, () => document.body.contains(box));
-  const extra = skipped.length ? ` (${skipped.join(', ')}는 DB 반영 전이라 뺐어요)` : '';
-  if (!done.length) return msg('보낼 기록이 없어요.' + extra, 'bad');
-  msg(`노션에 보냈어요 · 새로 ${created}줄, 고친 ${updated}줄${bad ? `, 실패 ${bad}줄 (${errs.join(' / ')})` : ''}${extra}`, bad ? 'bad' : 'ok');
 }
 
 /* ===== 시작 ===== */
@@ -4187,7 +4109,6 @@ const TOURS = [
     { go: 'export', el: ['#xf'], t: '기간 정하기', d: '시작일과 종료일, 반을 정해요. 비워 두면 모든 반이에요.' },
     { go: 'export', el: ['.xopts'], t: '내보낼 기록', d: '출결·성적·클리닉·발송 기록 중 필요한 것만 골라요. 고른 것마다 엑셀 시트 하나가 돼요.' },
     { go: 'export', el: ['#xgo'], t: '엑셀로 내려받기', d: '누르면 고른 기록이 엑셀 파일 하나로 내려받아져요.' },
-    { go: 'export', el: ['#nx', '#xnotion'], t: '노션으로 보내기', d: '노션을 한 번 연결해 두면 "노션으로 보내기"로 고른 기록을 노션 데이터베이스에 쌓아요. "자동 올리기"를 켜면 새로 저장한 기록이 몇 분 안에 알아서 올라가요.', opt: true },
   ]},
   { id: 'worklog', icon: 'won', title: '내 급여 기록', desc: '근무한 날 급여를 기록하고 확인해요.', steps: [
     { go: 'worklog', el: ['#pay-add'], t: '급여 기록 추가', d: '근무한 날짜와 금액, 메모를 넣고 추가해요. 본인 기록만 보여요.' },
