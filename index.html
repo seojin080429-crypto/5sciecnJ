@@ -1071,6 +1071,7 @@ async function filesView(main) {
     clsSel.innerHTML = '<option value="">모든 수업</option>' + ids.map(id => `<option value="${esc(id)}">${esc(id ? matCname(id) : '모든 반 공통')}</option>`).join('');
     clsSel.value = mcls; if (clsSel.value !== mcls) mcls = '';
     const wks = [...new Set(ws.filter(x => !mcls || (x.class_id || '') === mcls).map(x => x.week).filter(Boolean))].sort((a, b) => a - b);
+    clsSel.querySelectorAll('option[value]:not([value=""])').forEach(o => o.textContent = lessonName(o.value));
     wkSel.innerHTML = '<option value="">전체 주차</option>' + wks.map(w => `<option value="${w}">${w}주차</option>`).join('');
     wkSel.value = mwk; if (wkSel.value !== mwk) mwk = '';
   };
@@ -1095,7 +1096,7 @@ async function filesView(main) {
     if (!list.length) { ul.innerHTML = `<p class="empty">${items.length ? '찾는 자료가 없어요.' : (isT ? "아직 등록한 자료가 없어요. '자료 등록'에서 올려 보세요." : '아직 올라온 자료가 없어요.')}</p>`; return; }
     const groups = new Map();
     list.forEach(x => { const k = JSON.stringify(W ? [x.class_id, x.week] : [x.subject, x.unit]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
-    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${W ? `${esc(g[0].class_id ? matCname(g[0].class_id) : '모든 반 공통')} <span> / </span> ${g[0].week ? g[0].week + '주차' : '주차 없음'}` : `${esc(g[0].subject)} <span> / </span> ${esc(g[0].unit)}`} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
+    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${W ? `${esc(lessonName(g[0].class_id, g[0].week))} 주간지${g[0].week ? '' : ' <span> · </span> 주차 없음'}` : `${esc(g[0].subject)} <span> / </span> ${esc(g[0].unit)}`} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
       const d = driveInfo(x.url); if (!d) return '';
       const size = x.file_size == null ? '' : (Number(x.file_size) / 1048576).toFixed(2) + ' MB';
       const preview = d.kind === 'file' ? d.open.replace(/\/view(?=\?|$)/, '/preview') : d.open;
@@ -1496,6 +1497,9 @@ const addDays = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.get
 const clsStart = cid => CLASSES.find(c => c.id === cid)?.start_day || null;
 const weekOf = (cid, day) => { const s = clsStart(cid); if (!s || !day || day < s) return null; return Math.min(60, Math.floor(Math.round((new Date(day + 'T00:00:00') - new Date(s + 'T00:00:00')) / 864e5) / 7) + 1); };
 const weekDay = (cid, w) => { const s = clsStart(cid); return s ? addDays(s, 7 * (w - 1)) : null; };
+const termOf = cid => { const s = clsStart(cid); if (!s) return ''; const m = +s.slice(5, 7); return [12, 1, 2].includes(m) ? '윈터스쿨' : [6, 7, 8].includes(m) ? '썸머스쿨' : '정규반'; };
+/* 수업 이름: "부천 화학 윈터스쿨 1주차" */
+const lessonName = (cid, w) => { const c = CLASSES.find(x => x.id === cid); const b = c && BRANCHES.find(x => x.id === c.branch_id); return [c ? `${b ? b.name.replace('러셀 ', '') + ' ' : ''}${c.name}` : '모든 반 공통', c && termOf(cid), w ? w + '주차' : ''].filter(Boolean).join(' '); };
 const weekCount = (cid, ...known) => Math.min(60, Math.max(12, (weekOf(cid, today()) || 0) + 2, ...known.filter(Boolean)));
 
 /* 초성 검색: "ㄱㅁㅊ" → 김민찬 */
@@ -2516,7 +2520,7 @@ async function attClass(main, cid, day, wsub) {
       <a class="btn sm" href="${href(shift(1))}" aria-label="다음날">›</a>${day !== today() ? `<a class="btn sm" href="#attend/${encodeURIComponent(cid)}">오늘</a>` : ''}${startEdit}${tools}</div>`;
   main.innerHTML = back + head + `<div class="stack">${bar}
     ${!hasWk && 'start_day' in c ? `<p class="help">${ME.role === 'admin' ? '개강일을 넣으면 주차별로 체크할 수 있어요.' : '개강일이 정해지면 주차별로 체크할 수 있어요.'}</p>` : ''}
-    <div class="card"><h2 class="h2">${wk ? `${wk}주차 · ` : ''}${fmtDay(day)} 출결 <small id="asum"></small></h2>
+    <div class="card"><h2 class="h2">${wk ? `${esc(lessonName(cid, wk))} 수업 <small class="num">${fmtDay(day)} (${wkDay})</small>` : `${fmtDay(day)} 출결`} <small id="asum"></small></h2>
       ${studs.length ? `<div class="att-list">${studs.map(s => `<div class="att" data-id="${s.id}"><div class="who"><b>${esc(s.name)}</b>${s.school ? `<small>${esc(s.school)}</small>` : ''}</div>
         <div class="att-seg" role="radiogroup" aria-label="${esc(s.name)} 출결">${ATT.map(([k, l]) => `<button type="button" class="as ${k}${cur[s.id]?.status === k ? ' on' : ''}" data-s="${k}" role="radio" aria-checked="${cur[s.id]?.status === k}">${l}</button>`).join('')}</div>
         <input class="att-memo" data-memo placeholder="메모" value="${esc(cur[s.id]?.memo || '')}" aria-label="${esc(s.name)} 메모"></div>`).join('')}</div>` : '<p class="empty">이 반에 학생이 없어요.</p>'}</div>
