@@ -299,6 +299,21 @@ label.btn{cursor:pointer}
 .marks i{width:8px;height:8px;border-radius:2px;background:var(--hair)}
 .marks i.o{background:var(--accent)}
 .marks i.x{background:var(--danger)}
+.marks i.f{outline:2px solid #ff8a00;outline-offset:1px}
+.omr-drop{display:grid;justify-items:center;gap:6px;text-align:center;padding:30px 16px;border:1.5px dashed var(--hair);border-radius:var(--r-md);cursor:pointer;color:var(--ink-2)}
+.omr-drop svg{width:28px;height:28px;color:var(--accent)}.omr-drop b{color:var(--ink);font-weight:500}.omr-drop span{font-size:13px}
+.omr-drop.on,.omr-drop:hover{border-color:var(--accent);background:var(--sel)}
+.omr-thumb{display:block;padding:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#fff;cursor:zoom-in;width:72px}
+.omr-thumb img{display:block;width:100%}.omr-lab{display:block;max-width:120px;overflow-wrap:anywhere;margin-top:4px}
+.omr-note{display:block;margin-top:5px;font-size:12px;color:#d06a00}
+.omr-t select{max-width:200px}
+.omr-chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px}.omr-chk input{width:18px;height:18px;accent-color:var(--accent)}
+.omr-big{display:block;margin:10px auto 0;max-width:100%;max-height:68vh;border-radius:7px;background:#fff}
+.omr-t tr.omr-need td:first-child{box-shadow:inset 3px 0 0 #ff8a00}
+#omr-print{display:none}
+@media print{body.omr-printing>*:not(#omr-print){display:none!important}body.omr-printing #omr-print{display:block}
+  @page{size:A4;margin:0}body.omr-printing{margin:0;background:#fff}
+  .omr-pg{width:210mm;height:297mm;page-break-after:always;break-after:page;overflow:hidden}.omr-pg svg{display:block;width:210mm;height:297mm}}
 .dash-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .dash-h a{font-size:14px;white-space:nowrap}
 .dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
@@ -757,7 +772,7 @@ const NAV = [
   ['grades',   '수업 진행',  '반별 성적',       'grid',   ['admin','ta'], 1],
   ['attend',   '수업 진행',  '출결',           'clock',  ['admin','ta'], 1],
   ['clinic',   '수업 진행',  '클리닉',         'cal',    ['admin','ta'], 1],
-  ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 0],
+  ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 1],
   ['students', '학생 관리',  '학생 명부',       'users',  ['admin','ta'], 1],
   ['sms',      '학생 관리',  '공지사항 발송',   'chat',   ['admin'],      1],
   ['reports',  '학생 관리',  '리포트',     'chart',  ['admin','ta'], 1],
@@ -907,6 +922,7 @@ function route() {
   if (k === 'clinic') return acadGuard(main, k, () => clinicGate(main));
   if (k === 'export') return acadGuard(main, k, () => exportView(main, sub[0]));
   if (k === 'sms') return acadGuard(main, k, () => smsGate(main, sub[0]));
+  if (k === 'scan') return acadGuard(main, k, () => sub[0] === 'r' ? scanRound(main, sub[1]) : sub[0] ? scanClass(main, sub[0]) : scanList(main));
   if (k === 'grades') return acadGuard(main, k, () => sub[0] === 'r' ? roundView(main, sub[1]) : sub[0] ? classView(main, sub[0]) : gradesView(main));
   const n = navOf(k);
   main.innerHTML = chapHead(n[1] || '운영실', '', n[2], '') + `<div class="lock">${ico(n[3])}<b>준비 중인 화면이에요</b><p>기존 운영실에서 다음 단계에 옮겨 올 거예요.</p></div>`;
@@ -1977,7 +1993,7 @@ async function roundView(main, rid) {
           <td><input class="ans mono" data-ans value="${esc(st[s.id].text)}" autocomplete="off" spellcheck="false" aria-label="${esc(s.name)} 답"><div class="marks" data-marks></div></td>
           <td><input type="checkbox" data-abs${st[s.id].absent ? ' checked' : ''} aria-label="${esc(s.name)} 결시"></td>
           <td class="num" data-c></td><td class="num" data-s></td></tr>`).join('')}</tbody></table></div>
-        <div class="bar" style="margin-top:16px"><button class="btn solid" id="rsave">저장</button><p class="msg" id="rmsg" role="status"></p>
+        <div class="bar" style="margin-top:16px"><button class="btn solid" id="rsave">저장</button><p class="msg" id="rmsg" role="status"></p><a class="btn sm" href="#scan/r/${rid}">OMR로 채점</a>
           ${ME.role === 'admin' ? `<span style="flex:1"></span><a class="btn sm" href="#sms/${rid}">시험 결과 보내기</a><button class="btn sm danger" id="rdel">회차 삭제</button>` : ''}</div>`
         : '<p class="empty">이 반에 학생이 없어요.</p>'}</div>
     <div class="card"><h2 class="h2">문항별 정답률 <small>막대는 선지별로 고른 비율, 파란 칸이 정답이에요</small></h2><div id="rstat"></div></div></div>`;
@@ -2031,6 +2047,442 @@ async function roundView(main, rid) {
     if (!await dialog({ title: '회차 삭제', text: `${r.round_no}회차와 입력한 답안을 모두 지울까요? 되돌릴 수 없어요.`, ok: '삭제', danger: true })) return;
     const q = await sb.from('rounds').delete().eq('id', rid); if (q.error) return toast(q.error.message, 4000);
     studs.forEach(s => { st[s.id].dirty = false; }); toast('회차를 지웠어요'); location.hash = '#grades/' + encodeURIComponent(r.class_id);
+  };
+}
+
+/* OMR-CORE-START : 답안지 양식(mm 좌표)과 사진 인식. 화면 코드와 떨어져 있어 따로 시험할 수 있어요. */
+const OMR = (() => {
+  const PW = 210, PH = 297, MK = 7;
+  const MC = [[12, 12], [198, 12], [198, 285], [12, 285]];   // 모서리 표시 중심: 왼위·오른위·오른아래·왼아래
+  const ID_N = 44, ID_X = 20.4, ID_Y = 50, ID_P = 3.85, ID_S = 3;   // 인식 코드 칸
+  const hex4 = id => parseInt(String(id || '').replace(/[^0-9a-f]/gi, '').slice(0, 4) || '0', 16) & 0xffff;
+  const chk = (r, s) => ((r >> 8) * 7 + (r & 255) * 13 + (s >> 8) * 17 + (s & 255) * 31 + 0x5a) & 255;
+  function idBits(roundId, studentId) {
+    const r = hex4(roundId), s = studentId ? hex4(studentId) : 0, c = chk(r, s), b = [1, 0];
+    for (let i = 15; i >= 0; i--) b.push((r >> i) & 1);
+    for (let i = 15; i >= 0; i--) b.push((s >> i) & 1);
+    for (let i = 7; i >= 0; i--) b.push((c >> i) & 1);
+    b.push(0, 1); return b;
+  }
+  function decodeBits(b) {
+    if (b[0] !== 1 || b[1] !== 0 || b[42] !== 0 || b[43] !== 1) return null;
+    const num = (from, len) => b.slice(from, from + len).reduce((a, x) => a * 2 + x, 0);
+    const r = num(2, 16), s = num(18, 16), c = num(34, 8);
+    return c === chk(r, s) ? { round: r, student: s } : null;
+  }
+  /* 문항 배치: n문항, ch지선다 → 각 동그라미 중심(mm) */
+  function layout(n, ch) {
+    ch = Math.max(2, Math.min(9, ch || 5));
+    const bp = 6, numW = 9, colW = numW + ch * bp + 4, r = 2.1, top = 66, bottom = 274;
+    const maxCols = Math.max(1, Math.floor(178 / colW));
+    const cols = Math.min(maxCols, Math.max(1, Math.ceil(n / 25)));
+    const rows = Math.max(1, Math.ceil(n / cols));
+    const pitch = Math.min(8, (bottom - top) / rows);
+    if (pitch < 5.2) return { error: `한 장에 ${ch}지선다는 ${Math.floor((bottom - top) / 5.2) * maxCols}문항까지 들어가요.` };
+    const x0 = 105 - cols * colW / 2;
+    const q = [];
+    for (let i = 0; i < n; i++) {
+      const c = Math.floor(i / rows), rw = i % rows, y = top + rw * pitch + pitch / 2, xs = x0 + c * colW;
+      q.push({ no: i + 1, nx: xs + numW - 1.5, y, b: Array.from({ length: ch }, (_, j) => [xs + numW + bp / 2 + j * bp, y]) });
+    }
+    return { n, ch, r, top, rows, cols, pitch, colW, x0, q };
+  }
+  const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  /* 답안지 한 장 SVG (mm 단위) */
+  function sheetSVG(L, { title = '', sub = '', name = '', school = '', bits }) {
+    const o = [];
+    o.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PW} ${PH}" width="${PW}mm" height="${PH}mm" font-family="Pretendard, 'Malgun Gothic', sans-serif">`);
+    o.push(`<rect width="${PW}" height="${PH}" fill="#fff"/>`);
+    MC.forEach(([x, y]) => o.push(`<rect x="${x - MK / 2}" y="${y - MK / 2}" width="${MK}" height="${MK}" fill="#000"/>`));
+    o.push(`<text x="20" y="22" font-size="6" font-weight="600" fill="#111">${E(title)}</text>`);
+    o.push(`<text x="20" y="29" font-size="3.4" fill="#444">${E(sub)}</text>`);
+    o.push(`<text x="120" y="22" font-size="3.2" fill="#555">이름</text><line x1="130" y1="23" x2="190" y2="23" stroke="#999" stroke-width=".25"/>`);
+    if (name) o.push(`<text x="132" y="21.6" font-size="5.2" font-weight="600" fill="#111">${E(name)}</text>`);
+    o.push(`<text x="120" y="31" font-size="3.2" fill="#555">학교</text><line x1="130" y1="32" x2="190" y2="32" stroke="#999" stroke-width=".25"/>`);
+    if (school) o.push(`<text x="132" y="30.8" font-size="3.8" fill="#222">${E(school)}</text>`);
+    o.push(`<text x="20" y="40" font-size="3" fill="#333">컴퓨터용 사인펜으로 동그라미 안을 꽉 채워 칠하세요.  ●  고칠 때는 수정 테이프를 쓰세요.</text>`);
+    o.push(`<text x="20" y="${ID_Y - 3.2}" font-size="2.4" fill="#888">인식 코드 · 이 줄에는 아무것도 쓰지 마세요</text>`);
+    bits.forEach((b, i) => { const x = ID_X + i * ID_P;
+      o.push(b ? `<rect x="${x}" y="${ID_Y}" width="${ID_S}" height="${ID_S}" fill="#000"/>` : `<rect x="${x + .2}" y="${ID_Y + .2}" width="${ID_S - .4}" height="${ID_S - .4}" fill="none" stroke="#ccc" stroke-width=".12"/>`); });
+    for (let c = 0; c < L.cols; c++) {
+      const xs = L.x0 + c * L.colW;
+      o.push(`<rect x="${xs}" y="${L.top - 6}" width="${L.colW - 2}" height="5" fill="#f1f1f1"/><text x="${xs + 2}" y="${L.top - 2.5}" font-size="2.6" fill="#333">문항</text><text x="${xs + 9 + L.ch * 3}" y="${L.top - 2.5}" font-size="2.6" fill="#333" text-anchor="middle">답</text>`);
+    }
+    L.q.forEach((q, i) => {
+      if (i % L.rows && i % 5 === 0) { const xs = L.x0 + Math.floor(i / L.rows) * L.colW; o.push(`<line x1="${xs}" y1="${q.y - L.pitch / 2}" x2="${xs + L.colW - 2}" y2="${q.y - L.pitch / 2}" stroke="#bbb" stroke-width=".15"/>`); }
+      o.push(`<text x="${q.nx}" y="${q.y + 1.2}" font-size="3.3" font-weight="600" fill="#111" text-anchor="end">${q.no}</text>`);
+      q.b.forEach(([x, y], j) => o.push(`<circle cx="${x}" cy="${y}" r="${L.r}" fill="none" stroke="#444" stroke-width=".22"/><text x="${x}" y="${y + .85}" font-size="2.4" fill="#999" text-anchor="middle">${j + 1}</text>`));
+    });
+    o.push(`<text x="105" y="281" font-size="2.4" fill="#999" text-anchor="middle">5CIENCE 운영실 OMR · 네 모서리의 검은 네모가 모두 보이게 찍어 주세요</text></svg>`);
+    return o.join('');
+  }
+
+  /* ---------- 인식 ---------- */
+  function toGray(img) {   // ImageData → Uint8Array
+    const d = img.data, g = new Uint8Array(img.width * img.height);
+    for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    return g;
+  }
+  function binarize(g, w, h) {   // 주변보다 22% 이상 어두우면 1
+    const I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += g[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
+    const R = Math.max(8, Math.round(Math.max(w, h) / 32)), b = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+      for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1);
+        const s = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
+        b[y * w + x] = g[y * w + x] * (x1 - x0) * (y1 - y0) < s * 0.78 ? 1 : 0; } }
+    return b;
+  }
+  function squares(b, w, h) {   // 꽉 찬 네모 덩어리들
+    const lab = new Int32Array(w * h), st = new Int32Array(w * h), out = [], maxS = Math.min(w, h) * 0.12, minS = Math.max(6, Math.min(w, h) * 0.008);
+    let id = 0;
+    for (let p = 0; p < w * h; p++) {
+      if (!b[p] || lab[p]) continue;
+      id++; let sp = 0, n = 0, sx = 0, sy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0; st[sp++] = p; lab[p] = id;
+      while (sp) { const q = st[--sp], x = q % w, y = (q - x) / w; n++; sx += x; sy += y;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && b[q - 1] && !lab[q - 1]) { lab[q - 1] = id; st[sp++] = q - 1; }
+        if (x < w - 1 && b[q + 1] && !lab[q + 1]) { lab[q + 1] = id; st[sp++] = q + 1; }
+        if (y > 0 && b[q - w] && !lab[q - w]) { lab[q - w] = id; st[sp++] = q - w; }
+        if (y < h - 1 && b[q + w] && !lab[q + w]) { lab[q + w] = id; st[sp++] = q + w; } }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, asp = bw / bh;
+      if (bw < minS || bh < minS || bw > maxS || bh > maxS || asp < 0.6 || asp > 1.65) continue;
+      if (n / (bw * bh) < 0.72) continue;   // 기울어진 네모도 받도록 넉넉히(45° = 0.5지만 사진은 그만큼 안 기울어요)
+      out.push({ x: sx / n, y: sy / n, a: n, bw, bh });
+    }
+    return out;
+  }
+  const quadArea = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % 4]; return s + a.x * b.y - b.x * a.y; }, 0)) / 2;
+  function findMarkers(sq, w, h) {
+    const corners = [[0, 0], [w, 0], [w, h], [0, h]];
+    let best = null;
+    sq.forEach(ref => {
+      const cl = sq.filter(s => s.a >= ref.a * 0.45 && s.a <= ref.a * 2.2);
+      if (cl.length < 4) return;
+      const pick = corners.map(([cx, cy]) => cl.reduce((m, s) => { const d = Math.hypot(s.x - cx, s.y - cy); return !m || d < m.d ? { s, d } : m; }, null).s);
+      if (new Set(pick).size < 4) return;
+      const ar = quadArea(pick);
+      if (!best || ar > best.ar) best = { pick, ar };
+    });
+    if (!best || best.ar < w * h * 0.08) return null;
+    return best.pick;
+  }
+  function solve(A, b) {   // 가우스 소거
+    const n = b.length;
+    for (let i = 0; i < n; i++) {
+      let m = i; for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[m][i])) m = k;
+      [A[i], A[m]] = [A[m], A[i]]; [b[i], b[m]] = [b[m], b[i]];
+      for (let k = i + 1; k < n; k++) { const f = A[k][i] / A[i][i]; for (let j = i; j < n; j++) A[k][j] -= f * A[i][j]; b[k] -= f * b[i]; }
+    }
+    const x = Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) { let s = b[i]; for (let j = i + 1; j < n; j++) s -= A[i][j] * x[j]; x[i] = s / A[i][i]; }
+    return x;
+  }
+  function homography(src, dst) {   // src(mm) → dst(px)
+    const A = [], b = [];
+    src.forEach(([x, y], i) => { const [u, v] = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v); });
+    const h = solve(A, b); h.push(1); return h;
+  }
+  const map = (H, x, y) => { const z = H[6] * x + H[7] * y + 1; return [(H[0] * x + H[1] * y + H[2]) / z, (H[3] * x + H[4] * y + H[5]) / z]; };
+  function fill(bin, w, h, H, cx, cy, rad) {   // (cx,cy) 둘레 rad(mm) 안의 어두운 비율
+    let dark = 0, all = 0; const k = 7;
+    for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) {
+      const dx = i / k * rad, dy = j / k * rad; if (dx * dx + dy * dy > rad * rad) continue;
+      const [u, v] = map(H, cx + dx, cy + dy), x = Math.round(u), y = Math.round(v);
+      all++; if (x >= 0 && y >= 0 && x < w && y < h && bin[y * w + x]) dark++;
+    }
+    return all ? dark / all : 0;
+  }
+  /* 사진 한 장 읽기. img = ImageData, L = layout */
+  function read(img, L) {
+    const w = img.width, h = img.height, g = toGray(img), bin = binarize(g, w, h);
+    const mk = findMarkers(squares(bin, w, h), w, h);
+    if (!mk) return { ok: false, err: '네 모서리의 검은 네모를 찾지 못했어요' };
+    const idCell = (Hr, x, y) => { let m = 0; for (const dx of [-.5, 0, .5]) for (const dy of [-.5, 0, .5]) m = Math.max(m, fill(bin, w, h, Hr, x + dx, y + dy, ID_S * 0.28)); return m; };
+    let H = null, code = null, rot = 0;
+    for (let r = 0; r < 4 && !code; r++) {
+      const dst = [0, 1, 2, 3].map(i => { const p = mk[(i + r) % 4]; return [p.x, p.y]; });
+      const Hr = homography(MC, dst);
+      const bits = Array.from({ length: ID_N }, (_, i) => idCell(Hr, ID_X + i * ID_P + ID_S / 2, ID_Y + ID_S / 2) > 0.5 ? 1 : 0);
+      const c = decodeBits(bits);
+      if (r === 0) H = Hr;
+      if (c) { code = c; H = Hr; rot = r; }
+    }
+    // 사진 휘어짐을 받으려고 0.6mm 안에서 가장 진한 자리를 써요
+    const best = (x, y) => { let m = 0; for (const dx of [-.6, 0, .6]) for (const dy of [-.6, 0, .6]) m = Math.max(m, fill(bin, w, h, H, x + dx, y + dy, L.r * 0.55)); return m; };
+    const raw = L.q.map(q => q.b.map(([x, y]) => best(x, y)));
+    const all = raw.flat().sort((a, b) => a - b), base = all[Math.floor(all.length / 2)] || 0;
+    const ans = [], flag = [];
+    raw.forEach(fs => {
+      const nf = fs.map(f => Math.max(0, (f - base) / (1 - base || 1)));
+      const on = nf.map((f, j) => f >= 0.45 ? j : -1).filter(j => j >= 0), weak = nf.map((f, j) => f >= 0.2 && f < 0.45 ? j : -1).filter(j => j >= 0);
+      if (on.length === 1) { ans.push(String(on[0] + 1)); flag.push(weak.length ? 'u' : ''); }
+      else if (on.length > 1) { ans.push(''); flag.push('m'); }
+      else if (weak.length) { const j = weak.reduce((m, j) => nf[j] > nf[m] ? j : m, weak[0]); ans.push(String(j + 1)); flag.push('u'); }
+      else { ans.push(''); flag.push(''); }
+    });
+    return { ok: true, H, rot, code, ans, flag, raw, gray: g, w, h };
+  }
+  /* 반듯하게 편 미리보기 (회색조, s px/mm) */
+  function warp(res, s = 2) {
+    const W = Math.round(PW * s), Ht = Math.round(PH * s), out = new ImageData(W, Ht), { gray, w, h, H } = res;
+    for (let y = 0; y < Ht; y++) for (let x = 0; x < W; x++) {
+      const [u, v] = map(H, x / s, y / s), xi = Math.round(u), yi = Math.round(v), o = (y * W + x) * 4;
+      const val = xi >= 0 && yi >= 0 && xi < w && yi < h ? gray[yi * w + xi] : 255;
+      out.data[o] = out.data[o + 1] = out.data[o + 2] = val; out.data[o + 3] = 255;
+    }
+    return out;
+  }
+  return { PW, PH, layout, sheetSVG, idBits, hex4, read, warp, decodeBits };
+})();
+/* OMR-CORE-END */
+
+/* =========================================================
+   OMR 채점: 반 → 회차 → 답안지 인쇄 · 사진/PDF 올리기 → 확인 → 저장(results)
+   ========================================================= */
+async function scanList(main) {
+  const ok = live();
+  const head = chapHead('수업 진행', '', 'OMR 채점', '반과 회차를 고르고, 답안지를 인쇄하거나 찍은 답안지를 올려 채점해요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  const mine = await myClasses();
+  const { data: rd } = await sb.from('rounds').select('class_id, held_on').order('held_on', { ascending: false });
+  if (!ok()) return;
+  const nRd = {}, last = {}; (rd || []).forEach(r => { nRd[r.class_id] = (nRd[r.class_id] || 0) + 1; if (!last[r.class_id]) last[r.class_id] = r; });
+  if (!mine.length) { main.innerHTML = head + `<div class="lock">${ico('scan')}<b>담당 반이 없어요</b><p>선생님께 반 배정을 요청해 주세요.</p></div>`; return; }
+  main.innerHTML = head + `<div class="stack">${classTiles(mine, c => `#scan/${encodeURIComponent(c.id)}`, c => `${nRd[c.id] || 0}회차${last[c.id] ? ` · 최근 ${fmtDay(last[c.id].held_on)}` : ''}`)}</div>`;
+}
+
+async function scanClass(main, cid) {
+  const ok = live();
+  await loadClasses(); if (!ok()) return;
+  const c = CLASSES.find(x => x.id === cid);
+  const back = `<a class="back" href="#scan">‹ 반 목록</a>`;
+  if (!c) { main.innerHTML = back + chapHead('OMR 채점', '', '반', '') + '<p class="empty">반을 찾지 못했어요.</p>'; return; }
+  const head = `<header class="chap"><p class="eyebrow">OMR 채점</p><h1><span class="br-badge lg" style="--bc:${brColor(c.branch_id)}">${esc(brShort(c.branch_id))}</span>${esc(c.name)}</h1><p class="lead">채점할 회차를 고르세요.</p></header>`;
+  main.innerHTML = back + head + '<p class="empty">불러오는 중…</p>';
+  const { data: rounds, error } = await sb.from('rounds').select('id, round_no, held_on, tests(title, answers)').eq('class_id', cid).order('round_no', { ascending: false });
+  const ids = (rounds || []).map(r => r.id);
+  const { data: res } = ids.length ? await sb.from('results').select('round_id, absent, score').in('round_id', ids) : { data: [] };
+  if (!ok()) return;
+  if (error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + error.message; return; }
+  const nDone = {}; (res || []).forEach(r => { if (!r.absent && r.score != null) nDone[r.round_id] = (nDone[r.round_id] || 0) + 1; });
+  main.innerHTML = back + head + `<div class="card"><h2 class="h2">회차 <small>${(rounds || []).length}개 · 새 회차는 <a href="#grades/${encodeURIComponent(cid)}">반별 성적</a>에서 만들어요</small></h2>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>회차</th><th>시험지</th><th>날짜</th><th>채점</th><th></th></tr></thead><tbody>
+    ${(rounds || []).length ? rounds.map(r => `<tr><td class="num"><b>${r.round_no}회차</b></td><td>${esc(r.tests?.title || '')} <small class="dim">${(r.tests?.answers || []).length}문항</small></td><td class="num">${fmtDay(r.held_on)}</td>
+      <td class="num">${nDone[r.id] || 0}명</td><td><div class="acts"><a class="btn sm solid" href="#scan/r/${r.id}">OMR 채점</a></div></td></tr>`).join('')
+      : '<tr><td colspan="5"><p class="empty">아직 회차가 없어요.</p></td></tr>'}</tbody></table></div></div>`;
+}
+
+/* 답안지 인쇄: 화면 안에 인쇄용 묶음을 넣고 그것만 인쇄 (앱 창에서도 똑같이 돼요) */
+function omrPrint(svgs) {
+  document.getElementById('omr-print')?.remove();
+  const box = document.createElement('div'); box.id = 'omr-print';
+  box.innerHTML = svgs.map(s => `<div class="omr-pg">${s}</div>`).join('');
+  document.body.appendChild(box); document.body.classList.add('omr-printing');
+  const done = () => { document.body.classList.remove('omr-printing'); box.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  (document.fonts?.ready || Promise.resolve()).then(() => setTimeout(() => { window.print(); setTimeout(() => { if (box.isConnected && !matchMedia('print').matches) done(); }, 1500); }, 60));
+}
+
+let PDFJS_P;
+function loadPDFJS() {
+  const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  return PDFJS_P ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = base + 'pdf.min.js';
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+    s.onerror = () => { PDFJS_P = null; no(new Error('PDF 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.')); }; document.head.appendChild(s); });
+}
+/* 파일 하나 → 쪽 이미지들 [{label, img: ImageData}] (긴 변 1800px로 줄여요) */
+async function omrPages(file) {
+  const fit = (src, sw, sh) => { const k = Math.min(1, 1800 / Math.max(sw, sh)), c = document.createElement('canvas');
+    c.width = Math.round(sw * k); c.height = Math.round(sh * k); const x = c.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height); return x.getImageData(0, 0, c.width, c.height); };
+  if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) {
+    const lib = await loadPDFJS(), doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, out = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const pg = await doc.getPage(p), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 1800 / Math.max(v0.width, v0.height) });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      await pg.render({ canvasContext: x, viewport: vp }).promise;
+      out.push({ label: `${file.name} · ${p}쪽`, img: x.getImageData(0, 0, c.width, c.height) });
+    }
+    return out;
+  }
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) { throw new Error(/hei[cf]/i.test(file.type + file.name) ? '아이폰 HEIC 사진은 열 수 없어요. JPG로 바꿔(설정 > 카메라 > 포맷 > 높은 호환성) 올려 주세요.' : '그림 파일을 열지 못했어요.'); }
+  const img = fit(bmp, bmp.width, bmp.height); bmp.close?.();
+  return [{ label: file.name, img }];
+}
+/* 인식 결과를 반듯하게 편 그림 + 표시(파랑=읽은 답, 주황=확인 필요) */
+function omrPreview(res, L, s) {
+  const id = OMR.warp(res, s), c = document.createElement('canvas'); c.width = id.width; c.height = id.height;
+  const x = c.getContext('2d'); x.putImageData(id, 0, 0); x.lineWidth = Math.max(1.5, s * 0.45);
+  L.q.forEach((q, i) => {
+    const a = +res.ans[i];
+    if (a) { const [bx, by] = q.b[a - 1]; x.strokeStyle = '#1e6fff'; x.beginPath(); x.arc(bx * s, by * s, L.r * s * 1.35, 0, 7); x.stroke(); }
+    if (res.flag[i]) { const [x0] = q.b[0], [x1] = q.b[q.b.length - 1]; x.strokeStyle = '#ff8a00';
+      x.strokeRect((x0 - L.r - 6) * s, (q.y - L.r - .9) * s, (x1 - x0 + 2 * L.r + 7.8) * s, (2 * L.r + 1.8) * s); }
+  });
+  return c.toDataURL('image/jpeg', 0.82);
+}
+
+async function scanRound(main, rid) {
+  const ok = live();
+  main.innerHTML = '<p class="empty">불러오는 중…</p>';
+  const { data: r, error } = await sb.from('rounds').select('*, tests(*)').eq('id', rid).single();
+  await loadClasses();
+  if (!ok()) return;
+  if (error || !r) { main.innerHTML = chapHead('OMR 채점', '', '회차', '') + '<p class="empty">회차를 찾지 못했어요.</p>'; return; }
+  const t = r.tests, n = (t.answers || []).length, ch = Math.max(2, Math.min(9, t.choices || 5));
+  const [en, rs] = await Promise.all([
+    sb.from('enrollments').select('students(id, name, school, active)').eq('class_id', r.class_id),
+    sb.from('results').select('student_id, absent, score, answers').eq('round_id', rid),
+  ]);
+  if (!ok()) return;
+  const saved = {}; (rs.data || []).forEach(x => saved[x.student_id] = x);
+  const studs = (en.data || []).map(e => e.students).filter(s => s && s.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const L = OMR.layout(n, ch), rCode = OMR.hex4(rid);
+  const back = `<a class="back" href="#scan/${encodeURIComponent(r.class_id)}">‹ ${esc(clsName(r.class_id))}</a>`;
+  const head = chapHead(`OMR 채점 · ${clsName(r.class_id)} · ${fmtDay(r.held_on)}`, '', `${r.round_no}회차 · ${t.title}`, '');
+  if (!n) { main.innerHTML = back + head + `<p class="empty">이 시험지에 정답이 없어요. <a href="#tests/${t.id}">시험지·정답</a>에서 먼저 넣어 주세요.</p>`; return; }
+  if (L.error) { main.innerHTML = back + head + `<p class="empty">${esc(L.error)}</p>`; return; }
+  const odd = (t.answers || []).map((k, i) => String(k).split('|').every(x => /^[1-9]$/.test(x) && +x <= ch) ? 0 : i + 1).filter(Boolean);
+  const FL = { m: '두 개 이상 칠함', u: '흐리거나 지운 자국', k: '보기 번호가 아닌 정답', '': '' };
+  main.innerHTML = back + head + `<div class="stack">
+    <div class="card"><h2 class="h2">1. 답안지 인쇄 <small>${n}문항 · ${ch}지선다 · A4 한 장</small></h2>
+      <p class="help">학생 이름이 들어간 답안지는 맨 위 인식 코드로 학생을 자동으로 찾아요. 이름 없는 답안지는 올린 뒤 학생을 직접 골라요.</p>
+      <div class="row" style="margin-top:14px"><label class="f">이름 없는 답안지 (장)<input id="op-blank" type="number" min="0" max="200" value="${studs.length ? 0 : 5}"></label>
+        <label class="omr-chk" style="grid-column:span 2"><input type="checkbox" id="op-use" ${studs.length ? 'checked' : 'disabled'}> 반 학생 ${studs.length}명 이름 넣은 답안지</label></div>
+      ${odd.length ? `<p class="help" style="margin-top:10px">${odd.join(', ')}번은 정답이 1~${ch} 보기 번호가 아니라서 올린 뒤 직접 넣어야 해요.</p>` : ''}
+      <div class="bar" style="margin-top:14px"><button class="btn" id="op-go">${ico('print')}답안지 인쇄</button><p class="msg" id="op-msg"></p></div></div>
+    <div class="card"><h2 class="h2">2. 답안지 올리기 <small>사진·스캔 그림이나 PDF · 여러 개를 한 번에</small></h2>
+      <label class="omr-drop" id="od"><input type="file" id="of" accept="image/*,application/pdf,.pdf" multiple hidden>
+        ${ico('scan')}<b>여기로 끌어 놓거나 눌러서 고르세요</b><span>네 모서리의 검은 네모가 모두 보이게, 그림자 없이 찍어 주세요. 기울어져도 괜찮아요.</span></label>
+      <p class="msg" id="od-msg" role="status"></p></div>
+    <div class="card" id="oc" hidden><h2 class="h2">3. 확인하고 저장 <small>주황색 칸은 사람이 확인해야 해요. 답을 고치면 점수가 바로 바뀌어요.</small></h2>
+      <p class="help mono key-line">정답 ${esc(ansText(t.answers))}</p>
+      <div class="kpis" id="ok" style="margin-top:14px"></div>
+      <div class="tbl-wrap"><table class="tbl ent omr-t"><thead><tr><th>답안지</th><th>학생</th><th>답</th><th>맞은 수</th><th>점수</th><th></th></tr></thead><tbody id="ob"></tbody></table></div>
+      <div class="bar" style="margin-top:16px"><button class="btn solid" id="os">성적 저장</button><p class="msg" id="om" role="status"></p><span style="flex:1"></span><a class="btn sm" href="#grades/r/${rid}">회차 성적 보기</a></div></div></div>`;
+  const $ = id => document.getElementById(id);
+
+  /* 인쇄 */
+  $('op-go').onclick = () => {
+    const blank = Math.max(0, Math.min(200, +$('op-blank').value || 0)), use = $('op-use').checked;
+    const list = [...(use ? studs : []), ...Array(blank).fill(null)];
+    if (!list.length) { $('op-msg').textContent = '인쇄할 답안지가 없어요.'; $('op-msg').className = 'msg bad'; return; }
+    const sub = `${clsName(r.class_id)} · ${r.round_no}회차 · ${fmtDay(r.held_on)} · ${n}문항`;
+    omrPrint(list.map(s => OMR.sheetSVG(L, { title: t.title, sub, name: s?.name || '', school: s?.school || '', bits: OMR.idBits(rid, s?.id) })));
+    $('op-msg').textContent = `${list.length}장을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
+  };
+
+  /* 올리기 · 인식 */
+  const sheets = []; let seq = 0;
+  const byCode = c => studs.filter(s => OMR.hex4(s.id) === c);
+  const addFiles = async files => {
+    const m = $('od-msg'); files = [...files]; if (!files.length) return;
+    let done = 0, bad = 0;
+    for (const f of files) {
+      let pages;
+      try { m.className = 'msg'; m.textContent = `${f.name} 여는 중…`; pages = await omrPages(f); }
+      catch (e) { bad++; toast(`${f.name}: ${e.message}`, 5000); continue; }
+      for (const p of pages) {
+        if (!ok()) return;
+        m.textContent = `읽는 중… ${++done}장`; await new Promise(res => setTimeout(res, 0));
+        const res = OMR.read(p.img, L);
+        const sh = { key: ++seq, label: p.label, sid: '', ok: res.ok, err: res.err || '', flag: [], note: '', saved: false };
+        if (res.ok) {
+          (t.answers || []).forEach((k, i) => { if (odd.includes(i + 1)) res.flag[i] = 'k'; });
+          sh.flag = res.flag; sh.text = ansText(res.ans);
+          sh.thumb = omrPreview(res, L, 1.2); sh.big = omrPreview(res, L, 3.2);
+          if (!res.code) sh.note = '인식 코드를 못 읽었어요. 학생을 골라 주세요.';
+          else if (res.code.round !== rCode) sh.note = '다른 회차 답안지 같아요. 확인해 주세요.';
+          else if (!res.code.student) sh.note = '이름 없는 답안지예요. 학생을 골라 주세요.';
+          else { const m2 = byCode(res.code.student); if (m2.length === 1) sh.sid = m2[0].id; else sh.note = '반 명단에서 학생을 찾지 못했어요. 골라 주세요.'; }
+        } else { sh.text = ''; sh.thumb = ''; }
+        sheets.push(sh); draw();
+      }
+    }
+    m.className = bad ? 'msg bad' : 'msg ok';
+    m.textContent = `${done}장을 읽었어요${bad ? ` · ${bad}개 파일은 열지 못했어요` : ''}.`;
+  };
+  $('of').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  const od = $('od');
+  od.addEventListener('dragover', e => { e.preventDefault(); od.classList.add('on'); });
+  od.addEventListener('dragleave', () => od.classList.remove('on'));
+  od.addEventListener('drop', e => { e.preventDefault(); od.classList.remove('on'); addFiles(e.dataTransfer.files); });
+
+  /* 확인 표 */
+  const gradeOf = sh => { const a = parseAns(sh.text, n); return { a, has: a.some(Boolean), ...grade(t, a) }; };
+  const flagText = sh => { const g = {}; sh.flag.forEach((f, i) => { if (f) (g[f] ||= []).push(i + 1); }); return Object.entries(g).map(([f, qs]) => `${qs.join(', ')}번 ${FL[f]}`).join(' · '); };
+  const stuOpts = sid => `<option value="">학생 고르기</option>${studs.map(s => `<option value="${s.id}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}${s.school ? ` · ${esc(s.school)}` : ''}${saved[s.id] ? ' (저장됨)' : ''}</option>`).join('')}`;
+  const tb = $('ob');
+  function row(sh) {
+    if (!sh.ok) return `<tr data-k="${sh.key}" class="omr-bad"><td>${esc(sh.label)}</td><td colspan="4"><span class="msg bad">${esc(sh.err)}</span><small class="dim"> · 다시 찍어 올리거나 반별 성적에서 직접 넣어 주세요.</small></td><td><button class="btn sm" data-del>빼기</button></td></tr>`;
+    const fl = flagText(sh);
+    return `<tr data-k="${sh.key}"><td><button type="button" class="omr-thumb" data-big title="크게 보기"><img src="${sh.thumb}" alt="${esc(sh.label)}"></button><small class="dim omr-lab">${esc(sh.label)}</small></td>
+      <td><select data-sid aria-label="학생">${stuOpts(sh.sid)}</select>${sh.note ? `<small class="omr-note">${esc(sh.note)}</small>` : ''}</td>
+      <td><input class="ans mono" data-ans value="${esc(sh.text)}" autocomplete="off" spellcheck="false" aria-label="답"><div class="marks" data-marks></div>${fl ? `<small class="omr-note">${esc(fl)}</small>` : ''}</td>
+      <td class="num" data-c></td><td class="num" data-s></td><td><button class="btn sm" data-del>빼기</button></td></tr>`;
+  }
+  function calc(sh) {
+    const tr = tb.querySelector(`tr[data-k="${sh.key}"]`); if (!tr || !sh.ok) return;
+    const g = gradeOf(sh);
+    tr.querySelector('[data-c]').textContent = g.has ? `${g.correct}/${n}` : '';
+    tr.querySelector('[data-s]').textContent = g.has ? fmtScore(g.score) : '';
+    tr.querySelector('[data-marks]').innerHTML = g.a.map((x, i) => `<i class="${isRight(t.answers[i], x) ? 'o' : x ? 'x' : 'e'}${sh.flag[i] ? ' f' : ''}" title="${i + 1}번 ${x || '빈칸'}${sh.flag[i] ? ' · ' + FL[sh.flag[i]] : ''}"></i>`).join('');
+    tr.classList.toggle('omr-need', !sh.sid || sh.flag.some(Boolean));
+  }
+  function kpis() {
+    const good = sheets.filter(s => s.ok), sc = good.filter(s => s.sid).map(s => gradeOf(s).score);
+    const dup = good.filter(s => s.sid && good.some(o => o !== s && o.sid === s.sid)).length;
+    $('ok').innerHTML = `<div class="kpi"><span>읽은 답안지</span><b class="num">${good.length}<small>/${sheets.length}</small></b></div>
+      <div class="kpi"><span>학생 확인</span><b class="num">${good.filter(s => s.sid).length}<small>/${studs.length}</small></b></div>
+      <div class="kpi"><span>확인 필요 칸</span><b class="num">${good.reduce((a, s) => a + s.flag.filter(Boolean).length, 0)}</b></div>
+      <div class="kpi"><span>평균</span><b class="num">${sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-'}</b></div>`
+      + (dup ? `<p class="msg bad" style="grid-column:1/-1">같은 학생이 고른 답안지가 ${dup}장 있어요. 한 장만 남겨 주세요.</p>` : '');
+  }
+  function draw() {
+    $('oc').hidden = !sheets.length;
+    tb.innerHTML = sheets.map(row).join('');
+    sheets.forEach(calc); kpis();
+  }
+  tb.addEventListener('input', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
+    if (e.target.matches('[data-ans]')) { sh.text = e.target.value; sh.saved = false; calc(sh); kpis(); } });
+  tb.addEventListener('change', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
+    if (e.target.matches('[data-sid]')) { sh.sid = e.target.value; sh.note = ''; sh.saved = false; draw(); } });
+  tb.addEventListener('click', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
+    if (e.target.closest('[data-del]')) { sheets.splice(sheets.indexOf(sh), 1); draw(); }
+    if (e.target.closest('[data-big]')) { const stu = studs.find(s => s.id === sh.sid);
+      modalBox(`${stu ? stu.name : '학생 미확인'} · ${sh.label}`, `<p class="help">파란 동그라미 = 읽은 답 · 주황 네모 = 확인 필요${flagText(sh) ? ` (${esc(flagText(sh))})` : ''}</p>
+        <img src="${sh.big}" alt="" class="omr-big"><div class="bar" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-x>닫기</button></div>`); } });
+
+  const unsaved = () => sheets.some(s => s.ok && s.sid && !s.saved);
+  const guard = e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', guard);
+  window.addEventListener('hashchange', () => window.removeEventListener('beforeunload', guard), { once: true });
+
+  $('os').onclick = async ev => {
+    const m = $('om'), empty = sheets.filter(s => s.ok && s.sid && !gradeOf(s).has).length, good = sheets.filter(s => s.ok && s.sid && gradeOf(s).has);
+    const dupIds = good.map(s => s.sid).filter((id, i, a) => a.indexOf(id) !== i);
+    if (!good.length) { m.textContent = empty ? '읽은 답이 하나도 없어요. 답을 넣거나 다시 찍어 주세요.' : '학생을 고른 답안지가 없어요.'; m.className = 'msg bad'; return; }
+    if (dupIds.length) { m.textContent = `${[...new Set(dupIds)].map(id => studs.find(s => s.id === id)?.name).join(', ')} 답안지가 두 장 이상이에요.`; m.className = 'msg bad'; return; }
+    const left = good.reduce((a, s) => a + s.flag.filter(Boolean).length, 0), over = good.filter(s => saved[s.sid] && !s.saved).length, noSid = sheets.filter(s => s.ok && !s.sid).length;
+    if (left || over || noSid || empty) {
+      const txt = [empty ? `답이 하나도 없는 ${empty}장은 저장하지 않아요.` : '', left ? `확인 필요 칸이 ${left}개 남았어요(주황색). 지금 답대로 저장돼요.` : '', over ? `${over}명은 이미 저장된 성적이 있어서 새 답으로 바뀌어요.` : '', noSid ? `학생을 고르지 않은 ${noSid}장은 저장하지 않아요.` : ''].filter(Boolean).join(' ');
+      if (!await dialog({ title: '성적 저장', text: txt, ok: '저장' })) return;
+    }
+    const now = new Date().toISOString();
+    const up = good.map(s => { const g = gradeOf(s); return { round_id: rid, student_id: s.sid, answers: g.a, absent: false, correct: g.correct, score: g.score, updated_at: now }; });
+    ev.target.disabled = true; m.textContent = '저장하는 중…'; m.className = 'msg';
+    const q = await sb.from('results').upsert(up);
+    ev.target.disabled = false;
+    if (q.error) { m.textContent = q.error.message; m.className = 'msg bad'; return; }
+    good.forEach(s => { s.saved = true; saved[s.sid] = { student_id: s.sid }; });
+    m.textContent = `${up.length}명 성적을 저장했어요 · ${new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`; m.className = 'msg ok';
+    draw();
   };
 }
 
