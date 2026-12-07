@@ -24,6 +24,14 @@ jobs:
         working-directory: desktop
       - run: cargo test
         working-directory: desktop/src-tauri
+      - name: Check Google client is set
+        shell: bash
+        env:
+          ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID || vars.FIVECIENCE_GOOGLE_CLIENT_ID }}
+          SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET || vars.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
+        run: |
+          [[ "$ID" == *.apps.googleusercontent.com ]] || { echo "::error::FIVECIENCE_GOOGLE_CLIENT_ID secret이 없거나 형식이 달라요 (…apps.googleusercontent.com)"; exit 1; }
+          [[ -n "$SECRET" ]] || { echo "::error::FIVECIENCE_GOOGLE_CLIENT_SECRET secret이 없어요"; exit 1; }
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
