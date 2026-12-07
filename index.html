@@ -102,6 +102,7 @@ input,select,button{font:inherit;color:inherit;letter-spacing:inherit}
 .gnav-menu{display:none;width:36px;height:36px;border:0;background:none;color:var(--gnav-ink);cursor:pointer;place-items:center;border-radius:var(--r-sm)}
 .gnav-menu svg{width:20px;height:20px}
 .gnav-me{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--gnav-ink);font-size:13px;padding:4px 10px 4px 4px;border-radius:var(--pill);transition:background .15s}
+.gnav-upd{margin-left:auto;display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:0;border-radius:var(--pill);background:#7fc8ff;color:#030710;font:600 12px var(--mono);cursor:pointer}.gnav-upd::before{content:'';width:7px;height:7px;border-radius:50%;background:#e5484d}.gnav-upd:hover{background:#a8dbff}.gnav-upd+.gnav-me{margin-left:0}.modal p{white-space:pre-line}
 .gnav-me:hover{background:rgba(255,255,255,.12)}
 .gnav-me[aria-current]{background:rgba(255,255,255,.16)}
 .avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:600;letter-spacing:0;flex:none}
@@ -845,7 +846,7 @@ function shell() {
       <a class="gnav-brand" href="#home">${logoImg('5CIENCE 오준석T')}<b>운영실</b></a>
       <a class="gnav-me" href="#profile" aria-label="내 프로필"><span class="avatar">${esc(initial(ME))}</span><span class="gnav-name">${esc(ME.name || '내 프로필')}</span></a></header>
     <div class="layout"><aside class="rail" id="rail" aria-label="메뉴"></aside><main id="main"></main></div>`;
-  renderRail();
+  renderRail(); drawUpdateBadge();
   document.getElementById('nav-btn').onclick = () => toggleNav(!document.body.classList.contains('nav-open'));
   route();
 }
@@ -2791,13 +2792,43 @@ function appOnlyPage() {
     <p class="help">처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 설치 뒤에는 앱이 알아서 새 버전으로 바뀌어요.</p>
   </div></div>`;
 }
-/* 설치형 앱: 켤 때 GitHub Releases에 새 버전이 있는지 보고, 선생님·조교가 누르면 서명을 확인해 설치해요. */
-if (DESK && !REPORT_TOKEN) setTimeout(async () => {
-  let u; try { u = await DESK.invoke('app_update_check'); } catch (e) { return; }   // 인터넷이 없거나 아직 릴리스가 없으면 조용히 넘어가요
-  if (!u || !await dialog({ title: '새 버전이 있어요', text: `${u.current} → ${u.version}. 지금 업데이트할까요? 설치가 끝나면 앱이 다시 켜져요.`, ok: '업데이트' })) return;
+/* 설치형 앱 업데이트: 켤 때와 30분마다 GitHub Releases를 확인해요.
+   새 버전이 있으면 위쪽 막대에 '업데이트' 표시가 뜨고, 누르면 바뀐 점을 보여 준 뒤 서명을 확인해 설치해요.
+   설치 뒤 다시 켜지면 '이번에 바뀐 점'을 한 번 보여 줘요. */
+let APP_UPDATE = null, APP_UPDATE_ASKED = '';
+const WHATSNEW_KEY = '5cience-whatsnew';
+function drawUpdateBadge() {
+  const bar = document.querySelector('.gnav'); if (!bar) return;
+  let b = bar.querySelector('.gnav-upd');
+  if (!APP_UPDATE) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'gnav-upd'; b.onclick = () => askUpdate(); bar.insertBefore(b, bar.querySelector('.gnav-me')); }
+  b.textContent = `업데이트 v${APP_UPDATE.version}`; b.title = `지금 v${APP_UPDATE.current} · 눌러서 새 버전 설치`;
+}
+async function askUpdate() {
+  const u = APP_UPDATE; if (!u) return;
+  const notes = (u.notes || '').trim();
+  if (!await dialog({ title: `새 버전 v${u.version}`, text: `지금 쓰는 버전은 v${u.current}이에요.${notes ? '\n\n바뀐 점\n' + notes : ''}\n\n설치가 끝나면 앱이 다시 켜져요. 쓰던 화면에서 저장하지 않은 내용이 있으면 먼저 저장해 주세요.`, ok: '지금 업데이트' })) return;
+  try { localStorage.setItem(WHATSNEW_KEY, JSON.stringify({ version: u.version, notes })); } catch {}
   toast('새 버전을 내려받는 중이에요…', 60000);
   try { await DESK.invoke('app_update_install'); } catch (e) { toast(String(e?.message || e), 5000); }
-}, 1500);
+}
+async function checkUpdate() {
+  let u; try { u = await DESK.invoke('app_update_check'); } catch (e) { return; }   // 인터넷이 없거나 릴리스가 없으면 조용히 넘어가요
+  APP_UPDATE = u || null; drawUpdateBadge();
+  if (u && APP_UPDATE_ASKED !== u.version) { APP_UPDATE_ASKED = u.version; askUpdate(); }   // 버전마다 한 번만 먼저 물어요
+}
+async function showWhatsNew() {
+  let saved; try { saved = JSON.parse(localStorage.getItem(WHATSNEW_KEY) || 'null'); } catch {}
+  if (!saved) return;
+  let cur = ''; try { cur = await DESK.invoke('app_version'); } catch { return; }
+  if (cur !== saved.version) return;   // 아직 설치되지 않았어요
+  localStorage.removeItem(WHATSNEW_KEY);
+  dialog({ title: `v${cur}로 업데이트했어요`, text: saved.notes ? '이번에 바뀐 점\n' + saved.notes : '새 버전으로 바뀌었어요.', ok: '확인' });
+}
+if (DESK && !REPORT_TOKEN) {
+  setTimeout(() => { showWhatsNew(); checkUpdate(); }, 1500);
+  setInterval(checkUpdate, 30 * 60 * 1000);
+}
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
 else if (!DESK && !STAFF_WEB_LOGIN) appOnlyPage();
 else sb.auth.onAuthStateChange((ev, session) => {

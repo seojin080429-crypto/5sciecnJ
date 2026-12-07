@@ -24,6 +24,14 @@ jobs:
         working-directory: desktop
       - run: cargo test
         working-directory: desktop/src-tauri
+      - name: Read release notes from CHANGELOG
+        id: notes
+        shell: bash
+        run: |
+          v=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
+          body=$(awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' desktop/CHANGELOG.md | sed '/^\s*$/d')
+          [[ -n "$body" ]] || { echo "::error::desktop/CHANGELOG.md 에 '## $v' 단락이 없어요"; exit 1; }
+          { echo "body<<NOTES_EOF"; echo "$body"; echo "NOTES_EOF"; } >> "$GITHUB_OUTPUT"
       - name: Check Google client is set
         shell: bash
         env:
@@ -45,7 +53,7 @@ jobs:
           projectPath: desktop
           tagName: v__VERSION__
           releaseName: 5CIENCE 운영실 v__VERSION__
-          releaseBody: 직원용 Windows 설치 파일이에요. 처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 설치한 앱은 새 버전을 스스로 받아요.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           args: --target x86_64-pc-windows-msvc

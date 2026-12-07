@@ -80,6 +80,12 @@ async fn app_update_install(app: AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+/// 지금 설치된 앱 버전 (업데이트 뒤 '바뀐 점' 안내에 써요)
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
 fn main() {
     let drive = Drive::new(
         GoogleClient::from_build(),
@@ -96,7 +102,8 @@ fn main() {
             drive_share,
             drive_disconnect,
             app_update_check,
-            app_update_install
+            app_update_install,
+            app_version
         ])
         .run(tauri::generate_context!())
         .expect("error while running 5CIENCE");
