@@ -29,7 +29,7 @@ jobs:
           FIVECIENCE_GOOGLE_CLIENT_ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID }}
           FIVECIENCE_GOOGLE_CLIENT_SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''   # 비밀번호 없는 키 (2026-12-07)
       - uses: actions/upload-artifact@v4
         with:
           name: 5CIENCE-Windows-x64-preview

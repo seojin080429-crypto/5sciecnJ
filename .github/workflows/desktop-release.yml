@@ -29,7 +29,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # 자동 업데이트 서명 키 (저장소에는 공개 키만 있어요)
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''   # 비밀번호 없는 키 (2026-12-07)
           # 데스크톱 앱 유형 Google OAuth 클라이언트
           FIVECIENCE_GOOGLE_CLIENT_ID: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_ID }}
           FIVECIENCE_GOOGLE_CLIENT_SECRET: ${{ secrets.FIVECIENCE_GOOGLE_CLIENT_SECRET }}
