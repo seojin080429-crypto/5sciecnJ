@@ -765,6 +765,34 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 /* 라이트/다크 전환: 누른 자리에서 원이 퍼지며 바뀌어요 */
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 @media (prefers-reduced-motion:reduce){.btn.mv-busy>.mv-spin{animation:none!important;border-right-color:currentColor;opacity:.5}#mv-load::before{animation:none!important}.tile:hover,.cls-tile:hover,.kpi:hover{transform:none}}
+/* ===== 사용법 튜토리얼 ===== */
+.tut-hero{display:flex;align-items:center;gap:18px;justify-content:space-between;flex-wrap:wrap}
+.tut-hero b{font-size:19px;font-weight:500;letter-spacing:-.02em}.tut-hero p{margin:4px 0 0;color:var(--ink-2);font-size:15px}
+.tut-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.tut-card{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:6px;align-content:start;padding:18px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line);transition:border-color .15s,transform .15s}
+.tut-card:hover{border-color:var(--accent);transform:translateY(-1px)}.tut-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tut-card b{font-size:17px;font-weight:500}.tut-card>span:not(.tut-ico){font-size:14px;color:var(--ink-2);line-height:1.45}
+.tut-card small{font-family:var(--mono);font-size:12px;color:var(--ink-3);margin-top:4px}.tut-card.is-done small{color:var(--accent)}
+.tut-ico{width:34px;height:34px;border-radius:var(--r-md);display:grid;place-items:center;background:var(--sunken);color:var(--accent)}.tut-ico svg{width:19px;height:19px}
+.sec-h small{font-family:var(--mono);font-size:13px;color:var(--ink-3);font-weight:400;margin-left:6px}
+.tour-veil{position:fixed;inset:0;z-index:400}
+.tour-hole{position:fixed;border-radius:12px;box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(3,7,16,.55);pointer-events:none;transition:left .25s var(--ease-out,ease),top .25s var(--ease-out,ease),width .25s var(--ease-out,ease),height .25s var(--ease-out,ease),opacity .2s}
+.tour-veil.no-target{background:rgba(3,7,16,.55)}.tour-veil.no-target .tour-hole{opacity:0}
+:root[data-theme=dark] .tour-hole{box-shadow:0 0 0 2px var(--accent),0 0 0 9999px rgba(0,0,0,.7)}:root[data-theme=dark] .tour-veil.no-target{background:rgba(0,0,0,.7)}
+.tour-pop{position:fixed;width:min(340px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px 20px 16px;box-shadow:0 18px 50px rgba(3,7,16,.28);transition:left .25s var(--ease-out,ease),top .25s var(--ease-out,ease),opacity .15s}
+.tour-veil.is-moving .tour-pop{opacity:.55}
+.tour-n{margin:0 0 6px;font-family:var(--mono);font-size:13px;font-weight:600;color:var(--accent)}
+.tour-pop h3{margin:0 0 8px;font-size:19px;font-weight:500;letter-spacing:-.02em}
+.tour-d{margin:0;font-size:15px;line-height:1.6;color:var(--ink-2)}
+.tour-bar{display:flex;align-items:center;gap:8px;margin-top:16px}
+.tour-skip{all:unset;cursor:pointer;font-family:var(--mono);font-size:13px;color:var(--ink-3);padding:6px 2px}.tour-skip:hover{color:var(--ink)}
+.tour-arrow{position:absolute;width:14px;height:14px;background:var(--surface);border:1px solid var(--line);transform:rotate(45deg);display:none}
+.tour-arrow[data-side=top]{display:block;top:-8px;margin-left:-7px;border-right:0;border-bottom:0}
+.tour-arrow[data-side=bottom]{display:block;bottom:-8px;margin-left:-7px;border-left:0;border-top:0}
+.tour-arrow[data-side=left]{display:block;left:-8px;margin-top:-7px;border-right:0;border-top:0}
+.tour-arrow[data-side=right]{display:block;right:-8px;margin-top:-7px;border-left:0;border-bottom:0}
+.tour-veil.mv-out{animation:mvFade .18s ease-in reverse both}
+@media (prefers-reduced-motion:reduce){.tour-hole,.tour-pop{transition:none}}
 </style>
 </head>
 <body>
@@ -831,6 +859,7 @@ const TEMP_PW = '1234';   // 계정 만들기·비밀번호 초기화 때 쓰는
    보이는 것만 막는 게 아니라 데이터는 DB의 RLS가 따로 막아요. */
 const NAV = [
   ['home',     '',          '홈',            'home',   ['admin','ta'], 1],
+  ['tutorial', '',          '튜토리얼',       'book',   ['admin','ta'], 1],
   ['files',    '수업 준비',  '자료 목록',       'folder', ['admin','ta'], 1],
   ['files-new','수업 준비',  '자료 등록',       'up',     ['admin'],      1],
   ['tests',    '수업 준비',  '시험지·정답',     'sheet',  ['admin'],      1],
@@ -950,7 +979,7 @@ function shell() {
     <div class="layout"><aside class="rail" id="rail" aria-label="메뉴"></aside><main id="main"></main></div>`;
   renderRail(); drawUpdateBadge();
   document.getElementById('nav-btn').onclick = () => toggleNav(!document.body.classList.contains('nav-open'));
-  route();
+  route(); offerFirstTour();
 }
 function renderRail() {
   const r = document.getElementById('rail'); if (!r) return;
@@ -980,6 +1009,7 @@ function route() {
   if (k === 'profile') return profileView(main);
   if (k === 'admin') return adminView(main);
   if (k === 'home') return homeView(main);
+  if (k === 'tutorial') return tutorialView(main);
   if (k === 'files' && navOf('files')[5]) return filesView(main);   // DB(004) 반영 후 메뉴 값을 1로
   if (k === 'files-new') return filesNewView(main, sub[0]);
   if (k === 'students') return acadGuard(main, k, () => ME.role === 'admin' ? studentsView(main) : staffStudentsView(main));
@@ -3871,6 +3901,230 @@ else sb.auth.onAuthStateChange((ev, session) => {
   };
 })();
 
+
+/* ===== 사용법 튜토리얼 (2026-12) =====
+   '튜토리얼' 메뉴에서 기능을 고르면, 실제 화면으로 옮겨 가며 한 군데씩 밝게 짚고 말풍선으로 설명해요.
+   화면 데이터는 바꾸지 않아요(누르기·저장 없이 가리키기만). 단계 대상이 화면에 없으면 가운데에 설명만 보여요.
+   역할(관리자/조교)에 따라 볼 수 없는 메뉴의 투어·단계는 빠져요. */
+const TOUR_DONE_KEY = '5cience-tour-done', TOUR_ASKED_KEY = '5cience-tour-asked';
+const R = k => `.rail a[href="#${k}"]`;
+const TOURS = [
+  { id: 'basic', icon: 'home', title: '운영실 둘러보기', desc: '메뉴·홈·프로필 등 화면 구성을 처음부터 알려 줘요.', steps: [
+    { go: 'home', el: ['.rail'], t: '왼쪽 메뉴', d: '쓰는 기능이 묶음별로 모여 있어요. 내 역할에서 쓸 수 있는 메뉴만 보여요. 좁은 화면에서는 왼쪽 위 ☰ 버튼으로 열어요.' },
+    { go: 'home', el: ['.gnav-brand'], t: '홈으로 가기', d: '어느 화면에서든 로고를 누르면 홈으로 돌아와요.' },
+    { go: 'home', el: ['#teacher-schedule .teacher-status', '#teacher-schedule'], t: '오준석T 시간표', d: '지금 수업 중인 반과 다음 수업이 여기 떠요. 바로 아래에 이번 주 전체 시간표가 있어요.' },
+    { go: 'home', el: ['.kpis'], p: 'admin', t: '한눈에 보기', d: '조교 계정 수, 운영 중인 반 수 같은 숫자를 바로 볼 수 있어요.' },
+    { go: 'home', el: ['#home-body .tiles', '.tiles'], t: '메뉴 바로가기', d: '홈 아래쪽에도 모든 메뉴가 카드로 있어요. "준비 중"이라고 쓰인 건 아직 만드는 중이에요.' },
+    { go: 'home', el: ['.gnav-me'], t: '내 프로필', d: '이름을 누르면 내 계정 정보, 화면 모드(라이트·다크·자동), 로그아웃이 있어요.' },
+    { go: 'home', el: ['.gnav-upd'], t: '앱 업데이트', d: '새 버전이 나오면 여기에 "업데이트" 표시가 떠요. 누르면 바뀐 점을 보고 바로 설치할 수 있어요.', opt: true },
+    { go: 'home', el: [R('tutorial')], t: '언제든 다시 보기', d: '헷갈리면 이 튜토리얼 메뉴에서 기능별 설명을 다시 볼 수 있어요.' },
+  ]},
+  { id: 'files', icon: 'folder', title: '자료 찾기·내려받기', desc: '주간지·숙제 같은 수업 자료를 찾아 내려받아요.', steps: [
+    { go: 'files', el: [R('files')], t: '자료 목록', d: '선생님이 올린 수업 자료가 모여 있는 곳이에요.' },
+    { go: 'files', el: ['#mat-cat'], t: '종류로 거르기', d: '주간지·숙제 등 자료 종류를 눌러 그것만 볼 수 있어요. 옆의 숫자는 자료 개수예요.' },
+    { go: 'files', el: ['#mat-q'], t: '검색', d: '제목이나 메모에 들어간 말로 찾아요.' },
+    { go: 'files', el: ['#mat-su:not([hidden])', '#mat-cw:not([hidden])'], t: '과목·단원·주차', d: '과목과 단원을 고르면 범위가 좁혀져요. 주간지는 수업과 주차로 나눠 볼 수 있어요.', opt: true },
+    { go: 'files', el: ['#mat-list .library-card', '#mat-list'], t: '자료 카드', d: '카드의 "내려받기"로 바로 받거나, "드라이브 열기"로 Google Drive에서 열어요. 내려받기가 안 되면 드라이브에서 받아 주세요.' },
+  ]},
+  { id: 'files-new', icon: 'up', title: '자료 등록하기', desc: 'Google Drive 파일을 골라 반별로 공개해요.', steps: [
+    { go: 'files-new', el: [R('files-new')], t: '자료 등록', d: '새 자료는 데스크톱 앱의 이 메뉴에서 등록해요. 원본은 Google Drive에 그대로 있어요.' },
+    { go: 'files-new', el: ['#gd-pick', '#gd-state'], t: '1. 파일 고르기', d: '내 Drive 폴더를 열어 보며 여러 파일을 한 번에 골라요. 처음이면 마이페이지에서 Drive를 먼저 연결해 주세요.' },
+    { go: 'files-new', el: ['#mf-cat'], t: '2. 자료 종류', d: '주간지·숙제 같은 종류를 골라요. 자료 목록에서 이 종류로 나뉘어 보여요.' },
+    { go: 'files-new', el: ['#mf-cl'], t: '보여 줄 반', d: '반을 정하면 그 반 조교만 볼 수 있어요. 비워 두면 모두에게 보여요.' },
+    { go: 'files-new', el: ['#mf-wk'], t: '주차', d: '주간지처럼 주차가 있는 자료는 몇 주차인지 정해 두면 찾기 쉬워요.', opt: true },
+    { go: 'files-new', el: ['#mf-go'], t: '등록', d: '누르면 공유 방식을 확인한 뒤 등록돼요. 잘못 올린 건 자료 목록에서 고치거나 지울 수 있어요.' },
+  ]},
+  { id: 'students', icon: 'users', title: '학생 명부', desc: '학생 등록, 반 배정, 엑셀로 한 번에 올리기.', steps: [
+    { go: 'students', el: [R('students')], t: '학생 명부', d: '학원 학생 전체 목록이에요.' },
+    { go: 'students', el: ['#sq', '#ta-sq'], t: '학생 찾기', d: '이름·학교·번호로 찾아요. "ㄱㅁㅅ"처럼 초성만 넣어도 돼요.' },
+    { go: 'students', el: ['#sc', '#ta-sc', '.mat-tools'], t: '반으로 거르기', d: '반을 고르면 그 반 학생만 보여요.' },
+    { go: 'students', el: ['#add'], p: 'admin', t: '학생 추가', d: '한 명씩 이름·학교·학년·연락처를 넣고 반에 넣어요.' },
+    { go: 'students', el: ['#tpl'], p: 'admin', t: '엑셀로 한 번에', d: '"엑셀 양식"을 받아 한 줄에 한 명씩 채운 뒤 "엑셀 업로드"로 올리면 여러 명이 한 번에 등록돼요.' },
+    { go: 'students', el: ['.tbl.st', '#sb', '#main .tbl'], t: '학생 목록', d: '학생과 수강 반이 보여요. 관리자는 줄의 버튼으로 정보를 고치거나 반을 바꿀 수 있어요.' },
+  ]},
+  { id: 'tests', icon: 'sheet', title: '시험지·정답 등록', desc: '정답과 배점을 넣어 두면 자동 채점돼요.', steps: [
+    { go: 'tests', el: [R('tests')], t: '시험지·정답', d: '시험지마다 정답과 배점을 넣어 두는 곳이에요.' },
+    { go: 'tests', el: ['#tadd'], t: '시험지 추가', d: '이름·과목·문항 수를 정하고 정답과 배점을 넣어요. 단원도 문항별로 지정할 수 있어요.' },
+    { go: 'tests', el: ['#tq'], t: '검색', d: '시험지 이름으로 찾아요.' },
+    { go: 'tests', el: ['#tb', '.tbl'], t: '시험지 목록', d: '이미 회차에 쓴 시험지는 "쓴 회차"에 숫자가 보여요. 반별 성적에서 이 시험지를 고르면 학생 답만 넣어도 채점돼요.' },
+  ]},
+  { id: 'grades', icon: 'grid', title: '반별 성적', desc: '회차를 만들고 학생 답을 넣어 채점해요.', steps: [
+    { go: 'grades', el: [R('grades')], t: '반별 성적', d: '반마다 시험 회차와 성적을 관리해요.' },
+    { go: 'grades', el: ['.cls-tile', '.lock'], t: '반 고르기', d: '지점별 색으로 구분된 반 카드예요. 학생 수와 회차 수, 최근 시험 날짜가 보여요. 반을 눌러 들어가요.' },
+    { go: 'grades', el: ['.cls-tile', '.lock'], t: '회차 만들고 채점', d: '반 안에서 "새 회차"로 날짜와 시험지를 고르고, 학생별 답을 넣으면 정답과 비교해 바로 점수가 나와요. 문항별 정답률 통계도 함께 보여요.' },
+  ]},
+  { id: 'attend', icon: 'clock', title: '출결 체크', desc: '반을 골라 주차별로 출석을 체크해요.', steps: [
+    { go: 'attend', el: [R('attend')], t: '출결', d: '수업마다 출석·지각·결석을 기록해요.' },
+    { go: 'attend', el: ['.cls-tile', '.lock'], t: '반 고르기', d: '담당 반 카드를 눌러요. 오늘 이미 체크한 반은 카드에 표시돼요.' },
+    { go: 'attend', el: ['.cls-tile', '.lock'], t: '주차별 체크', d: '반 안에서 "○○ 윈터스쿨 N주차"처럼 수업·주차를 고르고 학생마다 출석 상태를 눌러 저장해요.' },
+  ]},
+  { id: 'clinic', icon: 'cal', title: '클리닉·보강', desc: '일정을 만들고 학생을 예약·참석 체크해요.', steps: [
+    { go: 'clinic', el: [R('clinic')], t: '클리닉', d: '클리닉·보강 일정을 관리해요.' },
+    { go: 'clinic', el: ['#cnew'], t: '새 클리닉', d: '날짜·시간·정원을 정해 일정을 만들어요.' },
+    { go: 'clinic', el: ['#clist'], t: '일정 목록', d: '일정마다 학생을 예약하고, 끝나면 참석 여부를 체크해요.' },
+    { go: 'clinic', el: ['#cpast'], t: '지난 일정', d: '켜면 이미 지난 클리닉 기록도 볼 수 있어요.' },
+  ]},
+  { id: 'scan', icon: 'scan', title: 'OMR 채점', desc: '답안지를 인쇄하고 찍어서 채점해요.', steps: [
+    { go: 'scan', el: [R('scan')], t: 'OMR 채점', d: '종이 답안지로 본 시험을 사진으로 채점해요.' },
+    { go: 'scan', el: ['.cls-tile', '.lock'], t: '반 → 회차 고르기', d: '반을 누르고 회차를 고르면, 학생 이름이 찍힌 답안지를 인쇄할 수 있어요.' },
+    { go: 'scan', el: ['.cls-tile', '.lock'], t: '사진·PDF 올리기', d: '학생이 마킹한 답안지를 사진이나 PDF로 올리면 자동으로 읽어요. 인식 결과를 확인·수정한 뒤 성적으로 저장해요.' },
+  ]},
+  { id: 'reports', icon: 'chart', title: '리포트', desc: '반·학생별 학습 현황을 기간별로 분석해요.', steps: [
+    { go: 'reports', el: [R('reports')], t: '리포트', d: '반 전체 또는 학생 한 명의 성적·출결·숙제를 기간별로 모아 봐요.' },
+    { go: 'reports', el: ['[data-mode="class"]', '[data-mode]'], t: '통계 종류', d: '"반 전체 통계" 또는 "개별 학생 통계"를 골라요.' },
+    { go: 'reports', el: ['#mr-from', '[data-mode]'], t: '기간과 반', d: '시작일·종료일과 반(학생)을 고르면 아래에 그래프와 표가 나와요. 학부모용 종합 리포트 링크도 여기서 만들어요.' },
+  ]},
+  { id: 'sms', icon: 'chat', title: '공지사항 발송', desc: '템플릿으로 학부모·학생 문자를 만들어요.', steps: [
+    { go: 'sms', el: [R('sms')], t: '공지사항 발송', d: '학부모·학생에게 보낼 문구를 만들어요.' },
+    { go: 'sms', el: ['#tpls'], t: '1. 템플릿 고르기', d: '성적 안내, 결석 안내 같은 문구 틀을 골라요.' },
+    { go: 'sms', el: ['#pkbtn', '#ntgt'], t: '2. 받는 학생', d: '"학생 선택"으로 반·학생을 고르고, 받는 사람(학부모·학생·둘 다)을 정해요.' },
+    { go: 'sms', el: ['.nt-side', '#pv'], t: '미리보기', d: '학생마다 이름·점수가 채워진 문구를 휴대폰 모양으로 미리 봐요. 보내기 전에 꼭 확인해 주세요.' },
+    { go: 'sms', el: ['#ncopy', '#nlist'], t: '복사해서 보내기', d: '완성된 문구를 복사해 문자 앱에 붙여 보내요. 보낸 기록은 남아요.' },
+  ]},
+  { id: 'export', icon: 'down', title: '기록 내보내기', desc: '출결·성적 기록을 엑셀로 받아요.', steps: [
+    { go: 'export', el: ['#xf'], t: '기간 정하기', d: '시작일과 종료일, 반을 정해요. 비워 두면 모든 반이에요.' },
+    { go: 'export', el: ['.xopts'], t: '내보낼 기록', d: '출결·성적·클리닉·발송 기록 중 필요한 것만 골라요. 고른 것마다 엑셀 시트 하나가 돼요.' },
+    { go: 'export', el: ['#xgo'], t: '엑셀로 내려받기', d: '누르면 파일 하나로 내려받아요. 노션 등 다른 곳에 보관할 때 이 파일을 쓰면 편해요.' },
+  ]},
+  { id: 'worklog', icon: 'won', title: '내 급여 기록', desc: '근무한 날 급여를 기록하고 확인해요.', steps: [
+    { go: 'worklog', el: ['#pay-add'], t: '급여 기록 추가', d: '근무한 날짜와 금액, 메모를 넣고 추가해요. 본인 기록만 보여요.' },
+    { go: 'worklog', el: ['#pay-from'], t: '기간 조회', d: '시작일·종료일을 정하고 "조회"를 누르면 그 기간 기록과 합계가 나와요.' },
+    { go: 'worklog', el: ['#pay-rows', '.tbl'], t: '기록 목록', d: '잘못 넣은 기록은 줄 끝에서 지울 수 있어요.' },
+  ]},
+  { id: 'payroll', icon: 'won', title: '근무 정산', desc: '조교별 급여 기록을 모아 정산해요.', steps: [
+    { go: 'payroll', el: ['#pay-add'], t: '급여 기록 추가', d: '조교를 골라 날짜·금액을 대신 넣을 수도 있어요.' },
+    { go: 'payroll', el: ['#pay-who', '#pay-from'], t: '조교·기간 거르기', d: '조교와 기간을 고르고 "조회"를 누르면 합계가 나와요.' },
+    { go: 'payroll', el: ['#pay-export'], t: '엑셀 내려받기', d: '조회한 기록을 엑셀로 받아 정산에 써요.' },
+  ]},
+  { id: 'admin', icon: 'lock', title: '계정과 권한', desc: '조교 계정 만들기, 역할·반 배정, 비밀번호 초기화.', steps: [
+    { go: 'admin', el: ['#nu'], t: '계정 만들기', d: '이름과 휴대폰 번호를 넣으면 계정이 생겨요. 임시 비밀번호는 1234이고, 첫 로그인 때 본인이 바꿔요.' },
+    { go: 'admin', el: ['#nu-cls', '#nu'], t: '담당 반', d: '조교는 여기서 배정한 반의 기록만 볼 수 있어요.', opt: true },
+    { go: 'admin', el: ['.who', '.tbl'], t: '계정 목록', d: '줄마다 역할 바꾸기, 반 배정, 비밀번호 초기화, 끄기·켜기, 삭제가 있어요. 그만둔 조교는 지우기보다 끄기를 권해요.' },
+  ]},
+  { id: 'profile', icon: 'users', title: '내 프로필·화면 모드', desc: '계정 정보, 라이트·다크 모드, 로그아웃.', steps: [
+    { go: 'profile', el: ['.profile-card'], t: '내 계정', d: '이름과 역할(관리자·조교)이 보여요.' },
+    { go: 'profile', el: ['.seg'], t: '화면 모드', d: '라이트·다크·자동 중에 골라요. 이 기기에만 적용돼요.' },
+    { go: 'profile', el: ['#out'], t: '로그아웃', d: '공용 컴퓨터에서는 쓰고 나서 꼭 로그아웃해 주세요.' },
+  ]},
+];
+const tourPage = s => s.go === 'profile' || s.go === 'tutorial' || canSee(s.go);
+const tourSteps = tr => tr.steps.filter(s => tourPage(s) && (!s.p || ME.role === s.p));
+const toursFor = () => TOURS.filter(tr => (tr.id === 'basic' || tr.id === 'profile' || canSee(tr.id)) && tourSteps(tr).filter(s => !s.opt).length >= 2);
+const tourDone = () => { try { return JSON.parse(localStorage.getItem(TOUR_DONE_KEY) || '{}'); } catch { return {}; } };
+
+function tutorialView(main) {
+  const done = tourDone(), list = toursFor();
+  main.innerHTML = chapHead('도움말', '', '사용법 튜토리얼', '기능을 고르면 실제 화면을 한 군데씩 짚어 가며 알려 줘요. 화면의 데이터는 바뀌지 않으니 편하게 눌러 보세요.') + `<div class="stack">
+    <section class="card tut-hero"><div><b>처음이라면</b><p>메뉴·홈·프로필이 어디 있는지부터 1분 만에 둘러봐요.</p></div><button type="button" class="btn solid" data-tour="basic">${ico('book')}전체 둘러보기 시작</button></section>
+    <section><h2 class="sec-h">기능별 튜토리얼 <small class="num">${list.length}개</small></h2><div class="tut-grid">${list.map(tr => {
+      const n = tourSteps(tr).length;
+      return `<button type="button" class="tut-card${done[tr.id] ? ' is-done' : ''}" data-tour="${tr.id}"><span class="tut-ico">${ico(tr.icon)}</span><b>${esc(tr.title)}</b><span>${esc(tr.desc)}</span><small class="num">${n}단계${done[tr.id] ? ' · ✓ 완료' : ''}</small></button>`; }).join('')}</div></section>
+    <p class="help">진행 중에는 Esc로 끝내고, ← → 키로 이전·다음 단계로 움직일 수 있어요.</p></div>`;
+  main.querySelectorAll('[data-tour]').forEach(b => b.onclick = () => startTour(b.dataset.tour));
+}
+
+let TOUR = null;
+function startTour(id, at = 0) {
+  const tr = TOURS.find(x => x.id === id); if (!tr || !ME) return;
+  endTour(false);
+  const steps = tourSteps(tr);
+  const veil = document.createElement('div'); veil.className = 'tour-veil';
+  veil.innerHTML = `<div class="tour-hole"></div><div class="tour-pop" role="dialog" aria-modal="true" aria-live="polite"><i class="tour-arrow"></i>
+    <p class="tour-n num"></p><h3></h3><p class="tour-d"></p>
+    <div class="tour-bar"><button type="button" class="tour-skip">건너뛰기</button><span style="flex:1"></span><button type="button" class="btn tour-prev">이전</button><button type="button" class="btn solid tour-next">다음</button></div></div>`;
+  document.body.appendChild(veil);
+  const from = location.hash || '#home';
+  TOUR = { tr, steps, i: -1, veil, from, el: null, raf: 0, seq: 0 };
+  veil.querySelector('.tour-skip').onclick = () => endTour(false);
+  veil.querySelector('.tour-prev').onclick = () => tourGo(TOUR.i - 1, -1);
+  veil.querySelector('.tour-next').onclick = () => TOUR.i >= TOUR.steps.length - 1 ? endTour(true) : tourGo(TOUR.i + 1, 1);
+  veil.addEventListener('click', e => { if (!e.target.closest('.tour-pop')) e.stopPropagation(); });
+  document.addEventListener('keydown', tourKey, true);
+  tourGo(at, 1);
+}
+function tourKey(e) {
+  if (!TOUR) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTour(false); }
+  else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); TOUR.veil.querySelector('.tour-next').click(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); if (TOUR.i > 0) tourGo(TOUR.i - 1, -1); }
+}
+const tourVisible = el => { if (!el || !el.isConnected) return null; for (let n = el, k = 0; n && k < 4; n = n.parentElement, k++) { const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2 && getComputedStyle(n).visibility !== 'hidden') return n; } return null; };
+const tourFind = s => { for (const q of s.el) { let el; try { el = document.querySelector(q); } catch { continue; } const v = tourVisible(el); if (v) return v; } return null; };
+const tourNarrow = () => matchMedia('(max-width:833px)').matches;
+async function tourGo(i, dir) {
+  const T = TOUR; if (!T || i < 0 || i >= T.steps.length) return;
+  const seq = ++T.seq, s = T.steps[i];
+  T.i = i; T.el = null;
+  T.veil.classList.add('is-moving');
+  const cur = (location.hash || '#home').slice(1);
+  if (cur !== s.go) location.hash = '#' + s.go;
+  const wantRail = s.el.some(q => q.startsWith('.rail'));
+  if (tourNarrow() && typeof toggleNav === 'function') toggleNav(wantRail);
+  let el = null; const t0 = performance.now();
+  while (performance.now() - t0 < 3500) {   // 화면이 불러오는 동안 기다려요
+    await new Promise(r => setTimeout(r, 90));
+    if (!TOUR || T.seq !== seq) return;
+    if (!document.querySelector('#main .empty') || performance.now() - t0 > 1500) el = tourFind(s);
+    if (el || (performance.now() - t0 > 700 && document.querySelector('#main .lock'))) break;   // 잠긴 화면이면 기다리지 않아요
+  }
+  if (!el && s.opt && T.steps.length > 1) { T.steps.splice(i, 1); return tourGo(dir > 0 ? Math.min(i, T.steps.length - 1) : Math.max(i - 1, 0), dir); }   // 없는 선택 단계는 빼고 번호를 다시 매겨요
+  T.el = el;
+  if (el && !el.closest('.rail,.gnav')) { const r = el.getBoundingClientRect(); if (r.top < 80 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: r.height > innerHeight * .6 ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
+  const p = T.veil.querySelector('.tour-pop');
+  p.querySelector('.tour-n').textContent = `${i + 1} / ${T.steps.length}`;
+  p.querySelector('h3').textContent = s.t;
+  p.querySelector('.tour-d').textContent = s.d;
+  p.querySelector('.tour-prev').hidden = i === 0;
+  p.querySelector('.tour-next').textContent = i === T.steps.length - 1 ? '완료' : '다음';
+  T.veil.classList.remove('is-moving');
+  cancelAnimationFrame(T.raf);
+  const loop = () => { if (TOUR !== T) return; tourPlace(); T.raf = requestAnimationFrame(loop); };
+  loop();
+  p.querySelector('.tour-next').focus({ preventScroll: true });
+}
+function tourPlace() {
+  const T = TOUR; if (!T) return;
+  const hole = T.veil.querySelector('.tour-hole'), pop = T.veil.querySelector('.tour-pop'), arrow = pop.querySelector('.tour-arrow');
+  const W = innerWidth, H = innerHeight, pad = 8, gap = 14;
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let r = T.el && T.el.isConnected ? T.el.getBoundingClientRect() : null;
+  if (r && (r.bottom < 0 || r.top > H || r.width < 2)) r = null;
+  T.veil.classList.toggle('no-target', !r);
+  if (!r) { pop.style.left = Math.round((W - pw) / 2) + 'px'; pop.style.top = Math.round((H - ph) / 2) + 'px'; arrow.dataset.side = ''; return; }
+  const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad), w = Math.min(W - 8, r.right + pad) - x, h = Math.min(H - 8, r.bottom + pad) - y;
+  Object.assign(hole.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+  let side, left, top;
+  if (y + h + gap + ph <= H - 8) { side = 'top'; top = y + h + gap; }
+  else if (y - gap - ph >= 8) { side = 'bottom'; top = y - gap - ph; }
+  else if (x + w + gap + pw <= W - 8) { side = 'left'; left = x + w + gap; top = Math.min(Math.max(8, y + h / 2 - ph / 2), H - ph - 8); }
+  else if (x - gap - pw >= 8) { side = 'right'; left = x - gap - pw; top = Math.min(Math.max(8, y + h / 2 - ph / 2), H - ph - 8); }
+  else { side = ''; top = H - ph - 12; }
+  if (left == null) left = Math.min(Math.max(8, x + w / 2 - pw / 2), W - pw - 8);
+  pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
+  arrow.dataset.side = side;
+  if (side === 'top' || side === 'bottom') arrow.style.cssText = `left:${Math.round(Math.min(Math.max(18, x + w / 2 - left), pw - 18))}px`;
+  else if (side) arrow.style.cssText = `top:${Math.round(Math.min(Math.max(18, y + h / 2 - top), ph - 18))}px`;
+}
+function endTour(finished) {
+  const T = TOUR; if (!T) return;
+  TOUR = null; cancelAnimationFrame(T.raf);
+  document.removeEventListener('keydown', tourKey, true);
+  if (tourNarrow() && typeof toggleNav === 'function') toggleNav(false);
+  T.veil.classList.add('mv-out'); setTimeout(() => T.veil.remove(), 180);
+  if (finished) {
+    const d = tourDone(); d[T.tr.id] = Date.now(); try { localStorage.setItem(TOUR_DONE_KEY, JSON.stringify(d)); } catch {}
+    toast(`'${T.tr.title}' 튜토리얼을 마쳤어요`);
+  }
+  if (T.from.startsWith('#tutorial') || finished) location.hash = '#tutorial'; else if (location.hash !== T.from) location.hash = T.from;
+}
+window.addEventListener('hashchange', () => { if (TOUR && !ME) endTour(false); });
+/* 처음 로그인한 사람에게 한 번만 둘러보기를 권해요 */
+function offerFirstTour() {
+  let asked; try { asked = localStorage.getItem(TOUR_ASKED_KEY); } catch { asked = '1'; }
+  if (asked || !ME) return;
+  try { localStorage.setItem(TOUR_ASKED_KEY, '1'); } catch {}
+  setTimeout(async () => { if (ME && !TOUR && await dialog({ title: '운영실이 처음이세요?', text: '메뉴와 화면 구성을 1분 만에 둘러보는 튜토리얼이 있어요. 나중에 왼쪽 "튜토리얼" 메뉴에서도 볼 수 있어요.', ok: '둘러보기' })) startTour('basic'); }, 900);
+}
 </script>
 </body>
 </html>
