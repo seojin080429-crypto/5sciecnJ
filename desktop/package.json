@@ -1,6 +1,6 @@
 {
   "name": "5cience-desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "scripts": {
     "prepare": "node prepare.mjs",

@@ -41,11 +41,15 @@ fn fake_server(teacher: bool, seen: Arc<M<Seen>>) -> String {
             } else if path.starts_with("/token") {
                 if body.contains("grant_type=refresh_token") && body.contains("refresh_token=dead") {
                     ("400 Bad Request", r#"{"error":"invalid_grant"}"#.to_string())
+                } else if body.contains("grant_type=refresh_token") && body.contains("refresh_token=old") {
+                    ("200 OK", r#"{"access_token":"AT","expires_in":3600,"scope":"https://www.googleapis.com/auth/drive.file"}"#.to_string())
                 } else {
                     ("200 OK", format!(r#"{{"access_token":"AT","refresh_token":"RT","expires_in":3600,"scope":"{DRIVE_SCOPE}"}}"#))
                 }
             } else if path.starts_with("/drive/about") {
                 ("200 OK", r#"{"user":{"emailAddress":"teacher@example.com"}}"#.to_string())
+            } else if path.starts_with("/drive/files?") {
+                ("200 OK", r#"{"nextPageToken":"NEXT","files":[{"id":"FOLDER_ID_123","name":"1학기","mimeType":"application/vnd.google-apps.folder"},{"id":"FILE_ID_1234","name":"1단원.pdf","mimeType":"application/pdf","size":"2048"},{"id":"SHORTCUT_ID_1","name":"바로가기","mimeType":"application/vnd.google-apps.shortcut"}]}"#.to_string())
             } else if path.starts_with("/drive/files/FOLDER_ID_123") {
                 ("200 OK", r#"{"id":"FOLDER_ID_123","name":"폴더","mimeType":"application/vnd.google-apps.folder"}"#.to_string())
             } else if path.contains("/permissions") {
@@ -141,49 +145,56 @@ fn auth_url_has_picker_and_pkce() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn full_pick_share_disconnect() {
+async fn connect_list_choose_share_disconnect() {
     let seen = Arc::new(M::new(Seen::default()));
     let base = fake_server(true, seen.clone());
     let opened = Arc::new(M::new(vec![]));
-    let d = Drive::with_browser(client(), eps(&base), Box::new(MemoryOnlyVault), browser("FILE_ID_1234,FOLDER_ID_123", opened.clone()));
+    let d = Drive::with_browser(client(), eps(&base), Box::new(MemoryOnlyVault), browser("", opened.clone()));
 
     let st = d.status(JWT).await.unwrap();
     assert!(st.available && !st.connected);
+    assert_eq!(d.list(JWT, ListRequest::default()).await.unwrap_err().code, "disconnected");
 
-    let r = d.pick(JWT).await.unwrap();
-    assert_eq!(r.files.len(), 1);
-    assert_eq!(r.files[0].id, "FILE_ID_1234");
-    assert_eq!(r.files[0].size, Some(2048));
-    assert!(r.files[0].url.starts_with("https://drive.google.com/file/d/FILE_ID_1234/"));
-    assert_eq!(r.skipped.len(), 1);
-
-    // 토큰 교환에 PKCE 검증값과 데스크톱 secret이 실렸는지
-    let tok_body = seen.lock().unwrap().bodies.iter().find(|b| b.contains("authorization_code")).cloned().unwrap();
-    assert!(tok_body.contains("code_verifier=") && tok_body.contains("client_secret=desktop-secret") && tok_body.contains("code=CODE"));
-
-    let st = d.status(JWT).await.unwrap();
+    let st = d.connect(JWT).await.unwrap();
     assert!(st.connected && !st.persisted);
     assert_eq!(st.email.as_deref(), Some("teacher@example.com"));
+    let u = opened.lock().unwrap()[0].clone();
+    assert!(u.contains("auth%2Fdrive&") && !u.contains("trigger_onepick"), "{u}");
+    let tok_body = seen.lock().unwrap().bodies.iter().find(|b| b.contains("authorization_code")).cloned().unwrap();
+    assert!(tok_body.contains("code_verifier=") && tok_body.contains("client_secret=desktop-secret"));
+
+    // 목록: 폴더·파일, 바로가기는 빼요
+    let l = d.list(JWT, ListRequest { place: "mine".into(), ..Default::default() }).await.unwrap();
+    assert_eq!(l.items.len(), 2);
+    assert!(l.items[0].folder && !l.items[1].folder);
+    assert_eq!(l.next.as_deref(), Some("NEXT"));
+    let line = seen.lock().unwrap().lines.iter().rev().find(|x| x.contains("/drive/files?")).cloned().unwrap();
+    assert!(line.contains("%27root%27+in+parents") || line.contains("%27root%27%20in%20parents"), "{line}");
+    // 검색어의 따옴표는 이스케이프해요
+    d.list(JWT, ListRequest { query: Some("a'b".into()), ..Default::default() }).await.unwrap();
+    let line = seen.lock().unwrap().lines.iter().rev().find(|x| x.contains("/drive/files?")).cloned().unwrap();
+    assert!(line.contains("a%5C%27b"), "{line}");
+    assert_eq!(d.list(JWT, ListRequest { folder: Some("../x".into()), ..Default::default() }).await.unwrap_err().code, "input");
+
+    // 고르기: 폴더는 빼요
+    let r = d.choose(JWT, vec!["FILE_ID_1234".into(), "FOLDER_ID_123".into(), "bad id".into()]).await.unwrap();
+    assert_eq!(r.files.len(), 1);
+    assert_eq!(r.files[0].size, Some(2048));
+    assert_eq!(r.skipped.len(), 1);
 
     // 고르지 않은 파일은 공유하지 않아요
-    let e = d.share(JWT, vec!["OTHER_FILE_99".into()], ShareMode::Anyone, vec![]).await.unwrap_err();
-    assert_eq!(e.code, "input");
-    let e = d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Users, vec!["not-an-email".into()]).await.unwrap_err();
-    assert_eq!(e.code, "input");
+    assert_eq!(d.share(JWT, vec!["OTHER_FILE_99".into()], ShareMode::Anyone, vec![]).await.unwrap_err().code, "input");
+    assert_eq!(d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Users, vec!["not-an-email".into()]).await.unwrap_err().code, "input");
     let ok = d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Users, vec!["TA@Example.com".into(), "ta@example.com".into()]).await.unwrap();
     assert!(ok[0].ok);
     let perms: Vec<String> = seen.lock().unwrap().lines.iter().filter(|l| l.contains("/permissions")).cloned().collect();
     assert_eq!(perms.len(), 1, "중복 주소는 한 번만");
     assert!(perms[0].contains("sendNotificationEmail=false"));
-    let ok = d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Anyone, vec![]).await.unwrap();
-    assert!(ok[0].ok);
 
     d.disconnect(JWT).await.unwrap();
     assert!(seen.lock().unwrap().lines.iter().any(|l| l.starts_with("POST /revoke")));
-    let st = d.status(JWT).await.unwrap();
-    assert!(!st.connected);
-    // 화면으로 가는 값 어디에도 Google 토큰이 없어요
-    let shown = serde_json::to_string(&(&st, &r)).unwrap();
+    assert!(!d.status(JWT).await.unwrap().connected);
+    let shown = serde_json::to_string(&(&st, &r, &l)).unwrap();
     assert!(!shown.contains("\"AT\"") && !shown.contains("\"RT\"") && !shown.contains("desktop-secret"));
 }
 
@@ -193,10 +204,11 @@ async fn non_teacher_is_refused_before_browser() {
     let base = fake_server(false, seen.clone());
     let opened = Arc::new(M::new(vec![]));
     let d = Drive::with_browser(client(), eps(&base), Box::new(MemoryOnlyVault), browser("FILE_ID_1234", opened.clone()));
-    assert_eq!(d.pick(JWT).await.unwrap_err().code, "forbidden");
+    assert_eq!(d.connect(JWT).await.unwrap_err().code, "forbidden");
     assert_eq!(d.status(JWT).await.unwrap_err().code, "forbidden");
+    assert_eq!(d.list(JWT, ListRequest::default()).await.unwrap_err().code, "forbidden");
     assert!(opened.lock().unwrap().is_empty());
-    assert_eq!(d.pick("not a jwt").await.unwrap_err().code, "auth");
+    assert_eq!(d.connect("not a jwt").await.unwrap_err().code, "auth");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -204,7 +216,7 @@ async fn no_client_means_unavailable() {
     let d = Drive::with_browser(None, eps("http://127.0.0.1:9"), Box::new(MemoryOnlyVault), Box::new(|_: &str| true));
     let st = d.status(JWT).await.unwrap();
     assert!(!st.available);
-    assert_eq!(d.pick(JWT).await.unwrap_err().code, "unavailable");
+    assert_eq!(d.connect(JWT).await.unwrap_err().code, "unavailable");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -213,11 +225,11 @@ async fn timeout_and_cancel() {
     let base = fake_server(true, seen);
     let mut d = Drive::with_browser(client(), eps(&base), Box::new(MemoryOnlyVault), Box::new(|_: &str| true));
     d.set_timeout(Duration::from_millis(300));
-    assert_eq!(d.pick(JWT).await.unwrap_err().code, "timeout");
+    assert_eq!(d.connect(JWT).await.unwrap_err().code, "timeout");
     d.set_timeout(Duration::from_secs(30));
     let d = Arc::new(d);
     let d2 = d.clone();
-    let h = tokio::spawn(async move { d2.pick(JWT).await });
+    let h = tokio::spawn(async move { d2.connect(JWT).await });
     tokio::time::sleep(Duration::from_millis(300)).await;
     d.cancel();
     assert_eq!(h.await.unwrap().unwrap_err().code, "cancelled");
@@ -240,22 +252,13 @@ async fn revoked_refresh_token_is_forgotten() {
     assert!(!st.connected && st.expired, "{st:?}");
 }
 
+
 #[tokio::test(flavor = "multi_thread")]
-async fn connect_then_in_app_picker() {
+async fn old_drive_file_token_asks_reconnect() {
+    // 가짜 서버는 refresh_token=old 에 drive.file 범위만 돌려줘요
     let seen = Arc::new(M::new(Seen::default()));
-    let base = fake_server(true, seen.clone());
-    let opened = Arc::new(M::new(vec![]));
-    let d = Drive::with_browser(client(), eps(&base), Box::new(MemoryOnlyVault), browser("", opened.clone()));
-    // 선택 창 전에 연결이 없으면 안내해요
-    assert_eq!(d.picker_begin(JWT).await.unwrap_err().code, "disconnected");
-    let st = d.connect(JWT).await.unwrap();
-    assert!(st.connected);
-    assert!(!opened.lock().unwrap()[0].contains("trigger_onepick"));
-    let (uid, tok) = d.picker_begin(JWT).await.unwrap();
-    assert_eq!(tok, "AT");
-    let r = d.picker_finish(&uid, vec!["FILE_ID_1234".into(), "bad id".into()]).await.unwrap();
-    assert_eq!(r.files.len(), 1);
-    // 선택 창에서 고른 파일은 공유할 수 있어요
-    assert!(d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Anyone, vec![]).await.unwrap()[0].ok);
-    assert_eq!(d.picker_finish(&uid, vec![]).await.unwrap_err().code, "cancelled");
+    let base = fake_server(true, seen);
+    let d = Drive::with_browser(client(), eps(&base), Box::new(FixedVault(M::new(Some("old".into())))), Box::new(|_: &str| true));
+    assert_eq!(d.list(JWT, ListRequest::default()).await.unwrap_err().code, "reconnect");
+    assert!(!d.status(JWT).await.unwrap().connected);
 }

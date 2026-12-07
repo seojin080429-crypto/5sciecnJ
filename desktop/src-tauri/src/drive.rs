@@ -2,7 +2,8 @@
 //!
 //! - 시스템 기본 브라우저에서 Google 공식 로그인·동의 화면을 열어요. 앱은 Google 비밀번호를 보지 않아요.
 //! - 127.0.0.1 루프백의 일회용 서버가 `/callback` 한 번만 받아요. PKCE(S256)와 `state`를 매번 새로 만들어요.
-//! - 권한은 `drive.file` 하나예요. 같은 왕복에서 Google 파일 선택 창(`trigger_onepick=true`,
+//! - 권한: 처음엔 `drive.file`이었지만 2026-12-07 앱 안 탐색 창을 위해 `drive`로 넓혔어요(정서진 결정).
+//!   (아래 줄은 예전 설명) Google 파일 선택 창(`trigger_onepick=true`,
 //!   `allow_multiple=true`)을 띄우고, 돌아온 `picked_file_ids`만 다뤄요.
 //! - 갱신 토큰은 운영실 계정별로 OS 자격 증명 저장소(Windows: 자격 증명 관리자·DPAPI)에만 두고,
 //!   접근 토큰은 이 프로세스 메모리에만 둬요. 화면(웹뷰)에는 어떤 Google 토큰도 넘기지 않아요.
@@ -24,7 +25,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{oneshot, Mutex};
 
-pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+/// Drive 전체 권한 (정서진 결정 2026-12-07: 앱 안에서 내 Drive를 탐색해 고르려면 목록을 읽어야 해요).
+/// 제한 등급 권한이라 Google 앱이 '테스트' 상태인 동안 시험 사용자만, 7일마다 다시 연결해요.
+pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 /// 한 번에 고를 수 있는 파일 수
 pub const MAX_PICKED: usize = 50;
 /// 한 번에 공유할 Google 계정 수
@@ -174,6 +177,32 @@ pub struct PickedFile {
     pub size: Option<u64>,
     pub url: String,
     pub can_share: bool,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct ListRequest {
+    /// "mine"(내 드라이브) · "shared"(공유 문서함) · "recent"(최근)
+    #[serde(default)]
+    pub place: String,
+    pub folder: Option<String>,
+    pub query: Option<String>,
+    pub page_token: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct DriveItem {
+    pub id: String,
+    pub name: String,
+    pub mime_type: String,
+    pub folder: bool,
+    pub size: Option<u64>,
+    pub modified: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct ListResult {
+    pub items: Vec<DriveItem>,
+    pub next: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -574,7 +603,7 @@ impl Drive {
             sess.and_then(|x| x.refresh.clone())
         };
         let Some(refresh) = refresh else {
-            return Err(DriveError::new("disconnected", "Google Drive가 연결돼 있지 않아요. 'Google Drive에서 고르기'로 다시 연결해 주세요."));
+            return Err(DriveError::new("disconnected", "Google Drive가 연결돼 있지 않아요. 마이페이지에서 연결해 주세요."));
         };
         let form = self.token_form(&client, vec![("grant_type", "refresh_token".into()), ("refresh_token", refresh)]);
         let resp = self.http.post(&self.ep.token).form(&form).send().await.map_err(|_| DriveError::network())?;
@@ -586,6 +615,13 @@ impl Drive {
                 return Err(DriveError::new("expired", "Google이 연결을 끝냈어요(비밀번호 변경, 권한 해제 또는 7일 만료). 다시 연결해 주세요."));
             }
             return Err(DriveError::network());
+        }
+        if let Some(sc) = &body.scope {
+            // 예전(drive.file) 연결은 목록을 못 읽어요. 지우고 다시 연결하게 해요.
+            if !sc.split(' ').any(|x| x == DRIVE_SCOPE) {
+                self.forget(uid, true).await;
+                return Err(DriveError::new("reconnect", "Drive 권한이 바뀌었어요. 마이페이지에서 Google Drive를 다시 연결해 주세요."));
+            }
         }
         let Some(tok) = body.access_token.filter(|t| !t.is_empty()) else { return Err(DriveError::network()) };
         let mut s = self.sessions.lock().await;
@@ -657,41 +693,93 @@ impl Drive {
         }
     }
 
-    /// 브라우저에서 Google 로그인 + 파일 선택 창 → 코드 교환 → 고른 파일 정보.
-    /// 처음이면 이것이 곧 연결이에요. 고를 때마다 새 갱신 토큰을 보관하고, 이전 것은 폐기하지 않아요
-    /// (폐기는 이 앱의 허락 전체를 끝내서 전에 고른 파일에도 닿지 못하게 돼요).
-    pub async fn pick(&self, jwt: &str) -> R<PickResult> {
-        let (uid, picked) = self.sign_in(jwt, true).await?;
-        if picked.is_empty() {
-            return Err(DriveError::new("cancelled", "고른 파일이 없어요."));
-        }
-        self.describe(&uid, picked).await
-    }
-
-    /// 마이페이지의 'Google Drive 연결': 파일 선택 없이 로그인·동의만 해요.
+    /// 마이페이지의 'Google Drive 연결': 시스템 브라우저에서 로그인·동의. 새 갱신 토큰을 보관해요.
     pub async fn connect(&self, jwt: &str) -> R<DriveStatus> {
         self.sign_in(jwt, false).await?;
         self.status(jwt).await
     }
 
-    /// 앱 안 선택 창을 열기 전: 선생님 확인과 짧게 쓰는 접근 토큰. 토큰은 선택 창(별도 창)에만 건네요.
-    pub async fn picker_begin(&self, jwt: &str) -> R<(String, String)> {
+    /// 앱 안 탐색 창의 목록. 토큰은 Rust 안에서만 쓰고, 화면에는 이름·종류·크기만 줘요.
+    pub async fn list(&self, jwt: &str, req: ListRequest) -> R<ListResult> {
         self.client()?;
         let uid = self.verify_teacher(jwt).await?;
         let tok = self.access_token(&uid).await?;
-        Ok((uid, tok))
+        let base = "trashed = false";
+        let q = match (&req.query, req.place.as_str()) {
+            (Some(text), _) if !text.trim().is_empty() => {
+                let t: String = text.trim().chars().take(100).collect::<String>().replace('\\', "\\\\").replace('\'', "\\'");
+                format!("name contains '{t}' and {base}")
+            }
+            (_, "shared") if req.folder.is_none() => format!("sharedWithMe = true and {base}"),
+            (_, "recent") if req.folder.is_none() => format!("mimeType != 'application/vnd.google-apps.folder' and {base}"),
+            _ => {
+                let folder = req.folder.clone().unwrap_or_else(|| "root".into());
+                if folder != "root" && !valid_file_id(&folder) {
+                    return Err(DriveError::new("input", "폴더를 다시 골라 주세요."));
+                }
+                format!("'{folder}' in parents and {base}")
+            }
+        };
+        let order = if req.place == "recent" && req.folder.is_none() && req.query.as_deref().map_or(true, |x| x.trim().is_empty()) { "modifiedTime desc" } else { "folder,name" };
+        let mut query: Vec<(&str, String)> = vec![
+            ("q", q),
+            ("orderBy", order.into()),
+            ("pageSize", "100".into()),
+            ("fields", "nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink)".into()),
+            ("supportsAllDrives", "true".into()),
+            ("includeItemsFromAllDrives", "true".into()),
+        ];
+        if let Some(pt) = req.page_token.as_deref().filter(|p| !p.is_empty() && p.len() < 2048) {
+            query.push(("pageToken", pt.to_string()));
+        }
+        let r = self.http.get(format!("{}/files", self.ep.drive)).query(&query).bearer_auth(&tok).send().await.map_err(|_| DriveError::network())?;
+        if !r.status().is_success() {
+            return Err(DriveError::new("drive", "Drive 목록을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요."));
+        }
+        let v: serde_json::Value = r.json().await.map_err(|_| DriveError::network())?;
+        let items = v
+            .get("files")
+            .and_then(|f| f.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|f| {
+                        let id = f.get("id")?.as_str()?.to_string();
+                        if !valid_file_id(&id) {
+                            return None;
+                        }
+                        let mime = f.get("mimeType").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        if mime == "application/vnd.google-apps.shortcut" {
+                            return None;
+                        }
+                        Some(DriveItem {
+                            folder: mime == "application/vnd.google-apps.folder",
+                            name: f.get("name").and_then(|x| x.as_str()).unwrap_or("이름 없음").to_string(),
+                            size: f.get("size").and_then(|x| x.as_str()).and_then(|x| x.parse().ok()),
+                            modified: f.get("modifiedTime").and_then(|x| x.as_str()).map(str::to_string),
+                            mime_type: mime,
+                            id,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let next = v.get("nextPageToken").and_then(|x| x.as_str()).map(str::to_string);
+        Ok(ListResult { items, next })
     }
 
-    /// 앱 안 선택 창이 돌려준 ID: 모양을 확인하고, 이후 공유할 수 있는 '고른 파일'로 기억한 뒤 정보를 읽어요.
-    pub async fn picker_finish(&self, uid: &str, raw: Vec<String>) -> R<PickResult> {
+    /// 탐색 창에서 고른 파일: 모양을 확인하고, 공유할 수 있는 '고른 파일'로 기억한 뒤 정보를 읽어요.
+    pub async fn choose(&self, jwt: &str, raw: Vec<String>) -> R<PickResult> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
         let ids = picked_file_ids(Some(&raw.join(",")));
         if ids.is_empty() {
             return Err(DriveError::new("cancelled", "고른 파일이 없어요."));
         }
-        if let Some(sess) = self.sessions.lock().await.get_mut(uid) {
+        self.ensure_loaded(&uid).await;
+        if let Some(sess) = self.sessions.lock().await.get_mut(&uid) {
             sess.picked.extend(ids.iter().cloned());
         }
-        self.describe(uid, ids).await
+        self.describe(&uid, ids).await
     }
 
     async fn sign_in(&self, jwt: &str, onepick: bool) -> R<(String, Vec<String>)> {

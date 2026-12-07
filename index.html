@@ -489,6 +489,13 @@ details.card>summary::-webkit-details-marker{display:none}
 .br-name{display:flex;align-items:center;gap:7px;color:var(--ink)!important}
 .br-name i{width:8px;height:8px;border-radius:50%;background:var(--bc)}
 /* ---------- 학생 선택 창 ---------- */
+.dv{width:min(880px,100%);height:min(680px,88vh);grid-template-rows:auto auto auto 1fr auto;padding:20px 20px 16px;gap:10px}
+.dv-head,.dv-bar,.dv-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dv-head h3{flex:1}.dv-bar .dv-q{flex:1;min-width:180px;height:34px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--hair);background:var(--surface);color:var(--ink)}
+.dv-tabs{flex:none}.dv-crumb{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font:12px var(--mono);color:var(--ink-2)}.dv-crumb button{border:0;background:none;color:var(--link);font:inherit;cursor:pointer;padding:2px 4px;border-radius:4px}.dv-crumb button:hover{background:var(--sunken)}
+.dv-list{overflow:auto;border:1px solid var(--line);border-radius:var(--r-md);min-height:0}.dv-row{display:grid;grid-template-columns:28px 1fr 110px 90px;gap:10px;align-items:center;width:100%;padding:9px 12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+.dv-row:hover{background:var(--sunken)}.dv-row.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}.dv-ck{width:20px;height:20px;border:1px solid var(--hair);border-radius:5px;display:grid;place-items:center;font-size:13px;color:var(--accent)}.dv-row[data-f="1"] .dv-ck{border:0}.dv-ck svg{width:18px;height:18px}
+.dv-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dv-meta{font:12px var(--mono);color:var(--ink-3);text-align:right}.dv-foot .dv-n{flex:1}.dv-more{margin:10px auto;display:block}
+@media(max-width:640px){.dv-row{grid-template-columns:28px 1fr}.dv-meta{display:none}}
 .modal.wide{width:min(560px,100%);max-height:86vh;overflow:auto}
 .pk-body{min-height:120px;display:grid;align-content:start;gap:10px}
 .pk-hint{text-align:center;padding:36px 0}
@@ -982,6 +989,15 @@ async function deskDrive(cmd, args = {}) {
   try { return await DESK.invoke(cmd, { jwt, ...args }); }
   catch (e) { const x = new Error(e?.message || String(e)); x.code = e?.code || ''; throw x; }
 }
+/* 설치형 앱: 바깥 웹 주소(Drive 미리보기·다운로드·드라이브 열기 등)는 기본 브라우저에서 열어요.
+   앱 안 창에는 Google 로그인이 없어서 미리보기가 막히기 때문이에요. */
+if (DESK) document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[href]'); if (!a || e.defaultPrevented) return;
+  let u; try { u = new URL(a.href, location.href); } catch { return; }
+  if (!/^https?:$/.test(u.protocol) || u.origin === location.origin) return;
+  e.preventDefault();
+  DESK.invoke('open_external', { url: u.href }).catch(err => toast(String(err?.message || err), 4000));
+}, true);
 function deskDriveCancel() { if (DESK) DESK.invoke('drive_cancel').catch(() => {}); }
 const SHARE_EMAILS_KEY = () => '5cience-drive-share-emails:' + (ME?.id || '');
 const stripExt = n => String(n || '').replace(/\.(hwp|hwpx|pdf|docx?|xlsx?|pptx?|zip|png|jpe?g)$/i, '');
@@ -1096,8 +1112,8 @@ async function filesNewView(main, editId) {
   const curCat = editing ? editing.category : MAT_CATS[0];
   main.innerHTML = head + `<form class="card stack" id="mf" novalidate style="gap:14px">
     ${editing ? '' : `<section class="stack" style="gap:8px"><h2 class="h2">1. 파일 고르기 <small id="gd-state">Google Drive 연결 확인 중…</small></h2>
-      <div class="bar"><button type="button" class="btn solid" id="gd-pick">${ico('up')}Google Drive에서 고르기</button><button type="button" class="btn sm" id="gd-pick-browser">브라우저에서 고르기</button></div>
-      <p class="help">앱 안 창에서 내 Drive를 보며 여러 파일을 골라요. 앱 안 창이 열리지 않으면 '브라우저에서 고르기'를 써 주세요.</p>
+      <div class="bar"><button type="button" class="btn solid" id="gd-pick">${ico('up')}Google Drive에서 고르기</button></div>
+      <p class="help">앱 안 창에서 내 Drive 폴더를 열어 보며 여러 파일을 골라요.</p>
       <ul class="mat-list" id="gd-list" hidden></ul></section>`}
     ${editing ? `<div class="row two"><label class="f">제목<input name="title" required autocomplete="off" value="${esc(editing.title)}"></label><label class="f">Drive 링크<input name="url" type="url" required autocomplete="off" value="${esc(editing.url)}"></label></div>` : '<h2 class="h2">2. 분류 정하기</h2>'}
     <div class="f"><span>자료 종류</span><div class="chips" id="mf-cat" role="radiogroup" aria-label="자료 종류">${cats.map(c => `<label class="chip"><input type="radio" name="category" value="${esc(c)}"${c === curCat ? ' checked' : ''}>${esc(c)}</label>`).join('')}</div></div>
@@ -1148,7 +1164,7 @@ async function filesNewView(main, editId) {
   const stateEl = main.querySelector('#gd-state');
   deskDrive('drive_status').then(st => {
     if (!ok()) return;
-    if (!st.available) { stateEl.textContent = '이 설치 파일에는 Google 연결 정보가 없어요'; main.querySelector('#gd-pick').disabled = main.querySelector('#gd-pick-browser').disabled = true; return; }
+    if (!st.available) { stateEl.textContent = '이 설치 파일에는 Google 연결 정보가 없어요'; main.querySelector('#gd-pick').disabled = true; return; }
     stateEl.innerHTML = st.connected ? `${esc(st.email || 'Google 계정')} 연결됨` : `연결 전이에요 · <a href="#profile">마이페이지에서 연결</a>`;
   }).catch(e => { if (ok()) stateEl.textContent = e.message; });
   const addPicked = r => {
@@ -1157,14 +1173,10 @@ async function filesNewView(main, editId) {
     drawPicked();
     msg(`${docs.length}개를 골랐어요. 종류·과목·단원·반과 공유 방식을 정하고 등록해 주세요.` + (r.skipped.length ? ' 뺀 항목: ' + r.skipped.join(' / ') : ''), r.skipped.length ? 'bad' : 'ok');
   };
-  const runPick = async (cmd, waitText) => {
-    const bs = [main.querySelector('#gd-pick'), main.querySelector('#gd-pick-browser')]; bs.forEach(b => b.disabled = true); msg(waitText);
-    try { const r = await deskDrive(cmd); if (ok()) addPicked(r); }
-    catch (x) { if (!ok()) return; if (x.code === 'disconnected' || x.code === 'expired') msg(x.message + ' 마이페이지에서 Google Drive를 연결해 주세요.', 'bad'); else msg(x.message, x.code === 'cancelled' ? '' : 'bad'); }
-    finally { bs.forEach(b => b.disabled = false); }
+  main.querySelector('#gd-pick').onclick = async () => {
+    const r = await driveBrowser(); if (!ok() || !r) return;
+    addPicked(r);
   };
-  main.querySelector('#gd-pick').onclick = () => runPick('drive_open_picker', 'Google Drive 창에서 파일을 골라 주세요. 여러 개를 고를 수 있어요.');
-  main.querySelector('#gd-pick-browser').onclick = () => runPick('drive_pick', '브라우저의 Google 창에서 로그인하고 파일을 골라 주세요. 다 고르면 이 앱으로 돌아와요.');
 
   f.addEventListener('submit', async e => {
     e.preventDefault(); if (!valid()) return;
@@ -1196,6 +1208,62 @@ async function filesNewView(main, editId) {
   });
 }
 
+/* 앱 안 Google Drive 탐색 창: 목록·고르기는 Rust가 Drive API로 하고, 여기에는 이름·종류·크기만 와요. */
+function driveBrowser() {
+  return new Promise(resolve => {
+    const v = document.createElement('div'); v.className = 'modal-veil';
+    v.innerHTML = `<div class="modal dv" role="dialog" aria-modal="true" aria-label="Google Drive에서 고르기">
+      <div class="dv-head"><h3>Google Drive에서 고르기</h3><button type="button" class="btn sm" data-x aria-label="닫기">닫기</button></div>
+      <div class="dv-bar"><div class="seg dv-tabs" role="tablist">${[['mine', '내 드라이브'], ['shared', '공유 문서함'], ['recent', '최근']].map(([k, l], i) => `<label class="seg-opt"><input type="radio" name="dvp" value="${k}"${i ? '' : ' checked'}><span>${l}</span></label>`).join('')}</div>
+        <input type="search" class="dv-q" placeholder="파일 이름 검색" aria-label="파일 이름 검색"></div>
+      <nav class="dv-crumb" aria-label="폴더 위치"></nav>
+      <div class="dv-list" role="list"></div>
+      <div class="dv-foot"><span class="help dv-n">파일을 눌러 고르고, 폴더를 눌러 들어가요.</span><button type="button" class="btn" data-x>취소</button><button type="button" class="btn solid dv-ok" disabled>추가</button></div></div>`;
+    document.body.appendChild(v);
+    const $ = s => v.querySelector(s), list = $('.dv-list'), chosen = new Map();
+    let place = 'mine', path = [], query = '', next = null, seq = 0;
+    const close = val => { v.remove(); document.removeEventListener('keydown', onKey); resolve(val); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey);
+    v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
+    const count = () => { $('.dv-n').textContent = chosen.size ? `${chosen.size}개 골랐어요: ${[...chosen.values()].slice(0, 3).join(', ')}${chosen.size > 3 ? ' 외' : ''}` : '파일을 눌러 고르고, 폴더를 눌러 들어가요.'; const b = $('.dv-ok'); b.disabled = !chosen.size; b.textContent = chosen.size ? `${chosen.size}개 추가` : '추가'; };
+    const crumb = () => {
+      const root = { shared: '공유 문서함', recent: '최근' }[place] || '내 드라이브';
+      $('.dv-crumb').innerHTML = query ? `<span>‘${esc(query)}’ 검색 결과</span>` : [`<button type="button" data-c="-1">${root}</button>`, ...path.map((p, i) => `<button type="button" data-c="${i}">${esc(p.name)}</button>`)].join('<span>›</span>');
+    };
+    const row = x => `<button type="button" class="dv-row${chosen.has(x.id) ? ' on' : ''}" data-id="${esc(x.id)}" data-f="${x.folder ? 1 : ''}" data-name="${esc(x.name)}" role="listitem">
+      <span class="dv-ck">${x.folder ? ico('folder') : (chosen.has(x.id) ? '✓' : '')}</span><span class="dv-name">${esc(x.name)}</span>
+      <span class="dv-meta">${x.folder ? '폴더' : (x.size != null ? (x.size / 1048576).toFixed(2) + ' MB' : 'Google 문서')}</span><span class="dv-meta">${x.modified ? esc(fmtDate(x.modified)) : ''}</span></button>`;
+    const load = async more => {
+      const my = ++seq;
+      if (!more) { list.innerHTML = '<p class="empty">불러오는 중…</p>'; next = null; }
+      const req = { place, folder: path.length ? path[path.length - 1].id : null, query: query || null, page_token: more ? next : null };
+      try {
+        const r = await deskDrive('drive_list', { req }); if (my !== seq) return;
+        const html = r.items.map(row).join('');
+        if (!more) list.innerHTML = html || '<p class="empty">비어 있어요.</p>'; else { list.querySelector('.dv-more')?.remove(); list.insertAdjacentHTML('beforeend', html); }
+        next = r.next; if (next) list.insertAdjacentHTML('beforeend', '<button type="button" class="btn sm dv-more">더 보기</button>');
+      } catch (e) { if (my === seq) list.innerHTML = `<p class="empty">${esc(e.message)}${e.code === 'disconnected' || e.code === 'reconnect' || e.code === 'expired' ? ' <a href="#profile" data-x>마이페이지로</a>' : ''}</p>`; }
+    };
+    list.addEventListener('click', e => {
+      if (e.target.closest('.dv-more')) return load(true);
+      const r = e.target.closest('.dv-row'); if (!r) return;
+      if (r.dataset.f) { path.push({ id: r.dataset.id, name: r.dataset.name }); query = ''; $('.dv-q').value = ''; crumb(); return load(); }
+      if (chosen.has(r.dataset.id)) chosen.delete(r.dataset.id); else if (chosen.size < 50) chosen.set(r.dataset.id, r.dataset.name); else toast('한 번에 50개까지 고를 수 있어요');
+      r.classList.toggle('on', chosen.has(r.dataset.id)); r.querySelector('.dv-ck').textContent = chosen.has(r.dataset.id) ? '✓' : ''; count();
+    });
+    $('.dv-crumb').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; path = path.slice(0, Number(b.dataset.c) + 1); query = ''; $('.dv-q').value = ''; crumb(); load(); });
+    $('.dv-tabs').addEventListener('change', e => { place = e.target.value; path = []; query = ''; $('.dv-q').value = ''; crumb(); load(); });
+    let qt; $('.dv-q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { query = e.target.value.trim(); crumb(); load(); }, 350); });
+    $('.dv-ok').onclick = async () => {
+      const b = $('.dv-ok'); b.disabled = true; b.textContent = '확인하는 중…';
+      try { close(await deskDrive('drive_choose', { ids: [...chosen.keys()] })); }
+      catch (e) { toast(e.message, 4000); count(); }
+    };
+    crumb(); count(); load();
+  });
+}
+
 /* 마이페이지의 Google Drive 연결 카드 (데스크톱 앱 + 자료실 선생님) */
 async function profileDriveCard(main) {
   if (!DESK) return;
@@ -1203,7 +1271,7 @@ async function profileDriveCard(main) {
   const p = await sb.rpc('is_materials_teacher'); if (!ok() || p.error || p.data !== true) return;
   const sec = document.createElement('section'); sec.className = 'card';
   sec.innerHTML = `<h2 class="h2">Google Drive 연결 <small id="pd-state">확인하는 중…</small></h2>
-    <p class="help">자료실에 등록할 파일을 고를 선생님 Google 계정을 연결해요. 로그인은 기본 브라우저의 Google 화면에서 한 번만 하고, 앱은 비밀번호를 보지 않아요. 연결한 뒤에는 '자료 등록'에서 앱 안 창으로 Drive 파일을 골라요. 앱은 고른 파일에만 접근해요(drive.file).</p>
+    <p class="help">자료실에 등록할 파일을 고를 선생님 Google 계정을 연결해요. 로그인은 기본 브라우저의 Google 화면에서 하고, 앱은 비밀번호를 보지 않아요. 연결한 뒤에는 '자료 등록'에서 앱 안 창으로 내 Drive를 보며 파일을 골라요. Google이 '확인되지 않은 앱'이라고 보여 주면 '고급 → 5CIENCE(으)로 이동'을 눌러 주세요. 시험 단계라 7일마다 다시 연결해야 해요.</p>
     <div class="bar" style="margin-top:12px"><button type="button" class="btn solid" id="pd-connect">Google Drive 연결</button><button type="button" class="btn" id="pd-off" hidden>연결 해제</button></div><p class="msg" id="pd-msg"></p>`;
   const anchor = main.querySelector('#out'); if (!anchor) return; anchor.before(sec);
   const st = sec.querySelector('#pd-state'), cn = sec.querySelector('#pd-connect'), off = sec.querySelector('#pd-off'), m = sec.querySelector('#pd-msg');

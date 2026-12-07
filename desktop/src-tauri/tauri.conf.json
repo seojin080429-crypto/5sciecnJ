@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "5CIENCE",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "identifier": "kr.fivecience.desktop",
   "build": {
     "beforeBuildCommand": "node prepare.mjs",
@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://www.gstatic.com; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' ipc: http://ipc.localhost https://yiwyuswjgfwygwfsqiqo.supabase.co wss://yiwyuswjgfwygwfsqiqo.supabase.co https://apis.google.com https://content.googleapis.com https://www.googleapis.com; frame-src https://docs.google.com https://drive.google.com https://content.googleapis.com https://accounts.google.com; object-src 'none'; base-uri 'self'"
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' ipc: http://ipc.localhost https://yiwyuswjgfwygwfsqiqo.supabase.co wss://yiwyuswjgfwygwfsqiqo.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'"
     },
     "withGlobalTauri": true
   },
