@@ -664,6 +664,44 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .cp-veil.sheet .cp-pop{left:0;right:0;bottom:0;max-height:80vh;border-radius:18px 18px 0 0;animation:cpUp .18s ease-out}
 @keyframes cpUp{from{transform:translateY(30px);opacity:0}}
 .cp-veil.sheet .cp-grid{grid-template-columns:1fr 1fr}
+/* 날짜 고르기 캘린더 */
+.dp-trig .dp-ico{flex:none;width:17px;height:17px;color:var(--ink-3)}
+.dp-trig b{font-weight:400}
+.dp-trig .dp-wk{font:12px var(--mono);color:var(--accent);white-space:nowrap}
+.dp-trig.bad{border-color:#e5484d;box-shadow:0 0 0 3px color-mix(in srgb,#e5484d 18%,transparent)}
+.att-bar .dp-trig{width:auto;min-width:190px}
+.dp-pop{padding:14px 16px 16px;overflow:auto}
+.dp-head{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.dp-ym{font:300 20px var(--font);letter-spacing:-.02em;min-width:118px;text-align:center}
+.dp-nav{width:34px;height:34px;border-radius:var(--r-sm);border:1px solid var(--hair);background:transparent;color:var(--ink);font-size:20px;line-height:1;cursor:pointer}
+.dp-nav:hover{border-color:var(--accent);color:var(--accent)}
+.dp-sp{flex:1}
+.dp-dow,.dp-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.dp-dow span{font:11px var(--mono);letter-spacing:.06em;color:var(--ink-3);text-align:center;padding:4px 0}
+.dp-dow .sun,.dp-d.sun .n{color:#e5484d}.dp-dow .sat,.dp-d.sat .n{color:var(--accent)}
+.dp-d{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:78px;padding:5px 5px 6px;border-radius:var(--r-sm);border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;text-align:left;font:inherit;overflow:hidden;transition:border-color .12s,background .12s}
+.dp-d .n{font-size:13px;line-height:1.2;padding:0 2px}
+.dp-d.out{opacity:.4}
+.dp-d:hover:not(:disabled),.dp-d:focus-visible{outline:none;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.dp-d.now .n{display:inline-block;align-self:flex-start;background:color-mix(in srgb,var(--accent) 16%,transparent);border-radius:5px;padding:1px 5px;color:var(--accent)}
+.dp-d.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.dp-d:disabled{opacity:.25;cursor:not-allowed}
+.dp-l{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;position:relative;font-size:10.5px;line-height:1.3;padding:2px 4px 2px 7px;border-radius:4px;background:color-mix(in srgb,var(--bc) 13%,transparent);overflow:hidden;word-break:keep-all}
+.dp-l::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--bc)}
+.dp-l em{font-style:normal}.dp-l b{font:500 10px var(--mono);margin-right:3px}
+.dp-l.dim{opacity:.6}.dp-l.me{background:color-mix(in srgb,var(--bc) 26%,transparent)}
+.dp-info{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);min-height:52px}
+.dp-info .dp-day{margin:0 0 6px;font:12px var(--mono);color:var(--ink-2)}
+.dp-info ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.dp-info li{display:flex;align-items:center;gap:8px;font-size:14px}
+.dp-info li i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bc)}
+.dp-info li.dim{opacity:.5}
+.dp-ok{width:100%;margin-top:12px}
+.cp-veil.sheet .dp-pop{padding-bottom:22px}
+.cp-veil.sheet .dp-d{min-height:52px;padding:4px 3px}
+.cp-veil.sheet .dp-l{font-size:0;padding:0;height:5px;border-radius:3px;background:var(--bc)}
+.cp-veil.sheet .dp-l::before,.cp-veil.sheet .dp-l em,.cp-veil.sheet .dp-l b{display:none}
+.cp-veil.sheet .dp-l.dim{opacity:.35}
 
 .teacher-schedule{margin-bottom:18px}
 .teacher-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -3101,6 +3139,92 @@ function openClsPicker(sel, btn) {
 }
 new MutationObserver(() => document.querySelectorAll('select[data-cls]:not([data-cp])').forEach(clsPicker)).observe(document.documentElement, { childList: true, subtree: true });
 
+/* ---------- 날짜 고르기: 기본 날짜 칸 대신 캘린더 (input[type=date]에 자동 적용) ----------
+   칸마다 그날 수업을 "부천 화학 반응의 세계 윈터스쿨 1주차 수업"처럼 보여 줘요. 수업 = 반 개강일과 같은 요일, 매주 (DB 015 start_day).
+   특정 반 화면이면 input에 data-cal-cls="반id"를 붙여 그 반 수업을 앞에 강조해요. */
+const DATE_VAL = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+const CAL_DOW = ['일', '월', '화', '수', '목', '금', '토'];
+const CAL_ICO = '<svg class="dp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+const dowOf = s => new Date(s + 'T00:00:00').getDay();
+const lessonsOn = (day, ctx) => { const dow = dowOf(day);
+  return CLASSES.filter(c => c.start_day && day >= c.start_day && dowOf(c.start_day) === dow)
+    .map(c => ({ c, w: weekOf(c.id, day), me: c.id === ctx })).filter(x => x.w)
+    .sort((a, b) => (b.me - a.me)); };
+const lessonFull = x => lessonName(x.c.id, x.w) + ' 수업';
+const dpLabel = v => v ? `${fmtDay(v)} (${CAL_DOW[dowOf(v)]})` : '';
+function datePicker(inp) {
+  if (inp.dataset.dp) return; inp.dataset.dp = '1';
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'cp-trig dp-trig';
+  btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-label', (inp.getAttribute('aria-label') || inp.closest('label')?.firstChild?.textContent?.trim() || '날짜') + ' 고르기');
+  inp.classList.add('cp-native'); inp.tabIndex = -1; inp.before(btn);
+  const draw = () => { const v = DATE_VAL.get.call(inp);
+    const ls = v && inp.dataset.calCls ? lessonsOn(v, inp.dataset.calCls).filter(x => x.me) : [];
+    btn.innerHTML = CAL_ICO + (v ? `<b class="num">${esc(dpLabel(v))}</b>${ls.length ? `<span class="dp-wk">${ls[0].w}주차</span>` : ''}` : `<span class="cp-ph">${esc(inp.placeholder || '날짜 선택')}</span>`) + CHEV;
+    btn.classList.remove('bad'); };
+  Object.defineProperty(inp, 'value', { configurable: true, get() { return DATE_VAL.get.call(this); }, set(v) { DATE_VAL.set.call(this, v); draw(); } });
+  inp.focus = () => btn.focus();
+  inp.addEventListener('change', draw);
+  inp.addEventListener('invalid', () => { btn.classList.add('bad'); });
+  btn.addEventListener('click', e => { e.preventDefault(); if (!inp.disabled) openDatePicker(inp, btn); });
+  draw();
+}
+let DP_CLOSE = null;
+function openDatePicker(inp, btn) {
+  if (CP_CLOSE) CP_CLOSE(); if (DP_CLOSE) DP_CLOSE();
+  const ctx = inp.dataset.calCls || '', min = inp.min || '', max = inp.max || '', t = today();
+  let sel = DATE_VAL.get.call(inp) || '', focus = sel || (max && t > max ? max : min && t < min ? min : t), ym = focus.slice(0, 7);
+  const veil = document.createElement('div'); veil.className = 'cp-veil';
+  veil.innerHTML = `<div class="cp-pop dp-pop" role="dialog" aria-label="날짜 고르기">
+    <div class="dp-head"><button type="button" class="dp-nav" data-m="-1" aria-label="이전 달">‹</button><b class="dp-ym num" aria-live="polite"></b><button type="button" class="dp-nav" data-m="1" aria-label="다음 달">›</button>
+      <span class="dp-sp"></span><button type="button" class="btn sm" data-today>오늘</button>${inp.required ? '' : '<button type="button" class="btn sm" data-clear>지우기</button>'}</div>
+    <div class="dp-dow">${CAL_DOW.map((d, i) => `<span${i === 0 ? ' class="sun"' : i === 6 ? ' class="sat"' : ''}>${d}</span>`).join('')}</div>
+    <div class="dp-grid" role="grid"></div>
+    <div class="dp-info"></div></div>`;
+  document.body.appendChild(veil);
+  const pop = veil.firstElementChild, grid = pop.querySelector('.dp-grid'), info = pop.querySelector('.dp-info');
+  const sheet = innerWidth < 640;
+  const place = () => { if (sheet) { veil.classList.add('sheet'); return; }
+    const r = btn.getBoundingClientRect(), w = Math.min(760, innerWidth - 24);
+    const below = innerHeight - r.bottom - 16, above = r.top - 16, down = below >= 440 || below >= above;
+    Object.assign(pop.style, { width: w + 'px', left: Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px', maxHeight: Math.max(300, down ? below : above) + 'px', top: '', bottom: '' });
+    if (down) pop.style.top = r.bottom + 6 + 'px'; else pop.style.bottom = innerHeight - r.top + 6 + 'px'; };
+  const ok = d => (!min || d >= min) && (!max || d <= max);
+  const showInfo = d => { const ls = lessonsOn(d, ctx);
+    info.innerHTML = `<p class="dp-day num">${esc(dpLabel(d))}${d === t ? ' · 오늘' : ''}</p>` + (ls.length
+      ? `<ul>${ls.map(x => `<li class="${ctx && !x.me ? 'dim' : ''}" style="--bc:${brColor(x.c.branch_id)}"><i></i>${esc(lessonFull(x))}</li>`).join('')}</ul>`
+      : '<p class="help" style="margin:0">이날은 수업이 없어요.</p>')
+      + (sheet ? `<button type="button" class="btn solid dp-ok" data-pick="${d}"${ok(d) ? '' : ' disabled'}>이 날짜로 정하기</button>` : ''); };
+  const render = () => {
+    const [y, m] = ym.split('-').map(Number), first = `${ym}-01`, start = addDays(first, -dowOf(first));
+    pop.querySelector('.dp-ym').textContent = `${y}년 ${m}월`;
+    grid.innerHTML = Array.from({ length: 42 }, (_, i) => { const d = addDays(start, i), out = d.slice(0, 7) !== ym, ls = lessonsOn(d, ctx), dw = i % 7;
+      return `<button type="button" class="dp-d${out ? ' out' : ''}${d === t ? ' now' : ''}${d === sel ? ' on' : ''}${d === focus ? ' fx' : ''}${dw === 0 ? ' sun' : dw === 6 ? ' sat' : ''}" data-d="${d}" tabindex="${d === focus ? 0 : -1}"${ok(d) ? '' : ' disabled'} aria-label="${esc(dpLabel(d) + (ls.length ? ' · ' + ls.map(lessonFull).join(', ') : ''))}"${d === sel ? ' aria-selected="true"' : ''}>
+        <span class="n num">${+d.slice(8)}</span>${ls.map(x => `<span class="dp-l${ctx && !x.me ? ' dim' : ''}${x.me ? ' me' : ''}" style="--bc:${brColor(x.c.branch_id)}" title="${esc(lessonFull(x))}"><b class="num">${x.w}주차</b><em>${esc(brShort(x.c.branch_id))} ${esc(x.c.name)}</em></span>`).join('')}</button>`; }).join('');
+    showInfo(focus); };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); btn.focus(); return; }
+    const mv = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, PageUp: -30, PageDown: 30 }[e.key];
+    if (mv && pop.contains(document.activeElement)) { e.preventDefault(); go(addDays(focus, mv)); } };
+  const go = d => { focus = d; if (d.slice(0, 7) !== ym) ym = d.slice(0, 7); render(); grid.querySelector('.fx')?.focus(); };
+  const close = () => { veil.remove(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', close); window.removeEventListener('hashchange', close); DP_CLOSE = null; };
+  DP_CLOSE = close;
+  window.addEventListener('keydown', onKey, true); window.addEventListener('resize', close); window.addEventListener('hashchange', close);
+  const pick = v => { DATE_VAL.set.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); close(); btn.focus(); };
+  const shiftM = n => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; focus = ym + '-' + String(Math.min(+focus.slice(8), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())).padStart(2, '0'); render(); };
+  veil.addEventListener('click', e => {
+    if (e.target === veil) return close();
+    const nav = e.target.closest('[data-m]'); if (nav) return shiftM(+nav.dataset.m);
+    if (e.target.closest('[data-today]')) return sheet ? go(t) : ok(t) && pick(t);
+    if (e.target.closest('[data-clear]')) return pick('');
+    const p = e.target.closest('[data-pick]'); if (p) return pick(p.dataset.pick);
+    const c = e.target.closest('.dp-d'); if (!c || c.disabled) return;
+    if (sheet) { focus = c.dataset.d; if (focus.slice(0, 7) !== ym) ym = focus.slice(0, 7); render(); } else pick(c.dataset.d); });
+  grid.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const c = e.target.closest('.dp-d'); if (c && !c.disabled) { e.preventDefault(); pick(c.dataset.d); } } });
+  if (!sheet) grid.addEventListener('mouseover', e => { const c = e.target.closest('.dp-d'); if (c) showInfo(c.dataset.d); });
+  if (!sheet) grid.addEventListener('mouseleave', () => showInfo(focus));
+  render(); place(); grid.querySelector('.fx')?.focus();
+}
+new MutationObserver(() => document.querySelectorAll('input[type=date]:not([data-dp])').forEach(datePicker)).observe(document.documentElement, { childList: true, subtree: true });
+
 /* ---------- 받는 학생 고르기 창 (반 → 학생) ---------- */
 function pickStudents({ cls = '', picked = [] } = {}) {
   return new Promise(res => {
@@ -3202,9 +3326,9 @@ async function attClass(main, cid, day, wsub) {
   const startEdit = ME.role === 'admin' && 'start_day' in c ? `<label class="f" style="margin:0;flex-direction:row;align-items:center;gap:6px"><span class="help" style="margin:0;white-space:nowrap">개강일(1주차)</span><input type="date" id="astart" value="${esc(c.start_day || '')}" aria-label="개강일"></label>` : '';
   const bar = hasWk
     ? `<div class="card" style="padding:0"><nav class="wk-bar" aria-label="주차">${Array.from({ length: nW }, (_, i) => i + 1).map(w => `<a class="wk${w === wk ? ' on' : ''}${w === nowWk ? ' now' : ''}" href="${href(weekDay(cid, w), w)}"${w === wk ? ' aria-current="page"' : ''}>${w}주차${doneW.has(w) ? ' ✓' : ''}</a>`).join('')}</nav>
-      <div class="att-bar" style="border-top:1px solid var(--line)"><label class="f" style="margin:0"><input type="date" id="ad" value="${day}" aria-label="수업 날짜 (보강이면 바꿔요)"></label><span class="num dim">${wkDay}요일${day !== weekDay(cid, wk || 1) && wk ? ' · 보강/변경일' : ''}</span>${startEdit}${tools}</div></div>`
+      <div class="att-bar" style="border-top:1px solid var(--line)"><label class="f" style="margin:0"><input type="date" id="ad" data-cal-cls="${esc(cid)}" value="${day}" aria-label="수업 날짜 (보강이면 바꿔요)"></label><span class="num dim">${wkDay}요일${day !== weekDay(cid, wk || 1) && wk ? ' · 보강/변경일' : ''}</span>${startEdit}${tools}</div></div>`
     : `<div class="card att-bar"><a class="btn sm" href="${href(shift(-1))}" aria-label="전날">‹</a>
-      <label class="f" style="margin:0"><input type="date" id="ad" value="${day}" aria-label="날짜"></label><span class="num dim">${wkDay}요일</span>
+      <label class="f" style="margin:0"><input type="date" id="ad" data-cal-cls="${esc(cid)}" value="${day}" aria-label="날짜"></label><span class="num dim">${wkDay}요일</span>
       <a class="btn sm" href="${href(shift(1))}" aria-label="다음날">›</a>${day !== today() ? `<a class="btn sm" href="#attend/${encodeURIComponent(cid)}">오늘</a>` : ''}${startEdit}${tools}</div>`;
   main.innerHTML = back + head + `<div class="stack">${bar}
     ${!hasWk && 'start_day' in c ? `<p class="help">${ME.role === 'admin' ? '개강일을 넣으면 주차별로 체크할 수 있어요.' : '개강일이 정해지면 주차별로 체크할 수 있어요.'}</p>` : ''}
