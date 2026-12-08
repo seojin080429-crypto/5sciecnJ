@@ -2058,6 +2058,20 @@ async function testsView(main, editId) {
   draw();
   if (editId === 'new') document.getElementById('tadd').click();
 }
+/* 반 + 시험지 + 날짜 → 회차. 같은 시험지·날짜 회차가 있으면 그걸 쓰고, 없으면 다음 번호로 자동으로 만들어요 (번호는 직접 안 적어요) */
+async function openRound(cid, testId, day) {
+  const ex = await sb.from('rounds').select('id').eq('class_id', cid).eq('test_id', testId).eq('held_on', day).limit(1);
+  if (ex.error) throw ex.error;
+  if (ex.data?.length) return ex.data[0].id;
+  for (let i = 0; i < 3; i++) {
+    const mx = await sb.from('rounds').select('round_no').eq('class_id', cid).order('round_no', { ascending: false }).limit(1);
+    if (mx.error) throw mx.error;
+    const r = await sb.from('rounds').insert({ class_id: cid, test_id: testId, round_no: (mx.data?.[0]?.round_no || 0) + 1, held_on: day }).select('id').single();
+    if (!r.error) return r.data.id;
+    if (r.error.code !== '23505') throw r.error;   // 같은 번호를 동시에 만들었으면 다시
+  }
+  throw new Error('시험을 열지 못했어요. 다시 눌러 주세요.');
+}
 async function regradeTest(t) {
   const { data: rs } = await sb.from('rounds').select('id').eq('test_id', t.id);
   const ids = (rs || []).map(r => r.id); if (!ids.length) return;
@@ -2106,14 +2120,13 @@ async function classView(main, cid) {
   if (!ok()) return;
   const by = {}; (res || []).forEach(r => (by[r.round_id] ||= []).push(r));
   const tests = ts.data || [];
-  const nextNo = (rounds[0]?.round_no || 0) + 1;
-  main.innerHTML = `<a class="back" href="#grades">‹ 반 목록</a>` + head + `<div class="stack">
-    <form class="card" id="rf" novalidate><h2 class="h2">새 회차 <small>시험지를 고르고 만들면 바로 답 입력 화면으로 가요</small></h2>
+    main.innerHTML = `<a class="back" href="#grades">‹ 반 목록</a>` + head + `<div class="stack">
+    <form class="card" id="rf" novalidate><h2 class="h2">성적 입력 <small>시험지와 날짜만 고르면 돼요. 같은 시험지·날짜는 이어서 열려요</small></h2>
       ${tests.length ? `<div class="row"><label class="f" style="grid-column:span 2">시험지<select name="test">${tests.map(t => `<option value="${t.id}">${esc(t.title)} (${(t.answers || []).length}문항)</option>`).join('')}</select></label>
-        <label class="f">회차<input name="no" type="number" min="1" value="${nextNo}"></label><label class="f">시험 날짜<input name="day" type="date" value="${today()}"></label></div>
-      <div class="bar"><button class="btn solid">회차 만들기</button><p class="msg" id="rf-msg"></p></div>`
+        <label class="f">시험 날짜<input name="day" type="date" value="${today()}"></label></div>
+      <div class="bar"><button class="btn solid">답 입력하기</button><a class="btn" href="#scan/${encodeURIComponent(cid)}">OMR로 채점</a><p class="msg" id="rf-msg"></p></div>`
       : `<p class="empty">등록된 시험지가 없어요. ${ME.role === 'admin' ? '<a href="#tests/new">시험지·정답</a>에서 먼저 정답을 등록하세요.' : '선생님께 시험지 등록을 요청해 주세요.'}</p>`}</form>
-    <div class="card"><h2 class="h2">회차 <small>${rounds.length}개</small></h2>
+    <div class="card"><h2 class="h2">시험 기록 <small>${rounds.length}개</small></h2>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>회차</th><th>시험지</th><th>날짜</th><th>응시</th><th>평균</th><th>최고·최저</th><th></th></tr></thead><tbody>
       ${rounds.length ? rounds.map(r => { const rs = (by[r.id] || []).filter(x => !x.absent && x.score != null), sc = rs.map(x => +x.score);
         return `<tr><td class="num"><b>${r.round_no}회차</b></td><td>${esc(r.tests?.title || '')}</td><td class="num">${fmtDay(r.held_on)}</td><td class="num">${rs.length}/${studs.length}</td>
@@ -2125,11 +2138,8 @@ async function classView(main, cid) {
   const rf = document.getElementById('rf');
   if (tests.length) rf.addEventListener('submit', async e => {
     e.preventDefault();
-    const no = +rf.no.value; if (!(no > 0)) return;
-    if (rounds.some(r => r.round_no === no)) { document.getElementById('rf-msg').textContent = `${no}회차가 이미 있어요.`; document.getElementById('rf-msg').className = 'msg bad'; return; }
-    const r = await sb.from('rounds').insert({ class_id: cid, test_id: rf.test.value, round_no: no, held_on: rf.day.value || today() }).select('id').single();
-    if (r.error) { document.getElementById('rf-msg').textContent = r.error.message; document.getElementById('rf-msg').className = 'msg bad'; return; }
-    location.hash = '#grades/r/' + r.data.id;
+    try { location.hash = '#grades/r/' + await openRound(cid, rf.test.value, rf.day.value || today()); }
+    catch (x) { document.getElementById('rf-msg').textContent = x.message; document.getElementById('rf-msg').className = 'msg bad'; }
   });
 }
 
@@ -2223,9 +2233,21 @@ const OMR = (() => {
   const MC = [[10, 10], [200, 10], [200, 138], [10, 138]];   // 모서리 표시 중심: 왼위·오른위·오른아래·왼아래
   const ID_N = 44, ID_X = 21.6, ID_Y = 136.6, ID_P = 3.8, ID_S = 2.8;   // 맨 아래 인식 코드 칸
   const INK = '#0d6e9e', SOFT = '#e8f4fb', LINE = '#7fb6d3';
-  /* 학생 정보 칸 (왼쪽): [이름표, 높이mm]. 이름 칸은 손글씨용으로 크게 */
-  const INFO = [['학 교', 10], ['학 년', 10], ['이 름', 20], ['과 목', 10]], INFO_Y = 32;
-  const NAME_BOX = [28, INFO_Y + 20, 44, 20];   // 이름 손글씨 자리 (확인 화면에 잘라 보여 줘요)
+  /* 성명란 (왼쪽): 4글자 손글씨 칸 + 글자마다 초성·중성·종성 마킹 열 */
+  const CHO = [...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'], JUNG = [...'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'];
+  const JONG = [...'ㄱㄲㄴㄷㄹㅁㅂㅅㅆㅇㅈㅊㅋㅌㅍㅎ'], JONG_I = [1, 2, 4, 7, 8, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27];   // 표준 종성 번호
+  const NM = { x: 15, w: 57, y: 37, head: 4.5, box: 8.5, gy: 51.6, gb: 133, chars: 4, rx: 1.45, ry: 1.55 };
+  const NAME_BOX = [NM.x, NM.y + NM.head, NM.w, NM.box];   // 손글씨 이름 자리 (확인 화면에 잘라 보여 줘요)
+  const nameCells = () => { const cw = NM.w / NM.chars, p = (NM.gb - NM.gy) / 21;
+    return Array.from({ length: NM.chars }, (_, c) => [CHO, JUNG, JONG].map((list, k) => list.map((_, i) => [NM.x + c * cw + 2.9 + k * 4.25, NM.gy + p / 2 + i * p]))); };
+  /* 이름 → 칠할 칸 (시험·미리보기용) */
+  function nameMarks(name) {
+    const cells = nameCells(), out = [];
+    [...String(name || '')].slice(0, NM.chars).forEach((ch, c) => { const v = ch.charCodeAt(0) - 0xac00; if (v < 0 || v >= 11172) return;
+      const jo = v % 28, ju = Math.floor(v / 28) % 21, co = Math.floor(v / 588);
+      out.push(cells[c][0][co], cells[c][1][ju]); if (jo) { const k = JONG_I.indexOf(jo); if (k >= 0) out.push(cells[c][2][k]); } });
+    return out;
+  }
   const hex4 = id => parseInt(String(id || '').replace(/[^0-9a-f]/gi, '').slice(0, 4) || '0', 16) & 0xffff;
   const chk = (r, s) => ((r >> 8) * 7 + (r & 255) * 13 + (s >> 8) * 17 + (s & 255) * 31 + 0x5a) & 255;
   function idBits(roundId, studentId) {
@@ -2269,34 +2291,27 @@ const OMR = (() => {
     MC.forEach(([x, y]) => o.push(`<rect x="${x - MK / 2}" y="${y - MK / 2}" width="${MK}" height="${MK}" fill="#000"/>`));
     o.push(tagline(15, 12));
     o.push(`<text x="15" y="28" font-size="7" font-weight="800" fill="#0b2a3c">OMR 답안지</text>`);
-    const vals = [school, grade, name, subject || title], H = INFO.reduce((t, [, h]) => t + h, 0);
-    o.push(`<rect x="15" y="${INFO_Y}" width="57" height="${H}" rx="1.5" fill="#fff"/><rect x="15" y="${INFO_Y}" width="13" height="${H}" fill="${SOFT}"/>`);
-    let y = INFO_Y;
-    INFO.forEach(([k, h], i) => { const v = vals[i], mid = y + h / 2;
-      if (i) o.push(`<line x1="15" y1="${y}" x2="72" y2="${y}" stroke="${INK}" stroke-width=".25"/>`);
-      o.push(`<text x="21.5" y="${mid + 1.1}" font-size="3.1" font-weight="700" fill="#0b2a3c" text-anchor="middle">${k}</text>`);
-      if (i === 2) {
-        o.push(`<text x="30" y="${y + 3.6}" font-size="2.2" fill="${INK}">또박또박 바르게 쓰세요</text>`);
-        if (v) o.push(`<text x="50" y="${mid + 3}" font-size="7" font-weight="700" fill="#111" text-anchor="middle">${E(v)}</text>`);
-      } else if (v) o.push(`<text x="30.5" y="${mid + 1.2}" font-size="3.2" font-weight="500" fill="#111">${E(v)}</text>`);
-      if (i === 1 && !v) o.push(`<text x="70" y="${mid + 1.1}" font-size="2.9" fill="#666" text-anchor="end">학년</text>`);
-      y += h; });
-    o.push(`<line x1="28" y1="${INFO_Y}" x2="28" y2="${INFO_Y + H}" stroke="${INK}" stroke-width=".25"/><rect x="15" y="${INFO_Y}" width="57" height="${H}" rx="1.5" fill="none" stroke="${INK}" stroke-width=".3"/>`);
-    // 작성 요령
-    const gy = INFO_Y + H + 4;
-    o.push(`<rect x="15" y="${gy}" width="57" height="24" rx="1.5" fill="#fff" stroke="${LINE}" stroke-width=".3"/>`);
-    o.push(`<text x="18" y="${gy + 5}" font-size="3" font-weight="700" fill="${INK}">작성 요령</text>`);
-    o.push(`<text x="18" y="${gy + 10}" font-size="2.6" fill="#222">컴퓨터용 사인펜 또는 볼펜으로 진하게</text><text x="18" y="${gy + 13.8}" font-size="2.6" fill="#222">칠하세요.</text>`);
-    o.push(`<text x="18" y="${gy + 19.6}" font-size="2.6" fill="#444">바른 표기</text><ellipse cx="32.5" cy="${gy + 18.7}" rx="1.4" ry="1.8" fill="#111"/>`);
-    o.push(`<text x="37" y="${gy + 19.6}" font-size="2.6" fill="#444">틀린 표기</text>${[51.5, 56, 60.5].map((x, i) => `<ellipse cx="${x}" cy="${gy + 18.7}" rx="1.4" ry="1.8" fill="none" stroke="#111" stroke-width=".25"/>${i === 0 ? `<path d="M${x - .7} ${gy + 18.7}l.6.8 1-1.6" fill="none" stroke="#111" stroke-width=".3"/>` : i === 1 ? `<line x1="${x - .8}" y1="${gy + 19.9}" x2="${x + .8}" y2="${gy + 17.5}" stroke="#111" stroke-width=".3"/>` : `<circle cx="${x}" cy="${gy + 18.7}" r=".4" fill="#111"/>`}`).join('')}`);
-    // 점수 칸
-    o.push(`<rect x="15" y="117" width="57" height="16.5" rx="1.2" fill="#fff" stroke="${INK}" stroke-width=".3"/><rect x="15.15" y="117.15" width="56.7" height="4.6" fill="${SOFT}"/><line x1="15" y1="121.8" x2="72" y2="121.8" stroke="${INK}" stroke-width=".25"/>`);
-    ['객관식', '서술형', '총점'].forEach((k, i) => o.push(`<text x="${15 + 9.5 + i * 19}" y="120.4" font-size="2.6" font-weight="700" fill="#0b2a3c" text-anchor="middle">${k}</text>${i ? `<line x1="${15 + i * 19}" y1="117" x2="${15 + i * 19}" y2="133.5" stroke="${INK}" stroke-width=".25"/>` : ''}`));
+    // 학교 · 학년
+    o.push(`<rect x="15" y="30" width="57" height="5.6" rx="1.2" fill="#fff" stroke="${INK}" stroke-width=".3"/><rect x="15.15" y="30.15" width="8.5" height="5.3" fill="${SOFT}"/><rect x="45" y="30.15" width="8.5" height="5.3" fill="${SOFT}"/>`);
+    o.push(`<line x1="23.6" y1="30" x2="23.6" y2="35.6" stroke="${INK}" stroke-width=".25"/><line x1="45" y1="30" x2="45" y2="35.6" stroke="${INK}" stroke-width=".25"/><line x1="53.5" y1="30" x2="53.5" y2="35.6" stroke="${INK}" stroke-width=".25"/>`);
+    o.push(`<text x="19.3" y="33.8" font-size="2.6" font-weight="700" fill="#0b2a3c" text-anchor="middle">학교</text><text x="49.25" y="33.8" font-size="2.6" font-weight="700" fill="#0b2a3c" text-anchor="middle">학년</text>`);
+    if (school) o.push(`<text x="25" y="33.9" font-size="2.7" fill="#111">${E(school)}</text>`);
+    if (grade) o.push(`<text x="55" y="33.9" font-size="2.7" fill="#111">${E(grade)}</text>`);
+    // 성명란
+    const cw = NM.w / NM.chars, p = (NM.gb - NM.gy) / 21, by = NM.y + NM.head;
+    o.push(`<rect x="${NM.x}" y="${NM.y}" width="${NM.w}" height="${NM.gb - NM.y + .6}" rx="1.5" fill="#fff"/><rect x="${NM.x + .15}" y="${NM.y + .15}" width="${NM.w - .3}" height="${NM.head - .15}" fill="${SOFT}"/>`);
+    o.push(`<text x="${NM.x + 3}" y="${NM.y + 3.3}" font-size="3" font-weight="800" fill="#0b2a3c">성  명</text><text x="${NM.x + NM.w - 2}" y="${NM.y + 3.2}" font-size="2.2" fill="${INK}" text-anchor="end">빈칸 없이 왼쪽부터 쓰고 칠하세요</text>`);
+    o.push(`<line x1="${NM.x}" y1="${by}" x2="${NM.x + NM.w}" y2="${by}" stroke="${INK}" stroke-width=".3"/><line x1="${NM.x}" y1="${by + NM.box}" x2="${NM.x + NM.w}" y2="${by + NM.box}" stroke="${INK}" stroke-width=".3"/>`);
+    if (name) [...name].slice(0, NM.chars).forEach((ch, c) => o.push(`<text x="${NM.x + c * cw + cw / 2}" y="${by + 6.4}" font-size="5.6" font-weight="700" fill="#9db6c5" text-anchor="middle">${E(ch)}</text>`));
+    for (let c = 1; c < NM.chars; c++) o.push(`<line x1="${NM.x + c * cw}" y1="${by}" x2="${NM.x + c * cw}" y2="${NM.gb + .6}" stroke="${INK}" stroke-width=".25"/>`);
+    for (let i = 5; i < 21; i += 5) o.push(`<line x1="${NM.x}" y1="${NM.gy + i * p}" x2="${NM.x + NM.w}" y2="${NM.gy + i * p}" stroke="${LINE}" stroke-width=".15" stroke-dasharray=".6 .6"/>`);
+    nameCells().forEach(group => group.forEach((col, k) => col.forEach(([x, y], i) => o.push(`<ellipse cx="${x}" cy="${y}" rx="${NM.rx}" ry="${NM.ry}" fill="#fff" stroke="${INK}" stroke-width=".2"/><text x="${x}" y="${y + .72}" font-size="1.95" fill="#5b9cc0" text-anchor="middle">${[CHO, JUNG, JONG][k][i]}</text>`))));
+    o.push(`<rect x="${NM.x}" y="${NM.y}" width="${NM.w}" height="${NM.gb - NM.y + .6}" rx="1.5" fill="none" stroke="${INK}" stroke-width=".3"/>`);
     // 객관식 답안
     o.push(`<text x="78" y="16.6" font-size="3.6" font-weight="700" fill="#0b2a3c">객관식 답안 (1번 ~ ${L.n}번)</text>`);
     const RE = L.x0 + L.cols * L.colW + (L.cols - 1) * L.gap;
-    o.push(`<rect x="${RE - 42}" y="12.4" width="42" height="5.8" rx="1.2" fill="#fff" stroke="${INK}" stroke-width=".3"/><text x="${RE - 21}" y="16.4" font-size="2.6" font-weight="700" fill="${INK}" text-anchor="middle">앞면 · ${L.ch}지 선다 ${L.n}문항</text>`);
-    if (sub) o.push(`<text x="78" y="21.6" font-size="2.3" fill="#567">${E(sub)}</text>`);
+    o.push(`<rect x="${RE - 46}" y="12.4" width="46" height="5.8" rx="1.2" fill="#fff" stroke="${INK}" stroke-width=".3"/><text x="${RE - 23}" y="16.4" font-size="2.6" font-weight="700" fill="${INK}" text-anchor="middle">${E(subject ? subject + ' · ' : '앞면 · ')}${L.ch}지 선다 ${L.n}문항</text>`);
+    if (sub) o.push(`<text x="${RE}" y="9.6" font-size="2.3" fill="#567" text-anchor="end">${E(sub)}</text>`);
     for (let c = 0; c < L.cols; c++) {
       const xs = L.x0 + c * (L.colW + L.gap), inCol = L.q.filter(q => q.xs === xs), h = inCol.length * L.pitch, y0 = L.top - 5;
       if (!inCol.length) continue;
@@ -2311,12 +2326,24 @@ const OMR = (() => {
       o.push(`<line x1="${xs}" y1="${L.top}" x2="${xs + L.colW}" y2="${L.top}" stroke="${INK}" stroke-width=".3"/><line x1="${xs + L.numW}" y1="${y0}" x2="${xs + L.numW}" y2="${L.top + h}" stroke="${INK}" stroke-width=".25"/>`);
       o.push(`<rect x="${xs}" y="${y0}" width="${L.colW}" height="${h + 5}" rx="1.2" fill="none" stroke="${INK}" stroke-width=".3"/>`);
     }
-    // 안내 (마지막 칸 아래 빈자리)
-    const lxs = L.x0 + (L.cols - 1) * (L.colW + L.gap), lastH = L.q.filter(q => q.xs === lxs).length * L.pitch, ny = L.top + lastH + 4;
-    if (131 - ny >= 13) {
-      o.push(`<rect x="${lxs}" y="${ny}" width="${L.colW}" height="13" rx="1.2" fill="#fff" stroke="${LINE}" stroke-width=".3"/>`);
-      o.push(`<text x="${lxs + 3}" y="${ny + 5.2}" font-size="2.7" fill="#222">한 문항에 답은 하나만 표기하세요.</text>`);
-      o.push(`<text x="${lxs + 3}" y="${ny + 9.8}" font-size="2.7" font-weight="700" fill="${INK}">뒷면에 서술형 답안을 쓰세요 →</text>`);
+    // 작성 요령 · 점수 (마지막 칸 아래 빈자리)
+    const lxs = L.x0 + (L.cols - 1) * (L.colW + L.gap), lastH = L.q.filter(q => q.xs === lxs).length * L.pitch;
+    let ny = L.top + lastH + 4;
+    if (131.5 - ny >= 20) {
+      o.push(`<rect x="${lxs}" y="${ny}" width="${L.colW}" height="18" rx="1.2" fill="#fff" stroke="${LINE}" stroke-width=".3"/>`);
+      o.push(`<text x="${lxs + 2.5}" y="${ny + 4.3}" font-size="2.7" font-weight="700" fill="${INK}">작성 요령</text>`);
+      o.push(`<text x="${lxs + 2.5}" y="${ny + 8.4}" font-size="2.3" fill="#222">컴퓨터용 사인펜 또는 볼펜으로 진하게 칠하세요.</text>`);
+      o.push(`<text x="${lxs + 2.5}" y="${ny + 11.8}" font-size="2.3" fill="#222">한 문항에 답은 하나만 표기하세요.</text>`);
+      const ey = ny + 15.2;
+      o.push(`<text x="${lxs + 2.5}" y="${ey}" font-size="2.3" fill="#444">바른 표기</text><ellipse cx="${lxs + 15}" cy="${ey - .8}" rx="1.2" ry="1.5" fill="#111"/><text x="${lxs + 19}" y="${ey}" font-size="2.3" fill="#444">틀린 표기</text>`);
+      [0, 1, 2].forEach(i => { const x = lxs + 31.5 + i * 4, y = ey - .8;
+        o.push(`<ellipse cx="${x}" cy="${y}" rx="1.2" ry="1.5" fill="none" stroke="#111" stroke-width=".22"/>` + (i === 0 ? `<path d="M${x - .6} ${y}l.5.7.9-1.4" fill="none" stroke="#111" stroke-width=".28"/>` : i === 1 ? `<line x1="${x - .7}" y1="${y + 1}" x2="${x + .7}" y2="${y - 1}" stroke="#111" stroke-width=".28"/>` : `<circle cx="${x}" cy="${y}" r=".35" fill="#111"/>`)); });
+      ny += 21;
+    }
+    if (131.5 - ny >= 11) {
+      const sw = L.colW / 3;
+      o.push(`<rect x="${lxs}" y="${131.5 - 11}" width="${L.colW}" height="11" rx="1.2" fill="#fff" stroke="${INK}" stroke-width=".3"/><rect x="${lxs + .15}" y="${120.65}" width="${L.colW - .3}" height="4" fill="${SOFT}"/><line x1="${lxs}" y1="124.6" x2="${lxs + L.colW}" y2="124.6" stroke="${INK}" stroke-width=".25"/>`);
+      ['객관식', '서술형', '총점'].forEach((k, i) => o.push(`<text x="${lxs + sw * i + sw / 2}" y="123.5" font-size="2.4" font-weight="700" fill="#0b2a3c" text-anchor="middle">${k}</text>${i ? `<line x1="${lxs + sw * i}" y1="120.5" x2="${lxs + sw * i}" y2="131.5" stroke="${INK}" stroke-width=".25"/>` : ''}`));
     }
     bits.forEach((b, i) => { const x = ID_X + i * ID_P;
       o.push(b ? `<rect x="${x}" y="${ID_Y}" width="${ID_S}" height="${ID_S}" fill="#000"/>` : `<rect x="${x + .2}" y="${ID_Y + .2}" width="${ID_S - .4}" height="${ID_S - .4}" fill="none" stroke="#ccc" stroke-width=".12"/>`); });
@@ -2426,6 +2453,14 @@ const OMR = (() => {
     if (weak.length) return [weak.reduce((m, j) => nf[j] > nf[m] ? j : m, weak[0]), 'u'];
     return [-1, ''];
   }
+  /* 성명란은 자모 글자가 촘촘해서 빈칸도 꽤 어두워요 → 꽉 칠한 칸만(.78 이상) 칠함으로 */
+  function decideName(fs) {
+    const on = fs.map((f, j) => f >= 0.78 ? j : -1).filter(j => j >= 0), weak = fs.map((f, j) => f >= 0.62 && f < 0.78 ? j : -1).filter(j => j >= 0);
+    if (on.length === 1) return [on[0], weak.length ? 'u' : ''];
+    if (on.length > 1) return [-1, 'm'];
+    if (weak.length) return [weak.reduce((m, j) => fs[j] > fs[m] ? j : m, weak[0]), 'u'];
+    return [-1, ''];
+  }
   const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] || 0; };
   /* 사진 한 장 읽기. img = ImageData, L = layout */
   function read(img, L) {
@@ -2447,7 +2482,15 @@ const OMR = (() => {
     const raw = L.q.map(q => q.b.map(([x, y]) => best(x, y, L.rx * 0.55, L.ry * 0.5)));
     const base = median(raw.flat()), ans = [], flag = [];
     raw.forEach(fs => { const [j, f] = decide(fs, base); ans.push(j >= 0 ? String(j + 1) : ''); flag.push(f); });
-    return { ok: true, H, rot, code, ans, flag, raw, gray: g, w, h };
+    const ncells = nameCells(), nraw = ncells.map(gr => gr.map(col => col.map(([x, y]) => best(x, y, NM.rx * 0.5, NM.ry * 0.45))));
+    const nbase = median(nraw.flat(2)), name = [], nameMarks = [];
+    nraw.forEach((gr, c) => {
+      const [co, cf] = decideName(gr[0]), [ju, jf] = decideName(gr[1]), [jo, of] = decideName(gr[2]);
+      [[0, co], [1, ju], [2, jo]].forEach(([k, j]) => { if (j >= 0) nameMarks.push(ncells[c][k][j]); });
+      if (co < 0 && ju < 0 && jo < 0 && !cf && !jf && !of) return;
+      name.push(co >= 0 && ju >= 0 && !cf && !jf && !of ? String.fromCharCode(0xac00 + (co * 21 + ju) * 28 + (jo >= 0 ? JONG_I[jo] : 0)) : '?');
+    });
+    return { ok: true, H, rot, code, ans, flag, raw, name: name.join(''), nameMarks, gray: g, w, h };
   }
   /* 반듯하게 편 미리보기 (회색조, s px/mm, box = 잘라 볼 자리 mm) */
   function warp(res, s = 2, box = [0, 0, PW, PH]) {
@@ -2459,7 +2502,7 @@ const OMR = (() => {
     }
     return out;
   }
-  return { PW, PH, NAME_BOX, layout, sheetSVG, backSVG, idBits, hex4, read, warp, decodeBits };
+  return { PW, PH, NAME_BOX, nameMarks, layout, sheetSVG, backSVG, idBits, hex4, read, warp, decodeBits };
 })();
 /* OMR-CORE-END */
 
@@ -2475,7 +2518,7 @@ async function scanList(main) {
   if (!ok()) return;
   const nRd = {}, last = {}; (rd || []).forEach(r => { nRd[r.class_id] = (nRd[r.class_id] || 0) + 1; if (!last[r.class_id]) last[r.class_id] = r; });
   if (!mine.length) { main.innerHTML = head + `<div class="lock">${ico('scan')}<b>담당 반이 없어요</b><p>선생님께 반 배정을 요청해 주세요.</p></div>`; return; }
-  main.innerHTML = head + `<div class="stack">${classTiles(mine, c => `#scan/${encodeURIComponent(c.id)}`, c => `${nRd[c.id] || 0}회차${last[c.id] ? ` · 최근 ${fmtDay(last[c.id].held_on)}` : ''}`)}</div>`;
+  main.innerHTML = head + `<div class="stack">${classTiles(mine, c => `#scan/${encodeURIComponent(c.id)}`, c => `시험 ${nRd[c.id] || 0}개${last[c.id] ? ` · 최근 ${fmtDay(last[c.id].held_on)}` : ''}`)}</div>`;
 }
 
 async function scanClass(main, cid) {
@@ -2484,19 +2527,34 @@ async function scanClass(main, cid) {
   const c = CLASSES.find(x => x.id === cid);
   const back = `<a class="back" href="#scan">‹ 반 목록</a>`;
   if (!c) { main.innerHTML = back + chapHead('OMR 채점', '', '반', '') + '<p class="empty">반을 찾지 못했어요.</p>'; return; }
-  const head = `<header class="chap"><p class="eyebrow">OMR 채점</p><h1><span class="br-badge lg" style="--bc:${brColor(c.branch_id)}">${esc(brShort(c.branch_id))}</span>${esc(c.name)}</h1><p class="lead">채점할 회차를 고르세요.</p></header>`;
+  const head = `<header class="chap"><p class="eyebrow">OMR 채점</p><h1><span class="br-badge lg" style="--bc:${brColor(c.branch_id)}">${esc(brShort(c.branch_id))}</span>${esc(c.name)}</h1><p class="lead">시험지와 날짜를 고르면 바로 시작해요.</p></header>`;
   main.innerHTML = back + head + '<p class="empty">불러오는 중…</p>';
-  const { data: rounds, error } = await sb.from('rounds').select('id, round_no, held_on, tests(title, answers)').eq('class_id', cid).order('round_no', { ascending: false });
-  const ids = (rounds || []).map(r => r.id);
+  const [rd, ts] = await Promise.all([
+    sb.from('rounds').select('id, round_no, held_on, test_id, tests(title, answers)').eq('class_id', cid).order('held_on', { ascending: false }).order('round_no', { ascending: false }),
+    sb.from('tests').select('id, title, answers').order('created_at', { ascending: false }),
+  ]);
+  const rounds = rd.data || [], tests = ts.data || [], ids = rounds.map(r => r.id);
   const { data: res } = ids.length ? await sb.from('results').select('round_id, absent, score').in('round_id', ids) : { data: [] };
   if (!ok()) return;
-  if (error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + error.message; return; }
+  if (rd.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + rd.error.message; return; }
   const nDone = {}; (res || []).forEach(r => { if (!r.absent && r.score != null) nDone[r.round_id] = (nDone[r.round_id] || 0) + 1; });
-  main.innerHTML = back + head + `<div class="card"><h2 class="h2">회차 <small>${(rounds || []).length}개 · 새 회차는 <a href="#grades/${encodeURIComponent(cid)}">반별 성적</a>에서 만들어요</small></h2>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>회차</th><th>시험지</th><th>날짜</th><th>채점</th><th></th></tr></thead><tbody>
-    ${(rounds || []).length ? rounds.map(r => `<tr><td class="num"><b>${r.round_no}회차</b></td><td>${esc(r.tests?.title || '')} <small class="dim">${(r.tests?.answers || []).length}문항</small></td><td class="num">${fmtDay(r.held_on)}</td>
-      <td class="num">${nDone[r.id] || 0}명</td><td><div class="acts"><a class="btn sm solid" href="#scan/r/${r.id}">OMR 채점</a></div></td></tr>`).join('')
-      : '<tr><td colspan="5"><p class="empty">아직 회차가 없어요.</p></td></tr>'}</tbody></table></div></div>`;
+  main.innerHTML = back + head + `<div class="stack">
+    <form class="card" id="sf" novalidate><h2 class="h2">채점 시작 <small>같은 시험지·날짜면 이어서 열려요</small></h2>
+      ${tests.length ? `<div class="row"><label class="f" style="grid-column:span 2">시험지<select name="test">${tests.map(t => `<option value="${t.id}">${esc(t.title)} (${(t.answers || []).length}문항)</option>`).join('')}</select></label>
+        <label class="f">시험 날짜<input name="day" type="date" value="${today()}"></label></div>
+      <div class="bar"><button class="btn solid">시작</button><p class="msg" id="sf-msg"></p></div>`
+      : `<p class="empty">등록된 시험지가 없어요. ${ME.role === 'admin' ? '<a href="#tests/new">시험지·정답</a>에서 먼저 정답을 등록하세요.' : '선생님께 시험지 등록을 요청해 주세요.'}</p>`}</form>
+    <div class="card"><h2 class="h2">지난 시험 <small>${rounds.length}개</small></h2>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th><th>시험지</th><th>채점</th><th></th></tr></thead><tbody>
+    ${rounds.length ? rounds.map(r => `<tr><td class="num">${fmtDay(r.held_on)}</td><td>${esc(r.tests?.title || '')} <small class="dim">${(r.tests?.answers || []).length}문항</small></td>
+      <td class="num">${nDone[r.id] || 0}명</td><td><div class="acts"><a class="btn sm" href="#scan/r/${r.id}">이어서 채점</a></div></td></tr>`).join('')
+      : '<tr><td colspan="4"><p class="empty">아직 시험이 없어요.</p></td></tr>'}</tbody></table></div></div></div>`;
+  const sf = document.getElementById('sf');
+  if (tests.length) sf.addEventListener('submit', async e => {
+    e.preventDefault();
+    try { location.hash = '#scan/r/' + await openRound(cid, sf.test.value, sf.day.value || today()); }
+    catch (x) { const m = document.getElementById('sf-msg'); m.textContent = x.message; m.className = 'msg bad'; }
+  });
 }
 
 /* 답안지 인쇄: 화면 안에 인쇄용 묶음을 넣고 그것만 인쇄 (앱 창에서도 똑같이 돼요) */
@@ -2553,6 +2611,7 @@ function omrPreview(res, L, s) {
     if (res.flag[i]) { const [x0] = q.b[0], [x1] = q.b[q.b.length - 1]; x.strokeStyle = '#ff8a00';
       x.strokeRect((x0 - L.rx - 7) * s, (q.y - L.ry - .6) * s, (x1 - x0 + 2 * L.rx + 8) * s, (2 * L.ry + 1.2) * s); }
   });
+  x.strokeStyle = '#1e6fff'; (res.nameMarks || []).forEach(([bx, by]) => { x.beginPath(); x.arc(bx * s, by * s, 2 * s, 0, 7); x.stroke(); });
   return c.toDataURL('image/jpeg', 0.82);
 }
 
@@ -2580,7 +2639,7 @@ async function scanRound(main, rid) {
   const FL = { m: '두 개 이상 칠함', u: '흐리거나 지운 자국', k: '보기 번호가 아닌 정답', '': '' };
   main.innerHTML = back + head + `<div class="stack">
     <div class="card"><h2 class="h2">1. 답안지 인쇄 <small>${n}문항 · ${ch}지선다 · A5 가로</small></h2>
-      <p class="help">이름을 넣어 뽑은 답안지는 맨 아래 인식 코드로 학생을 자동으로 찾아요. 이름 없는 답안지는 올린 뒤 학생이 쓴 이름을 보고 고르면 돼요.</p>
+      <p class="help">이름을 넣어 뽑은 답안지는 맨 아래 인식 코드로, 이름 없는 답안지는 학생이 성명란에 칠한 이름으로 학생을 자동으로 찾아요.</p>
       <div class="row" style="margin-top:14px"><label class="f">이름 없는 답안지 (장)<input id="op-blank" type="number" min="0" max="200" value="${studs.length ? 0 : 5}"></label>
         <label class="f">뒷면 서술형 칸<select id="op-back">${[0, 2, 3, 4, 6].map(k => `<option value="${k}"${k === 4 ? ' selected' : ''}>${k ? `${k}문항 (양면)` : '없음 (단면)'}</option>`).join('')}</select></label>
         <label class="omr-chk" style="grid-column:span 2"><input type="checkbox" id="op-use" ${studs.length ? 'checked' : 'disabled'}> 반 학생 ${studs.length}명 이름 넣은 답안지</label></div>
@@ -2603,7 +2662,7 @@ async function scanRound(main, rid) {
     const blank = Math.max(0, Math.min(200, +$('op-blank').value || 0)), use = $('op-use').checked;
     const list = [...(use ? studs : []), ...Array(blank).fill(null)];
     if (!list.length) { $('op-msg').textContent = '인쇄할 답안지가 없어요.'; $('op-msg').className = 'msg bad'; return; }
-    const sub = `${clsName(r.class_id)} · ${r.round_no}회차 · ${fmtDay(r.held_on)} · ${n}문항`;
+    const sub = `${clsName(r.class_id)} · ${fmtDay(r.held_on)}`;
     const k = +$('op-back').value;
     omrPrint(list.flatMap(s => [OMR.sheetSVG(L, { title: t.title, sub, name: s?.name || '', school: s?.school || '', grade: s?.grade || '', subject: t.subject || t.title, bits: OMR.idBits(rid, s?.id) }), ...(k ? [OMR.backSVG({ name: s?.name || '', k })] : [])]));
     $('op-msg').textContent = `${list.length}장${k ? '(양면)' : ''}을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
@@ -2630,8 +2689,14 @@ async function scanRound(main, rid) {
           sh.thumb = omrPreview(res, L, 1.2); sh.big = omrPreview(res, L, 3.2); sh.nameImg = omrName(res);
           if (!res.code) sh.note = '인식 코드를 못 읽었어요. 학생을 골라 주세요.';
           else if (res.code.round && res.code.round !== rCode) sh.note = '다른 회차 답안지 같아요. 확인해 주세요.';   // 0 = 회차 없는 공용 답안지
-          else if (!res.code.student) sh.note = '이름 없는 답안지예요. 쓴 이름을 보고 학생을 골라 주세요.';
-          else { const m2 = byCode(res.code.student); if (m2.length === 1) sh.sid = m2[0].id; else sh.note = '반 명단에서 학생을 찾지 못했어요. 골라 주세요.'; }
+          else if (res.code.student) { const m2 = byCode(res.code.student); if (m2.length === 1) sh.sid = m2[0].id; else sh.note = '반 명단에서 학생을 찾지 못했어요. 골라 주세요.'; }
+          sh.mname = res.name;
+          if (!sh.sid && res.name && !(res.code?.round && res.code.round !== rCode)) {   // 성명란에 칠한 이름으로 찾기 (? = 못 읽은 글자)
+            const re = new RegExp('^' + [...res.name].map(ch => ch === '?' ? '.' : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$');
+            const hit = studs.filter(st => re.test(st.name.replace(/\s/g, '')));
+            if (hit.length === 1) { sh.sid = hit[0].id; sh.note = res.name.includes('?') ? `칠한 이름 일부를 못 읽었어요(${res.name}). ${hit[0].name} 맞는지 봐 주세요.` : ''; sh.byName = true; }
+            else sh.note = hit.length ? `칠한 이름(${res.name})과 비슷한 학생이 여럿이에요. 골라 주세요.` : `칠한 이름(${res.name})인 학생이 이 반에 없어요. 골라 주세요.`;
+          } else if (!sh.sid && !sh.note) sh.note = '이름 없는 답안지예요. 성명란을 보고 학생을 골라 주세요.';
         } else { sh.text = ''; sh.thumb = ''; }
         sheets.push(sh); draw();
       }
@@ -2654,7 +2719,7 @@ async function scanRound(main, rid) {
     if (!sh.ok) return `<tr data-k="${sh.key}" class="omr-bad"><td>${esc(sh.label)}</td><td colspan="4"><span class="msg bad">${esc(sh.err)}</span><small class="dim"> · 다시 찍어 올리거나 반별 성적에서 직접 넣어 주세요.</small></td><td><button class="btn sm" data-del>빼기</button></td></tr>`;
     const fl = flagText(sh);
     return `<tr data-k="${sh.key}"><td><button type="button" class="omr-thumb" data-big title="크게 보기"><img src="${sh.thumb}" alt="${esc(sh.label)}"></button><small class="dim omr-lab">${esc(sh.label)}</small></td>
-      <td><select data-sid aria-label="학생">${stuOpts(sh.sid)}</select>${sh.nameImg ? `<img class="omr-name" src="${sh.nameImg}" alt="답안지에 쓴 이름">` : ''}${sh.note ? `<small class="omr-note">${esc(sh.note)}</small>` : ''}</td>
+      <td><select data-sid aria-label="학생">${stuOpts(sh.sid)}</select>${sh.nameImg ? `<img class="omr-name" src="${sh.nameImg}" alt="답안지에 쓴 이름">` : ''}${sh.mname && !sh.note ? `<small class="dim omr-lab">칠한 이름: ${esc(sh.mname)}${sh.byName ? ' · 자동으로 찾음' : ''}</small>` : ''}${sh.note ? `<small class="omr-note">${esc(sh.note)}</small>` : ''}</td>
       <td><input class="ans mono" data-ans value="${esc(sh.text)}" autocomplete="off" spellcheck="false" aria-label="답"><div class="marks" data-marks></div>${fl ? `<small class="omr-note">${esc(fl)}</small>` : ''}</td>
       <td class="num" data-c></td><td class="num" data-s></td><td><button class="btn sm" data-del>빼기</button></td></tr>`;
   }
@@ -2683,7 +2748,7 @@ async function scanRound(main, rid) {
   tb.addEventListener('input', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
     if (e.target.matches('[data-ans]')) { sh.text = e.target.value; sh.saved = false; calc(sh); kpis(); } });
   tb.addEventListener('change', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
-    if (e.target.matches('[data-sid]')) { sh.sid = e.target.value; sh.note = ''; sh.saved = false; draw(); } });
+    if (e.target.matches('[data-sid]')) { sh.sid = e.target.value; sh.note = ''; sh.byName = false; sh.saved = false; draw(); } });
   tb.addEventListener('click', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
     if (e.target.closest('[data-del]')) { sheets.splice(sheets.indexOf(sh), 1); draw(); }
     if (e.target.closest('[data-big]')) { const stu = studs.find(s => s.id === sh.sid);
