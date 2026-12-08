@@ -533,6 +533,12 @@ details.card>summary::-webkit-details-marker{display:none}
 .modal.wide{width:min(560px,100%);max-height:86vh;overflow:auto}
 .pk-body{min-height:120px;display:grid;align-content:start;gap:10px}
 .pk-hint{text-align:center;padding:36px 0}
+.pk-found{display:grid;gap:6px;max-height:220px;overflow:auto;margin:-4px 0 12px}
+.pk-hit{display:flex;align-items:center;gap:10px;text-align:left;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:transparent;color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.pk-hit:hover,.pk-hit:focus-visible{border-color:var(--accent);outline:none}
+.pk-hit.on{border-color:var(--accent);background:var(--sel)}
+.pk-hit b{font-weight:400}.pk-hit span{font-size:13px;color:var(--ink-2)}.pk-hit small{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.pk-s.pk-flash{box-shadow:0 0 0 2px var(--accent)}
 .pk-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
 .pk-s{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:var(--r-sm);cursor:pointer;font-size:15px}
 .pk-s:has(input:checked){border-color:var(--accent);background:var(--sel)}
@@ -3683,6 +3689,8 @@ function pickStudents({ cls = '', picked = [] } = {}) {
   return new Promise(res => {
     const v = document.createElement('div'); v.className = 'modal-veil';
     v.innerHTML = `<div class="modal wide" role="dialog" aria-modal="true" aria-label="학생 선택"><h3>학생 선택</h3>
+      <label class="f">이름으로 찾기<input id="pk-q" type="search" placeholder="학생 이름 (예: 김민준)" autocomplete="off"></label>
+      <div id="pk-found" class="pk-found" hidden></div>
       <label class="f">반<select id="pk-cls" data-cls><option value="">반 선택</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cls ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
       <div id="pk-body" class="pk-body"><p class="help pk-hint">반을 고르면 그 반 학생 목록이 나와요.</p></div>
       <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>닫기</button><button type="button" class="btn solid" id="pk-ok" disabled>선택</button></div></div>`;
@@ -3693,7 +3701,32 @@ function pickStudents({ cls = '', picked = [] } = {}) {
     window.addEventListener('hashchange', () => { if (v.isConnected) close(null); }, { once: true });
     document.body.appendChild(v);
     const sel = v.querySelector('#pk-cls'), body = v.querySelector('#pk-body'), okb = v.querySelector('#pk-ok');
-    let studs = [], pick = new Set(picked);
+    let studs = [], pick = new Set(picked), flash = '';
+    const qi = v.querySelector('#pk-q'), found = v.querySelector('#pk-found');
+    let qSeq = 0, qT = 0, hits = [], searched = false;
+    async function search() {
+      const q = qi.value.trim(), my = ++qSeq;
+      if (!q) { found.hidden = true; found.innerHTML = ''; return; }
+      const { data, error } = await sb.from('students').select('id, name, school, active, enrollments(class_id)').ilike('name', `%${q.replace(/[%_,()]/g, '')}%`).order('name').limit(40);
+      if (my !== qSeq || !v.isConnected) return;
+      hits = [];
+      (data || []).filter(x => x.active).forEach(x => { const cs = (x.enrollments || []).map(e => e.class_id).filter(id => CLASSES.some(c => c.id === id));
+        cs.forEach(c => hits.push({ s: x, cls: c })); });
+      found.hidden = false;
+      found.innerHTML = error ? `<p class="msg bad">${esc(error.message)}</p>` : hits.length ? hits.map((h, i) => `<button type="button" class="pk-hit${pick.has(h.s.id) && sel.value === h.cls ? ' on' : ''}" data-i="${i}"><b>${esc(h.s.name)}</b><span>${esc(clsName(h.cls))}</span>${h.s.school ? `<small>${esc(h.s.school)}</small>` : ''}</button>`).join('')
+        : '<p class="help">그 이름의 학생이 없어요 (지금 수업 중인 반만 찾아요).</p>';
+    }
+    qi.addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(search, 200); });
+    qi.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const b = found.querySelector('.pk-hit'); if (b && hits.length === 1) b.click(); } });
+    found.addEventListener('click', async e => {
+      const b = e.target.closest('.pk-hit'); if (!b) return; const h = hits[+b.dataset.i]; if (!h) return;
+      if (sel.value !== h.cls) { if (pick.size && sel.value) toast(`${clsName(h.cls)} 반으로 바꿨어요. 한 번에 한 반씩 보내요.`, 3500); sel.value = h.cls; pick = new Set([h.s.id]); flash = h.s.id; await load(true); }
+      else { if (!searched && studs.length > 1 && pick.size === studs.length) { pick = new Set(); body.querySelectorAll('.pk-s input').forEach(x => x.checked = false); }   // 반 전체가 골라진 채로 이름을 찾으면 그 학생만 남겨요
+        pick.add(h.s.id); flash = h.s.id; const i = body.querySelector(`.pk-s input[value="${h.s.id}"]`); if (i) i.checked = true; count(); hl(); }
+      searched = true;
+      search(); qi.select();
+    });
+    const hl = () => { const i = flash && body.querySelector(`.pk-s input[value="${flash}"]`); if (i) { const l = i.closest('.pk-s'); l.classList.add('pk-flash'); l.scrollIntoView({ block: 'nearest' }); setTimeout(() => l.classList.remove('pk-flash'), 1200); } flash = ''; };
     const count = () => { okb.disabled = !pick.size; okb.textContent = pick.size ? `${pick.size}명 선택` : '선택'; const a = body.querySelector('#pk-all'); if (a) a.checked = pick.size === studs.length; };
     async function load(first) {
       if (!sel.value) { body.innerHTML = '<p class="help pk-hint">반을 고르면 그 반 학생 목록이 나와요.</p>'; studs = []; pick = new Set(); count(); return; }
@@ -3704,7 +3737,7 @@ function pickStudents({ cls = '', picked = [] } = {}) {
       body.innerHTML = studs.length ? `<label class="tog pk-all"><input type="checkbox" id="pk-all"> 전체 선택 <span class="num dim">${studs.length}명</span></label>
         <div class="pk-list">${studs.map(s => `<label class="pk-s"><input type="checkbox" value="${s.id}"${pick.has(s.id) ? ' checked' : ''}><b>${esc(s.name)}</b>${s.school ? `<small>${esc(s.school)}</small>` : ''}</label>`).join('')}</div>`
         : '<p class="help pk-hint">이 반에 학생이 없어요.</p>';
-      count();
+      count(); hl();
     }
     sel.addEventListener('change', () => load(false));
     body.addEventListener('change', e => {
@@ -3713,7 +3746,7 @@ function pickStudents({ cls = '', picked = [] } = {}) {
       count();
     });
     okb.onclick = () => close({ cls: sel.value, ids: [...pick] });
-    load(true); sel.focus();
+    load(true); qi.focus();
   });
 }
 
