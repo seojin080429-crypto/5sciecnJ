@@ -8,8 +8,8 @@ use tauri::{AppHandle, State};
 use tauri_plugin_updater::UpdaterExt;
 
 // 웹(index.html)과 같은 공개 값이에요. service_role 키는 절대 넣지 않아요.
-const SUPABASE_URL: &str = "https://yiwyuswjgfwygwfsqiqo.supabase.co";
-const SUPABASE_KEY: &str = "sb_publishable_1xCdTRFGthd1IIE6GmEutA_VC_pGdKP";
+const SUPABASE_URL: &str = "https://api-production-79a62a1c.up.railway.app";
+const SUPABASE_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6IjVjaWVuY2UiLCJpYXQiOjE3NjUxNTIwMDAsImV4cCI6MjA4MDUxMjAwMH0.kSzqhfAuOSky2zkq-LWM0E_foXMVl8tKTefuWzaiVyA";
 
 /* 화면은 운영실(Supabase) 로그인 토큰만 넘겨요. Google 토큰은 Rust 안에만 있어요. */
 
