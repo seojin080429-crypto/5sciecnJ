@@ -1,0 +1,15 @@
+{
+  "name": "5cience-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "5CIENCE 운영실 API 입구 서버 + 배포 때 DB 마이그레이션 (Railway)",
+  "scripts": {
+    "start": "node server.mjs",
+    "migrate": "node migrate.mjs",
+    "keys": "node keys.mjs",
+    "test": "node --test test.mjs"
+  },
+  "dependencies": { "pg": "^8.16.0" },
+  "engines": { "node": ">=22" }
+}

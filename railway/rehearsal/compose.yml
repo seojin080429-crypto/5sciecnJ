@@ -1,0 +1,88 @@
+# 로컬 리허설: 가짜 Supabase(src) → Railway 와 같은 구성(dst) 으로 옮겨 보고 화면 코드와 같은 호출로 확인
+# 실행: ./rehearse.sh   (비밀값은 전부 리허설용 가짜 값)
+name: rehearsal
+x-jwt: &jwt "rehearsal-jwt-secret-0123456789-abcdefghijklmnop"
+services:
+  src-db:
+    image: supabase/postgres:17.12.0.006
+    environment: { POSTGRES_PASSWORD: srcpw }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"], interval: 2s, retries: 60 }
+  src-auth:
+    image: supabase/gotrue:v2.199.0
+    depends_on: { src-db: { condition: service_healthy } }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      PORT: "9999"
+      API_EXTERNAL_URL: http://localhost:9998
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:srcpw@src-db:5432/postgres
+      GOTRUE_SITE_URL: http://localhost
+      GOTRUE_JWT_SECRET: "src-jwt-secret-0123456789-abcdefghijklmnopqrs"
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+  dst-db:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: dstpw, POSTGRES_DB: railway }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 2s, retries: 60 }
+  api:
+    # Railway 에서는 railway/api/Dockerfile 로 빌드해요. 리허설은 이 컴퓨터의 코드를 그대로 붙여 실행해요.
+    image: node:22-slim
+    working_dir: /app/railway/api
+    volumes: ["../..:/app:ro"]
+    command: ["node", "server.mjs"]
+    depends_on: { dst-db: { condition: service_healthy } }
+    ports: ["18080:8080"]
+    environment: &apienv
+      PORT: "8080"
+      DATABASE_URL: postgres://postgres:dstpw@dst-db:5432/railway
+      AUTHENTICATOR_PASSWORD: authpw
+      AUTH_DB_PASSWORD: gotruepw
+      MIGRATIONS_BASELINE: "018"
+      JWT_SECRET: *jwt
+      AUTH_URL: http://dst-auth:9999
+      REST_URL: http://dst-rest:3000
+      PUBLIC_URL: http://localhost:18080
+      HOST: 0.0.0.0
+  migrate:
+    image: node:22-slim
+    working_dir: /app/railway/api
+    volumes: ["../..:/app:ro"]
+    depends_on: { dst-db: { condition: service_healthy } }
+    environment: *apienv
+    command: ["node", "migrate.mjs"]
+    profiles: ["job"]
+  dst-auth:
+    image: supabase/gotrue:v2.199.0
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      PORT: "9999"
+      API_EXTERNAL_URL: http://localhost:18080/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:gotruepw@dst-db:5432/railway?search_path=auth
+      GOTRUE_SITE_URL: http://localhost
+      GOTRUE_JWT_SECRET: *jwt
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+    profiles: ["dst"]
+  dst-rest:
+    image: postgrest/postgrest:v14.1
+    environment:
+      PGRST_DB_URI: postgres://authenticator:authpw@dst-db:5432/railway
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: *jwt
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+    profiles: ["dst"]
+  transfer:
+    build: { context: ../transfer }
+    environment:
+      SOURCE_DATABASE_URL: postgres://postgres:srcpw@src-db:5432/postgres
+      TARGET_DATABASE_URL: postgres://postgres:dstpw@dst-db:5432/railway
+      RESET: "1"
+    profiles: ["job"]

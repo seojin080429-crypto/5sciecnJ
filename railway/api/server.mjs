@@ -1,0 +1,149 @@
+// 5CIENCE 운영실 API 입구 서버 (Railway)
+// Supabase 와 같은 주소 모양을 만들어서, 화면 코드(supabase-js)는 서버 주소만 바꾸면 그대로 동작해요.
+//   /auth/v1/*                 → 로그인 서버 GoTrue (AUTH_URL)
+//   /rest/v1/*                 → 자동 API PostgREST (REST_URL)
+//   /functions/v1/admin-users  → 이 서버가 직접 처리 (admin-users.mjs, 예전 Edge Function)
+//   /config                    → 웹·앱이 시작할 때 읽는 서버 주소 스위치
+//   /health                    → Railway 상태 확인
+//
+// 환경 변수
+//   JWT_SECRET    GoTrue·PostgREST 와 같은 값 (32자 이상)
+//   AUTH_URL      예: http://auth.railway.internal:9999
+//   REST_URL      예: http://rest.railway.internal:3000
+//   PORT          Railway 가 정해 줌
+//   SWITCH_URL, SWITCH_KEY       /config 가 알려 줄 서버 주소·공개 키 (비우면 이 서버 자신)
+//   SWITCH_MAINTENANCE           1 이면 직원 앱에 '점검 중' 표시
+//   PUBLIC_URL    이 서버의 공개 주소 (예: https://api-5cience.up.railway.app)
+import { createServer, request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { createHmac } from 'node:crypto';
+import { adminUsers } from './admin-users.mjs';
+
+const env = k => (process.env[k] ?? '').trim();
+export const CFG = {
+  jwtSecret: env('JWT_SECRET'),
+  authUrl: env('AUTH_URL').replace(/\/+$/, ''),
+  restUrl: env('REST_URL').replace(/\/+$/, ''),
+  publicUrl: env('PUBLIC_URL').replace(/\/+$/, ''),
+};
+
+/* ---------- JWT (HS256): anon·service_role 키를 JWT_SECRET 으로 만들어요 ---------- */
+const b64u = b => Buffer.from(b).toString('base64url');
+export function signJwt(payload, secret = CFG.jwtSecret) {
+  const head = b64u(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body = b64u(JSON.stringify(payload));
+  const sig = createHmac('sha256', secret).update(`${head}.${body}`).digest('base64url');
+  return `${head}.${body}.${sig}`;
+}
+export function verifyJwt(token, secret = CFG.jwtSecret) {
+  const [h, p, s] = String(token).split('.');
+  if (!h || !p || !s) return null;
+  const want = createHmac('sha256', secret).update(`${h}.${p}`).digest('base64url');
+  if (want !== s) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(p, 'base64url').toString());
+    if (claims.exp && claims.exp * 1000 < Date.now()) return null;
+    return claims;
+  } catch { return null; }
+}
+const keyClaims = role => ({ role, iss: '5cience', iat: 1765152000, exp: 2080512000 }); // 2026-12 ~ 2035-12
+export const anonKey = () => signJwt(keyClaims('anon'));
+export const serviceKey = () => signJwt(keyClaims('service_role'));
+
+/* ---------- 공통 ---------- */
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, accept-profile, content-profile, prefer, range, x-supabase-api-version',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'Access-Control-Expose-Headers': 'content-range, content-location, x-total-count',
+  'Access-Control-Max-Age': '86400',
+};
+export const json = (res, status, body) => {
+  res.writeHead(status, { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+};
+
+// 요청의 Authorization 이 이 서버가 서명한 JWT 가 아니면(없거나, 공개 키 문자열이면) anon 으로 바꿔요.
+// supabase-js 는 로그인 전에 공개 키를 Authorization 에 넣어 보내요.
+export function bearerFor(req) {
+  const raw = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  if (raw && verifyJwt(raw)) return raw;
+  return anonKey();
+}
+
+const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'host', 'proxy-connection', 'te', 'trailer']);
+function proxy(req, res, base, path) {
+  const target = new URL(base + path);
+  const headers = {};
+  for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k)) headers[k] = v;
+  headers.authorization = `Bearer ${bearerFor(req)}`;
+  delete headers.apikey;
+  headers['x-forwarded-host'] = req.headers.host ?? '';
+  headers['x-forwarded-proto'] = 'https';
+  const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+  const up = send(target, { method: req.method, headers }, r => {
+    const h = { ...CORS };
+    for (const [k, v] of Object.entries(r.headers)) if (!HOP.has(k) && !k.startsWith('access-control-')) h[k] = v;
+    res.writeHead(r.statusCode ?? 502, h);
+    r.pipe(res);
+  });
+  up.on('error', e => { if (!res.headersSent) json(res, 502, { error: '서버에 연결하지 못했어요', detail: e.code }); else res.destroy(); });
+  req.pipe(up);
+}
+
+export function switchConfig() {
+  return {
+    url: env('SWITCH_URL') || CFG.publicUrl,
+    key: env('SWITCH_URL') ? env('SWITCH_KEY') : anonKey(),
+    maintenance: env('SWITCH_MAINTENANCE') === '1',
+    message: env('SWITCH_MESSAGE') || '',
+  };
+}
+
+async function readJson(req) {
+  const chunks = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > 1e6) throw Object.assign(new Error('요청이 너무 커요'), { status: 413 }); chunks.push(c); }
+  try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); }
+  catch { throw Object.assign(new Error('요청 형식이 잘못됐어요'), { status: 400 }); }
+}
+
+export const server = createServer(async (req, res) => {
+  try {
+    if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+    const url = new URL(req.url ?? '/', 'http://x');
+    const p = url.pathname;
+    if (p === '/' || p === '/health') {
+      const missing = ['JWT_SECRET', 'AUTH_URL', 'REST_URL'].filter(k => !env(k));
+      return json(res, missing.length ? 503 : 200, { ok: !missing.length, missing });
+    }
+    if (p === '/config') return json(res, 200, switchConfig());
+    if (p.startsWith('/auth/v1/')) {
+      // 관리자 API 는 서버 안에서만 (service_role 키는 밖으로 안 나가요)
+      if (p.startsWith('/auth/v1/admin/')) return json(res, 403, { error: '허용되지 않은 주소예요' });
+      return proxy(req, res, CFG.authUrl, p.slice('/auth/v1'.length) + url.search);
+    }
+    if (p.startsWith('/rest/v1/')) return proxy(req, res, CFG.restUrl, p.slice('/rest/v1'.length) + url.search);
+    if (p === '/functions/v1/admin-users') {
+      if (req.method !== 'POST') return json(res, 405, { error: 'POST만 돼요' });
+      const token = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+      const body = await readJson(req);
+      const out = await adminUsers({ token, body, cfg: CFG, serviceKey: serviceKey() });
+      return json(res, out.status, out.body);
+    }
+    return json(res, 404, { error: '없는 주소예요' });
+  } catch (e) {
+    return json(res, e.status ?? 500, { error: e.message ?? '처리하지 못했어요' });
+  }
+});
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  if (CFG.jwtSecret.length < 32) console.warn('경고: JWT_SECRET 이 비었거나 32자보다 짧아요');
+  const port = Number(env('PORT') || 8080);
+  // Railway 는 IPv6(::)로 듣는 게 기본. IPv6 가 없는 곳(로컬 docker 등)은 0.0.0.0 으로
+  const host = env('HOST') || '::';
+  server.once('error', e => {
+    if (e.code !== 'EAFNOSUPPORT' || host !== '::') throw e;
+    server.listen(port, '0.0.0.0', () => console.log(`API 입구 서버: 0.0.0.0:${port}`));
+  });
+  server.listen(port, host, () => console.log(`API 입구 서버: ${host} ${port}`));
+}

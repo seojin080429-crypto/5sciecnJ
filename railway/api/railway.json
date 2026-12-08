@@ -1,0 +1,14 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "railway/api/Dockerfile",
+    "watchPatterns": ["railway/api/**", "supabase/migrations/**"]
+  },
+  "deploy": {
+    "preDeployCommand": ["node migrate.mjs"],
+    "startCommand": "node server.mjs",
+    "healthcheckPath": "/health",
+    "restartPolicyType": "ON_FAILURE"
+  }
+}
