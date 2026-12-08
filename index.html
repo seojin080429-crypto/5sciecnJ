@@ -3836,7 +3836,7 @@ async function boot(session) {
 window.addEventListener('hashchange', () => { if (ME) route(); });
 /* 직원은 설치형 앱으로만 로그인 (정서진 결정 2026-12-06). 첫 설치 파일이 Releases에 올라가 확인되면 false로 바꿔요.
    웹(GitHub Pages)에는 학생·학부모 성적표 링크만 남아요. */
-const STAFF_WEB_LOGIN = true;
+const STAFF_WEB_LOGIN = false;
 const APP_DOWNLOAD = 'https://github.com/seojin080429-crypto/5sciecnJ/releases/latest';
 function appOnlyPage() {
   app.innerHTML = `<div class="gate"><div class="gate-card">
