@@ -143,8 +143,14 @@ const STATUS = { '2000': '접수됨', '3000': '보내는 중', '4000': '도착' 
 async function status(groupId) {
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(groupId || '')) throw httpError(400, 'groupId가 필요해요');
   if (CFG.dryRun || groupId.startsWith('DRYRUN')) return { groupId, messages: [], dryRun: true };
-  const data = await solapi('GET', `/messages/v4/list?groupId=${encodeURIComponent(groupId)}&limit=1000`);
-  const list = Array.isArray(data.messageList) ? data.messageList : Object.values(data.messageList || {});
+  // 솔라피 목록은 한 번에 500건까지라 nextKey 로 이어서 읽어요 (한 묶음 최대 1000건)
+  const list = []; let startKey = '';
+  for (let page = 0; page < 5; page++) {
+    const data = await solapi('GET', `/messages/v4/list?groupId=${encodeURIComponent(groupId)}&limit=500${startKey ? `&startKey=${encodeURIComponent(startKey)}` : ''}`);
+    list.push(...(Array.isArray(data.messageList) ? data.messageList : Object.values(data.messageList || {})));
+    if (!data.nextKey || data.nextKey === startKey) break;
+    startKey = data.nextKey;
+  }
   return { groupId, messages: list.map(m => {
     const code = String(m.statusCode || ''), done = code === '4000', pending = code === '2000' || code === '3000';
     return { ref: m.customFields?.ref, messageId: m.messageId || m._id, to: m.to, type: m.type, statusCode: code,

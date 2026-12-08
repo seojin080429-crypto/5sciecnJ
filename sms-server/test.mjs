@@ -17,7 +17,7 @@ const fake = createServer(async (req, res) => {
       failedMessageList: msgs.filter(m => m.to === '01000000000').map(m => ({ to: m.to, statusCode: '3040', statusMessage: '등록되지 않은 발신번호입니다.', customFields: m.customFields })),
       messageList: msgs.filter(m => m.to !== '01000000000').map((m, i) => ({ messageId: 'M' + i, statusCode: '2000', statusMessage: '정상 접수', customFields: m.customFields })) });
   }
-  if (req.url.startsWith('/messages/v4/list')) return send(200, { messageList: { M0: { messageId: 'M0', to: '01012345678', type: 'ATA', statusCode: '4000', customFields: { ref: 'a' } }, M1: { messageId: 'M1', to: '01087654321', type: 'LMS', statusCode: '3059', statusMessage: '수신 거부', replacement: true, customFields: { ref: 'b' } } } });
+  if (req.url.startsWith('/messages/v4/list')) { if (/limit=(\d+)/.exec(req.url)[1] > 500) return send(400, { errorCode: 'ValidationError', errorMessage: 'limit must not be greater than 500' }); return send(200, { messageList: { M0: { messageId: 'M0', to: '01012345678', type: 'ATA', statusCode: '4000', customFields: { ref: 'a' } }, M1: { messageId: 'M1', to: '01087654321', type: 'LMS', statusCode: '3059', statusMessage: '수신 거부', replacement: true, customFields: { ref: 'b' } } } }); }
   if (req.url.startsWith('/kakao/v2/templates/sendable')) return send(200, [{ templateId: 'KA01TP1', name: '시험 결과', content: '#{이름} 학생 점수 #{점수}점', variables: [{ name: '이름' }, { name: '점수' }] }]);
   send(404, {});
 });
