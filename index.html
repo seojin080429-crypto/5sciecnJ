@@ -485,6 +485,19 @@ b,strong{font-weight:500}
 .nt-tip b{font-family:var(--mono);font-weight:400;font-size:12px;color:var(--ink)}
 .nt-tip p{margin:4px 0 0}
 .nlist{display:grid}
+.sendbox{border:1px solid var(--line);border-radius:var(--r-md);padding:14px;display:grid;gap:10px}
+.sb-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sb-seg{grid-template-columns:repeat(2,1fr);min-width:260px;flex:1 1 260px;max-width:360px}
+.sb-seg small{font-size:11px;color:var(--ink-3);margin-left:4px}
+.sb-row #nsend{margin-left:auto}
+.ms-row{display:flex;gap:8px}.ms-row input{flex:1}
+.ms-hr{border:0;border-top:1px solid var(--line);margin:6px 0 14px}
+.msgset{max-height:calc(100vh - 32px);overflow:auto}
+.msgset .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ms-vars{display:grid;gap:8px;margin:12px 0}
+.ms-vars>b{font-family:var(--mono);font-weight:400;font-size:12px}
+.ms-var{display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:10px;align-items:center;font-size:14px}
+.ms-var code{font-family:var(--mono);font-size:13px}
 .nrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
 .nrow:first-child{border-top:0}
 .nrow .tog{color:var(--ink);font-family:var(--font);font-size:15px}
@@ -2962,17 +2975,153 @@ function buildNotice(t, v, cfg) {
 }
 const smsBytes = s => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 127 ? 2 : 1), 0);
 
+/* ---------- 한 번에 보내기: 발송 서버(솔라피 알림톡·문자) ----------
+   발송 서버 코드 = 저장소 sms-server/ (Railway 고정 IP에서 실행, 솔라피 키는 서버에만).
+   설정 = app_settings 'messaging': { server: 'https://…', tpl: { <앱 템플릿 id>: { templateId, name, content, map: { 변수: 값 키 } } } } */
+async function loadMsgSettings() {
+  const { data } = await sb.from('app_settings').select('value').eq('key', 'messaging').maybeSingle();
+  const v = data?.value || {}; return { server: v.server || '', tpl: v.tpl || {} };
+}
+const msgBase = u => String(u || '').trim().replace(/\/+$/, '');
+async function msgFetch(mcfg, path, body) {
+  const base = msgBase(mcfg.server); if (!base) throw new Error('발송 서버 주소가 없어요');
+  const { data } = await sb.auth.getSession(); const jwt = data.session?.access_token || '';
+  let r;
+  try { r = await fetch(base + path, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${jwt}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(path === '/health' ? 8000 : 90000) }); }
+  catch (e) { throw new Error(`발송 서버에 연결하지 못했어요 (${base})`); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `발송 서버 오류 (${r.status})`);
+  return j;
+}
+async function msgHealth(mcfg) {
+  if (!msgBase(mcfg.server)) return { state: 'none' };
+  try { const h = await msgFetch(mcfg, '/health'); return { ...h, state: !h.ready ? 'incomplete' : h.dryRun ? 'dry' : 'ready' }; }
+  catch (e) { return { state: 'down', error: e.message }; }
+}
+const tplVars = c => [...new Set([...String(c || '').matchAll(/#\{([^}]+)\}/g)].map(m => m[1]))];
+/* 알림톡 변수에 넣을 수 있는 값 (앱 템플릿마다) */
+function msgSources(t) {
+  const L = [['이름', '학생 이름'], ['반', '반 이름'], ['학원', '학원 이름'], ['선생님', '담당 선생님'], ['문의', '문의 번호'], ['제목', '제목 줄 (예: 홍길동 학생 수업 리포트)']];
+  t.fields.filter(f => !/^round/.test(f[2])).forEach(([k, label]) => L.push([k, label]));
+  const more = { test: [['시험', '시험 회차·이름'], ['점수', '점수'], ['평균', '반 평균'], ['맞은수', '맞은 개수'], ['링크', '성적표 링크']],
+    combo: [['주차', '주차'], ['출결', '그날 출결'], ['과제이행', '지난 과제 이행'], ['시험', '시험 회차·이름'], ['점수', '점수'], ['평균', '반 평균'], ['링크', '성적표 링크']],
+    monthly: [['월이름', '평가 달 (예: 12월)'], ['출석률', '출석률'], ['과제율', '과제 이행률'], ['테스트평균', '테스트 평균'], ['링크', '월말 리포트 링크']] };
+  (more[t.id] || []).forEach(x => L.push(x));
+  L.push(['안내문', '앱이 만든 안내문 전체']);
+  return L;
+}
+const MSG_ALIAS = { 학생명: '이름', 학생이름: '이름', 학생: '이름', 성명: '이름', 자녀: '이름', 자녀명: '이름', 반명: '반', 반이름: '반', 수업명: '반', 강좌: '반', 강좌명: '반', 클래스: '반',
+  학원명: '학원', 학원이름: '학원', 선생님: '선생님', 선생님이름: '선생님', 담당: '선생님', 담당선생님: '선생님', 강사: '선생님', 강사명: '선생님', 문의: '문의', 연락처: '문의', 문의번호: '문의', 전화번호: '문의', 학원전화: '문의',
+  링크: '링크', url: '링크', 주소: '링크', 성적표: '링크', 성적표링크: '링크', 리포트: '링크', 리포트링크: '링크', 점수: '점수', 평균: '평균', 반평균: '평균', 시험: '시험', 시험명: '시험', 회차: '시험', 맞은개수: '맞은수',
+  날짜: 'day', 수업날짜: 'day', 수업일: 'day', 과제: 'hw', 숙제: 'hw', 과제내용: 'hw', 기한: 'due', 제출기한: 'due', 과제기한: 'due', 마감: 'due', 준비물: 'items', 내용: 'content', 배운내용: 'content', 수업내용: 'content', 오늘배운내용: 'content',
+  전달사항: 'note', 참고: 'note', 안내사항: 'note', 공지: 'note', 일시: 'when', 시간: 'when', 장소: 'where', 출결: '출결', 출석: '출결', 주차: '주차', 월: '월이름', 평가월: '월이름', 출석률: '출석률', 과제율: '과제율', 과제이행률: '과제율', 테스트평균: '테스트평균', 평균점수: '테스트평균',
+  결과요약: 'summary', 요약: 'summary', 안내문: '안내문', 제목: '제목', 과제이행: '과제이행' };
+function msgAutoKey(name, t) {
+  const n = String(name).replace(/\s+/g, ''), keys = msgSources(t).map(x => x[0]);
+  if (keys.includes(n)) return n;
+  const byLabel = msgSources(t).find(x => x[1].replace(/\s+/g, '') === n); if (byLabel) return byLabel[0];
+  const a = MSG_ALIAS[n] || MSG_ALIAS[n.toLowerCase()]; return a && keys.includes(a) ? a : '';
+}
+function msgValue(key, t, v, cfg) {
+  const f = t.fields.find(x => x[0] === key);
+  let out;
+  if (key === '학원') out = cfg.academy; else if (key === '선생님') out = cfg.teacher; else if (key === '문의') out = fmtPhone(digits(cfg.contact || ''));
+  else if (key === '제목') out = t.title(v); else if (key === '안내문') out = buildNotice(t, v, cfg);
+  else if (f?.[2] === 'date') out = v[key] ? fmtDay(v[key]) : '';
+  else if (f?.[2] === 'month') out = /^\d{4}-\d{2}$/.test(v[key] || '') ? `${+v[key].slice(5)}월` : '';
+  else out = v[key];
+  out = String(out ?? '').trim();
+  return out || '-';
+}
+/* 알림톡 설정(mt)으로 학생 한 명의 알림톡 본문·변수를 만들어요 */
+function fillAlim(mt, t, v, cfg) {
+  const variables = {};
+  tplVars(mt.content).forEach(n => { variables[n] = msgValue(mt.map?.[n] || msgAutoKey(n, t), t, v, cfg); });
+  const text = String(mt.content || '').replace(/#\{([^}]+)\}/g, (_, n) => variables[n] ?? '');
+  return { text, variables };
+}
+/* 알림톡을 쓸 수 있는지: 안 되면 이유 */
+function alimProblem(mt, t, health) {
+  if (health && health.state !== 'none' && health.state !== 'down' && health.alimtalk === false) return '발송 서버에 카카오 채널(pfId)이 설정되지 않았어요';
+  if (!mt?.templateId) return `'${t.name}'에 연결된 알림톡 템플릿이 없어요. '발송 설정'에서 넣어 주세요`;
+  if (!String(mt.content || '').trim()) return '알림톡 템플릿 본문이 비어 있어요';
+  const miss = tplVars(mt.content).filter(n => !(mt.map?.[n] || msgAutoKey(n, t)));
+  if (miss.length) return `알림톡 변수 ${miss.map(n => '#{' + n + '}').join(', ')}에 넣을 값을 '발송 설정'에서 골라 주세요`;
+  return '';
+}
+/* 발송 설정 창: 서버 주소 + 앱 템플릿별 알림톡 템플릿 */
+function msgSettingsDialog(mcfg, startTpl) {
+  return new Promise(res => {
+    const w = JSON.parse(JSON.stringify(mcfg)); w.tpl ||= {};
+    let cur = startTpl || NOTICE_TPL[0].id, approved = null;
+    const v = document.createElement('div'); v.className = 'modal-veil';
+    v.innerHTML = `<form class="modal msgset" style="width:min(760px,100%)" role="dialog" aria-modal="true" aria-label="발송 설정" novalidate><h3>발송 설정</h3>
+      <p>알림톡·문자는 학원 발송 서버(솔라피)를 거쳐 나가요. 솔라피 API 키는 발송 서버에만 있고, 이 앱에는 저장되지 않아요.</p>
+      <label class="f">발송 서버 주소<div class="ms-row"><input name="server" placeholder="예: https://5cience-sms.up.railway.app" value="${esc(w.server)}" autocomplete="off"><button type="button" class="btn" data-a="ping">연결 확인</button></div></label>
+      <p class="help" id="ms-ping"></p>
+      <hr class="ms-hr">
+      <label class="f">앱 템플릿<select name="apptpl">${NOTICE_TPL.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
+      <div id="ms-tpl"></div>
+      <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>취소</button><button class="btn solid">저장</button></div></form>`;
+    const q = s => v.querySelector(s), form = q('form');
+    const close = val => { v.remove(); document.removeEventListener('keydown', onKey); res(val); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    function draw() {
+      const t = NOTICE_TPL.find(x => x.id === cur), mt = (w.tpl[cur] ||= { templateId: '', content: '', map: {} }), vars = tplVars(mt.content), src = msgSources(t);
+      q('#ms-tpl').innerHTML = `
+        ${approved ? `<label class="f">솔라피에 승인된 템플릿<select data-k="pick"><option value="">고르면 아래가 채워져요</option>${approved.map((a, i) => `<option value="${i}"${a.templateId === mt.templateId ? ' selected' : ''}>${esc(a.name || a.templateId)} · ${esc(a.templateId)}</option>`).join('')}</select></label>` : ''}
+        <div class="row"><label class="f">알림톡 템플릿 ID<input data-k="templateId" value="${esc(mt.templateId)}" placeholder="KA01TP…" autocomplete="off"></label>
+          <label class="f">템플릿 이름 (메모)<input data-k="name" value="${esc(mt.name || '')}" placeholder="예: 시험 결과 안내"></label></div>
+        <label class="f">템플릿 본문 <small class="dim">솔라피에서 승인된 본문을 그대로 붙여 넣어요. #{변수}는 아래에서 값을 골라요</small><textarea data-k="content" rows="8" placeholder="#{이름} 학생의 #{시험} 결과입니다.&#10;점수: #{점수}점">${esc(mt.content)}</textarea></label>
+        ${vars.length ? `<div class="ms-vars"><b>변수에 넣을 값</b>${vars.map(n => { const sel = mt.map?.[n] || msgAutoKey(n, t);
+          return `<label class="ms-var"><code>#{${esc(n)}}</code><select data-var="${esc(n)}"><option value="">고르세요</option>${src.map(([k, l]) => `<option value="${esc(k)}"${k === sel ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`; }).join('')}</div>`
+          : mt.content.trim() ? '<p class="help">변수가 없는 고정 문구예요.</p>' : ''}
+        <p class="help">비워 두면 이 템플릿은 문자로만 보내요.</p>`;
+    }
+    q('[name=apptpl]').value = cur;
+    q('[name=apptpl]').addEventListener('change', e => { cur = e.target.value; draw(); });
+    q('#ms-tpl').addEventListener('input', e => {
+      const mt = w.tpl[cur], k = e.target.dataset.k, vn = e.target.dataset.var;
+      if (vn != null) { (mt.map ||= {})[vn] = e.target.value; return; }
+      if (k === 'pick') { const a = approved?.[+e.target.value]; if (!a) return; Object.assign(mt, { templateId: a.templateId, name: a.name || '', content: a.content || '' }); draw(); return; }
+      if (k) { mt[k] = e.target.value; if (k === 'content') { clearTimeout(draw.t); draw.t = setTimeout(() => { const at = e.target.selectionStart; draw(); const ta = q('[data-k=content]'); ta.focus(); ta.setSelectionRange(at, at); }, 600); } }
+    });
+    q('[data-a=ping]').onclick = async () => {
+      const m = q('#ms-ping'); w.server = msgBase(form.server.value); m.textContent = '확인 중…'; m.className = 'help';
+      const h = await msgHealth(w);
+      const say = { none: ['주소를 넣어 주세요', 'bad'], down: [h.error, 'bad'], incomplete: [`연결은 됐지만 서버 설정이 덜 됐어요: ${(h.missing || []).join(', ')}`, 'bad'],
+        dry: ['연결됐어요 (시험 모드: 실제로는 보내지 않아요)', 'ok'], ready: [`연결됐어요 · 발신번호 ${h.sender || '-'}${h.alimtalk ? '' : ' · 카카오 채널(pfId) 없음'}`, 'ok'] }[h.state];
+      m.textContent = say[0]; m.className = 'msg ' + say[1];
+      if (h.state === 'ready' || h.state === 'dry') { try { approved = (await msgFetch(w, '/templates')).templates || []; if (approved.length) { m.textContent += ` · 승인된 알림톡 템플릿 ${approved.length}개`; draw(); } } catch (e) { m.textContent += ` · 템플릿 목록을 못 불러왔어요: ${e.message}`; } }
+    };
+    v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      w.server = msgBase(form.server.value);
+      if (w.server && !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(w.server)) { q('#ms-ping').textContent = '주소는 https:// 로 시작해야 해요'; q('#ms-ping').className = 'msg bad'; return; }
+      Object.keys(w.tpl).forEach(id => { const mt = w.tpl[id]; mt.templateId = String(mt.templateId || '').trim(); const keep = tplVars(mt.content); mt.map = Object.fromEntries(Object.entries(mt.map || {}).filter(([n, k]) => k && keep.includes(n)));
+        if (!mt.templateId && !String(mt.content || '').trim()) delete w.tpl[id]; });
+      const r = await sb.from('app_settings').upsert({ key: 'messaging', value: w, updated_at: new Date().toISOString() });
+      if (r.error) { q('#ms-ping').textContent = r.error.message; q('#ms-ping').className = 'msg bad'; return; }
+      toast('발송 설정을 저장했어요'); close(w);
+    });
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', () => { if (v.isConnected) close(null); }, { once: true });
+    document.body.appendChild(v); draw();
+  });
+}
+
 async function smsView(main, rid) {
   const ok = live();
   const head = chapHead('학생 관리', '', '공지사항 발송', '템플릿을 고르고 내용을 채우면 학생마다 문자가 만들어져요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  const [cfg] = await Promise.all([loadReportSettings(), loadClasses()]);
-  let preRound = null;
+  const [cfg, , mcfg0] = await Promise.all([loadReportSettings(), loadClasses(), loadMsgSettings().catch(() => ({ server: '', tpl: {} }))]);
+  let mcfg = mcfg0, preRound = null;
   if (rid) { const { data } = await sb.from('rounds').select('id, class_id').eq('id', rid).maybeSingle(); preRound = data; }
   if (!ok()) return;
   const t0 = today(), defMonth = +t0.slice(8) >= 20 ? t0.slice(0, 7) : prevMonth(t0.slice(0, 7));
   const st = { tpl: preRound ? 'test' : 'combo', cls: preRound?.class_id || '', target: 'parent', v: { round: preRound?.id || '', cround: '', day: t0, month: defMonth }, studs: [], contact: {}, rounds: [], res: {}, test: null, pick: new Set(), sent: new Set(),
-    day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false };
+    day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false, chan: 'ata', out: {}, groups: [], health: { state: 'check' }, busy: false };
   main.innerHTML = head + `<div class="nt">
     <div class="stack nt-main">
       <section class="card"><h2 class="h2"><span class="step num">1</span>템플릿 고르기</h2><div class="tpls" id="tpls"></div></section>
@@ -2981,7 +3130,11 @@ async function smsView(main, rid) {
           <label class="f pk-tgt">받는 사람<select id="ntgt"><option value="parent">학부모</option><option value="student">학생</option><option value="both">학생·학부모 둘 다</option></select></label></div></section>
       <section class="card"><h2 class="h2"><span class="step num">3</span>내용 채우기</h2><div id="nfields" class="nfields"></div></section>
       <section class="card"><h2 class="h2"><span class="step num">4</span>보내기 <small id="nsum"></small></h2>
-        <p class="help" style="margin-bottom:12px">${/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? "'문자'를 누르면 번호와 내용이 채워진 채 문자 앱이 열려요." : "PC에서는 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요. 휴대폰으로 이 화면을 열면 '문자' 버튼으로 바로 보낼 수 있어요."}</p>
+        <div class="sendbox" id="sendbox"><div class="sb-st" id="sbst"><span class="pill">발송 서버 확인 중…</span></div>
+          <div class="sb-row"><div class="seg sb-seg" id="nchan" role="radiogroup" aria-label="보내는 방법"><label class="seg-opt"><input type="radio" name="nchan" value="ata" checked><span>알림톡 <small>안 되면 문자</small></span></label><label class="seg-opt"><input type="radio" name="nchan" value="sms"><span>문자만</span></label></div>
+            <button type="button" class="btn solid" id="nsend" disabled>한 번에 보내기</button><button type="button" class="btn sm" id="nset">발송 설정</button><button type="button" class="btn sm" id="nchk" hidden>결과 확인</button></div>
+          <p class="help" id="sbhelp"></p></div>
+        <p class="help" style="margin:14px 0 12px">${/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? "한 명씩 보내려면 '문자'를 누르세요. 번호와 내용이 채워진 채 문자 앱이 열려요." : "한 명씩 직접 보내려면 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요."}</p>
         <div class="bar" style="margin:0 0 10px;justify-content:flex-end"><button class="btn sm" id="ncopy">전체 문구 복사</button></div>
         <div id="nlist" class="nlist"></div></section>
       <details class="card"><summary class="h2" style="margin:0;cursor:pointer">학원 정보 <small>문자 맨 위·아래와 성적표에 나와요</small></summary>
@@ -3044,18 +3197,18 @@ async function smsView(main, rid) {
     $('nlist').innerHTML = recipients.map(({s,target,ph}) => { const body = buildNotice(tpl(), valsFor(s), cfg), sent = st.sent.has(sentKey(s.id,target));
       return `<div class="nrow" data-id="${s.id}" data-target="${target}"><b class="nm">${esc(s.name)} <small>${targetLabel(target)}</small></b>
         <span class="num dim">${ph ? esc(fmtPhone(ph)) : '<span class="pill off">번호 없음</span>'}</span>${st.tpl === 'test' || (st.tpl === 'combo' && st.test) ? `<span class="num">${esc(scoreOf(s.id).점수)}${scoreOf(s.id).점수 && scoreOf(s.id).점수 !== '결시' ? '점' : ''}</span>` : ''}${st.tpl === 'monthly' ? (st.mr[s.id]?.comment ? '<span class="pill admin">코멘트 있음</span>' : '<span class="pill off">코멘트 없음</span>') : ''}
-        <span class="sent">${sent ? '<span class="pill admin">보냄</span>' : ''}</span>
+        <span class="sent">${outPill(st.out[s.id + '|' + target]) || (sent ? '<span class="pill admin">보냄</span>' : '')}</span>
         <span class="acts">${ph && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}<button class="btn sm" data-a="copy">복사</button><button class="btn sm" data-a="view">미리보기</button>${st.tpl === 'monthly' ? '<button class="btn sm" data-a="cmt">코멘트</button><button class="btn sm" data-a="open">리포트 열기</button>' : ''}</span></div>`; }).join('');
     $('nsum').textContent = `학생 ${rows.length}명 · 수신 대상 ${recipients.length}건 · 번호 없음 ${recipients.filter(x=>!x.ph).length}건`;
   }
   let pvSid = null;
   function drawPreview() {
     const s = st.studs.find(x => x.id === pvSid && eligible(x)) || st.studs.find(eligible) || null;
-    const body = buildNotice(tpl(), valsFor(s), cfg);
-    $('pv').textContent = body; $('pv-who').textContent = s ? `· ${s.name}` : '· 예시';
-    const b = smsBytes(body); $('pvn').textContent = `${body.length}자 · ${b <= 90 ? '단문(SMS)' : b <= 2000 ? '장문(LMS)' : '너무 길어요'}`;
+    const alim = useAlim(), body = alim ? fillAlim(curMt(), tpl(), valsFor(s), cfg).text : buildNotice(tpl(), valsFor(s), cfg);
+    $('pv').textContent = body; $('pv-who').textContent = `${alim ? '알림톡 ' : ''}${s ? `· ${s.name}` : '· 예시'}`;
+    const b = smsBytes(body); $('pvn').textContent = alim ? `${body.length}자 · 알림톡${body.length > 1000 ? ' (1,000자를 넘어요)' : ''}` : `${body.length}자 · ${b <= 90 ? '단문(SMS)' : b <= 2000 ? '장문(LMS)' : '너무 길어요'}`;
   }
-  const redraw = () => { drawList(); drawPreview(); };
+  const redraw = () => { drawList(); drawPreview(); drawSend(); };
   async function loadClass(ids) {
     const [en, rds] = await Promise.all([
       sb.from('enrollments').select('students(id, name, active)').eq('class_id', st.cls),
@@ -3132,11 +3285,12 @@ async function smsView(main, rid) {
     else if (k === 'month' && st.tpl === 'monthly') { if (/^\d{4}-\d{2}$/.test(st.v.month)) loadRound(false); }
     else redraw(); });
   const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('복사했어요'); return true; } catch (x) { toast('복사하지 못했어요. 미리보기 글자를 길게 눌러 복사해 주세요.', 4000); return false; } };
-  const markSent = async entries => {
+  const markSent = async (entries, opt = {}) => {
     const valid=entries.filter(x=>x.ph);
-    const rows=valid.map(({s,target,ph})=>({class_id:st.cls,student_id:s.id,template:tpl().name,target:targetLabel(target),phone:ph,body:buildNotice(tpl(),valsFor(s),cfg)}));
+    const rows=valid.map(x=>({class_id:st.cls,student_id:x.s.id,template:tpl().name,target:targetLabel(x.target),phone:x.ph,body:x.body||buildNotice(tpl(),valsFor(x.s),cfg),...(opt.extra?opt.extra(x):{})}));
     if(!rows.length)return;
-    const {error}=await sb.from('message_log').insert(rows);
+    let {error}=await sb.from('message_log').insert(rows);
+    if(error&&opt.extra&&/column|schema cache/i.test(error.message)){({error}=await sb.from('message_log').insert(rows.map(({channel,status,provider_id,group_id,error:_e,...r})=>r)));if(!error)toast('보냈어요. DB 변경(018)을 적용하면 알림톡·문자 결과도 기록에 남아요.',5000);}
     if(error){toast('발송 기록을 저장하지 못했어요: '+error.message,4000);return;}
     valid.forEach(({s,target})=>st.sent.add(sentKey(s.id,target)));
     if(st.tpl==='monthly'){
@@ -3173,6 +3327,81 @@ async function smsView(main, rid) {
     const m = $('cf-msg'); m.textContent = r.error ? r.error.message : '저장했어요'; m.className = 'msg ' + (r.error ? 'bad' : 'ok'); redraw();
   });
   drawTpls();
+  /* ---- 한 번에 보내기 (발송 서버) ---- */
+  const curMt = () => mcfg.tpl?.[st.tpl];
+  const alimWhy = () => alimProblem(curMt(), tpl(), st.health);
+  const useAlim = () => st.chan === 'ata' && !alimWhy();
+  function outPill(o) {
+    if (!o) return '';
+    const t = { accepted: ['admin', '접수됨'], pending: ['admin', '보내는 중'], delivered: ['admin', o.replaced ? '문자로 도착' : '도착'], failed: ['off', '실패'] }[o.state] || ['', o.state];
+    return `<span class="pill ${t[0]}" title="${esc(o.msg || '')}">${t[1]}${o.state === 'failed' && o.msg ? ` · ${esc(o.msg.slice(0, 24))}` : ''}</span>`;
+  }
+  function drawSend() {
+    const h = st.health, n = recipientRows().filter(x => x.ph).length, why = alimWhy();
+    const S = { check: ['', '발송 서버 확인 중…', ''], none: ['off', '한 번에 보내기 꺼짐', '발송 서버가 아직 연결되지 않아 지금은 앱에서 바로 보낼 수 없어요. 서버를 Railway로 옮기면 켜져요. 그 전까지는 아래 \'복사\'로 보내 주세요.'],
+      down: ['off', '발송 서버 연결 안 됨', `${h.error || ''} 지금은 아래 '복사'로 보내 주세요.`], incomplete: ['off', '발송 서버 설정이 덜 됐어요', `빠진 설정: ${(h.missing || []).join(', ')}. 지금은 보낼 수 없어요.`],
+      dry: ['', '시험 모드', '발송 서버가 시험 모드예요. 눌러도 실제로는 보내지지 않아요.'], ready: ['admin', '보낼 준비 완료', `발신번호 ${h.sender || '-'}`] }[h.state] || ['off', h.state, ''];
+    const live = h.state === 'ready' || h.state === 'dry';
+    $('sbst').innerHTML = `<span class="pill ${S[0]}">${S[1]}</span>`;
+    const ata = $('nchan').querySelector('[value=ata]'), sms = $('nchan').querySelector('[value=sms]');
+    ata.checked = st.chan === 'ata'; sms.checked = st.chan === 'sms';
+    $('sbhelp').innerHTML = esc(S[2]) + (live && st.chan === 'ata' && why ? `<br><span class="msg bad">알림톡을 쓸 수 없어요: ${esc(why)}</span>` : live && st.chan === 'ata' ? '<br>카카오 알림톡으로 보내고, 알림톡을 못 받는 번호는 같은 내용을 문자로 보내요.' : live ? '<br>문자(SMS·LMS)로 보내요.' : '');
+    const btn = $('nsend');
+    btn.disabled = !live || st.busy || !n || (st.chan === 'ata' && !!why);
+    btn.textContent = st.busy ? '보내는 중…' : `${n ? n + '건 ' : ''}한 번에 보내기`;
+    $('nchk').hidden = !st.groups.length;
+  }
+  async function refreshHealth() { st.health = { state: 'check' }; drawSend(); st.health = await msgHealth(mcfg); if (ok()) { drawSend(); drawPreview(); } }
+  $('nchan').addEventListener('change', e => { if (e.target.name === 'nchan') { st.chan = e.target.value; drawPreview(); drawSend(); } });
+  $('nset').onclick = async () => { const r = await msgSettingsDialog(mcfg, st.tpl); if (!r || !ok()) return; mcfg = r; redraw(); refreshHealth(); };
+  $('nsend').onclick = async () => {
+    const all = recipientRows(), rows = all.filter(x => x.ph), none = all.length - rows.length, chan = st.chan, t = tpl(), mt = curMt();
+    if (!rows.length) return toast('번호가 있는 받는 사람이 없어요');
+    if (chan === 'ata' && alimWhy()) return toast(alimWhy(), 4000);
+    const yes = await dialog({ title: `${rows.length}건을 ${chan === 'ata' ? '알림톡으로' : '문자로'} 보낼까요?`, ok: '보내기',
+      text: `${t.name} · ${clsName(st.cls)} · ${{ parent: '학부모', student: '학생', both: '학생·학부모' }[st.target]}. ${chan === 'ata' ? '알림톡을 못 받는 번호는 같은 내용이 문자로 가요. ' : ''}${none ? `번호 없는 ${none}건은 빠져요. ` : ''}${st.health.state === 'dry' ? '지금은 시험 모드라 실제로는 보내지지 않아요.' : '보낸 뒤에는 취소할 수 없어요.'}` });
+    if (!yes || !ok()) return;
+    st.busy = true; drawSend();
+    const msgs = rows.map(x => { const v = valsFor(x.s), ref = x.s.id + '|' + x.target;
+      if (chan === 'ata') { const a = fillAlim(mt, t, v, cfg); return { x, body: a.text, m: { ref, to: x.ph, templateId: mt.templateId, variables: a.variables } }; }
+      const text = buildNotice(t, v, cfg); return { x, body: text, m: { ref, to: x.ph, text, ...(smsBytes(text) > 90 ? { subject: `[${cfg.academy || '학원'}] ${t.name}` } : {}) } }; });
+    let nOk = 0, nBad = 0, err = '';
+    const done = [];
+    for (let i = 0; i < msgs.length; i += 500) {
+      const part = msgs.slice(i, i + 500);
+      try {
+        const r = await msgFetch(mcfg, '/send', { channel: chan, messages: part.map(p => p.m) });
+        if (r.groupId) st.groups.push(r.groupId);
+        (r.results || []).forEach(x => { st.out[x.ref] = { state: x.ok ? 'accepted' : 'failed', msg: x.statusMessage || '', id: x.messageId, gid: r.groupId };
+          if (x.ok) nOk++; else nBad++; });
+        part.forEach(p => { const o = st.out[p.m.ref]; if (o?.state === 'accepted') done.push({ ...p.x, body: p.body, o }); });
+      } catch (e) { err = e.message; part.forEach(p => { st.out[p.m.ref] = { state: 'failed', msg: e.message }; }); nBad += part.length; break; }
+    }
+    st.busy = false;
+    if (done.length) await markSent(done, { extra: x => ({ channel: chan === 'ata' ? '알림톡' : '문자', status: st.health.state === 'dry' ? 'test' : 'accepted', provider_id: x.o.id || null, group_id: x.o.gid || null }) });
+    if (!ok()) return;
+    drawList(); drawSend();
+    toast(err && !nOk ? `보내지 못했어요: ${err}` : `${nOk}건 접수${nBad ? `, ${nBad}건 실패` : ''}${st.health.state === 'dry' ? ' (시험 모드)' : ''}`, 5000);
+    if (nOk && st.health.state === 'ready') setTimeout(() => checkStatus(2), 20000);
+  };
+  async function checkStatus(again = 0) {
+    if (!ok() || !st.groups.length) return;
+    let pending = 0;
+    for (const gid of [...new Set(st.groups)]) {
+      try {
+        const r = await msgFetch(mcfg, '/status?groupId=' + encodeURIComponent(gid));
+        const by = { delivered: [], failed: [], pending: [] };
+        (r.messages || []).forEach(m => { if (!m.ref) return; st.out[m.ref] = { state: m.state, msg: m.statusMessage, replaced: m.replaced, id: m.messageId, gid };
+          if (m.state === 'pending') pending++; if (m.messageId) by[m.state]?.push(m.messageId); });
+        for (const [k, ids] of Object.entries(by)) if (ids.length && k !== 'pending') await sb.from('message_log').update({ status: k }).in('provider_id', ids).then(() => {}, () => {});
+      } catch (e) { toast('결과를 확인하지 못했어요: ' + e.message, 4000); return; }
+    }
+    if (!ok()) return;
+    drawList(); drawSend();
+    if (pending && again > 0) setTimeout(() => checkStatus(again - 1), 60000);
+  }
+  $('nchk').onclick = () => checkStatus(0);
+  refreshHealth();
   if (st.cls) await loadClass(); else { drawFields(); redraw(); }
 }
 
@@ -4205,7 +4434,9 @@ const TOURS = [
     { go: 'sms', el: ['#tpls'], t: '1. 템플릿 고르기', d: '성적 안내, 결석 안내 같은 문구 틀을 골라요.' },
     { go: 'sms', el: ['#pkbtn', '#ntgt'], t: '2. 받는 학생', d: '"학생 선택"으로 반·학생을 고르고, 받는 사람(학부모·학생·둘 다)을 정해요.' },
     { go: 'sms', el: ['.nt-side', '#pv'], t: '미리보기', d: '학생마다 이름·점수가 채워진 문구를 휴대폰 모양으로 미리 봐요. 보내기 전에 꼭 확인해 주세요.' },
-    { go: 'sms', el: ['#ncopy', '#nlist'], t: '복사해서 보내기', d: '완성된 문구를 복사해 문자 앱에 붙여 보내요. 보낸 기록은 남아요.' },
+    { go: 'sms', el: ['#sendbox'], t: '한 번에 보내기', d: '알림톡(안 되면 문자) 또는 문자만 골라 고른 학생 모두에게 한 번에 보내요. 발송 서버가 연결돼 있어야 켜지고, 꺼져 있으면 이유가 여기 보여요.' },
+    { go: 'sms', el: ['#nset'], t: '발송 설정', d: '발송 서버 주소와, 앱 템플릿마다 쓸 카카오 알림톡 템플릿(ID·본문·변수)을 정해요.', opt: 1 },
+    { go: 'sms', el: ['#ncopy', '#nlist'], t: '한 명씩 보내기', d: '완성된 문구를 복사해 문자 앱에 붙여 보내요. 보낸 기록은 남아요.' },
   ]},
   { id: 'export', icon: 'down', title: '기록 내보내기', desc: '출결·성적 기록을 엑셀로 받아요.', steps: [
     { go: 'export', el: ['#xf'], t: '기간 정하기', d: '시작일과 종료일, 반을 정해요. 비워 두면 모든 반이에요.' },

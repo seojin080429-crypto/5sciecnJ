@@ -1,0 +1,80 @@
+// 가짜 솔라피·가짜 Supabase로 발송 서버를 점검해요: node --test test.mjs
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createHmac } from 'node:crypto';
+
+const seen = [];
+const fake = createServer(async (req, res) => {
+  let body = ''; for await (const c of req) body += c;
+  const send = (s, o) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  if (req.url === '/auth/v1/user') return req.headers.authorization === 'Bearer admin' || req.headers.authorization === 'Bearer ta' ? send(200, { id: req.headers.authorization.slice(7) + '-id' }) : send(401, {});
+  if (req.url.startsWith('/rest/v1/profiles')) return send(200, [{ role: req.url.includes('admin-id') ? 'admin' : 'ta', active: true }]);
+  seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null });
+  if (req.url === '/messages/v4/send-many/detail') {
+    const msgs = JSON.parse(body).messages;
+    return send(200, { groupInfo: { _id: 'G4V20261208TEST' },
+      failedMessageList: msgs.filter(m => m.to === '01000000000').map(m => ({ to: m.to, statusCode: '3040', statusMessage: '등록되지 않은 발신번호입니다.', customFields: m.customFields })),
+      messageList: msgs.filter(m => m.to !== '01000000000').map((m, i) => ({ messageId: 'M' + i, statusCode: '2000', statusMessage: '정상 접수', customFields: m.customFields })) });
+  }
+  if (req.url.startsWith('/messages/v4/list')) return send(200, { messageList: { M0: { messageId: 'M0', to: '01012345678', type: 'ATA', statusCode: '4000', customFields: { ref: 'a' } }, M1: { messageId: 'M1', to: '01087654321', type: 'LMS', statusCode: '3059', statusMessage: '수신 거부', replacement: true, customFields: { ref: 'b' } } } });
+  if (req.url.startsWith('/kakao/v2/templates/sendable')) return send(200, [{ templateId: 'KA01TP1', name: '시험 결과', content: '#{이름} 학생 점수 #{점수}점', variables: [{ name: '이름' }, { name: '점수' }] }]);
+  send(404, {});
+});
+let base, srv;
+before(async () => {
+  await new Promise(r => fake.listen(0, r));
+  const f = `http://127.0.0.1:${fake.address().port}`;
+  Object.assign(process.env, { SOLAPI_API_KEY: 'K', SOLAPI_API_SECRET: 'S', SOLAPI_PFID: 'KA01PFX', SOLAPI_SENDER: '02-123-4567', SUPABASE_URL: f, SUPABASE_ANON_KEY: 'anon', SOLAPI_BASE: f });
+  ({ server: srv } = await import('./server.mjs'));
+  await new Promise(r => srv.listen(0, r));
+  base = `http://127.0.0.1:${srv.address().port}`;
+});
+after(() => { srv.close(); fake.close(); });
+const call = (path, { token = 'admin', body } = {}) => fetch(base + path, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Origin: 'http://tauri.localhost' }, body: body && JSON.stringify(body) });
+
+test('health는 비밀 값 없이 준비 상태만', async () => {
+  const r = await (await fetch(base + '/health')).json();
+  assert.equal(r.ready, true); assert.equal(r.alimtalk, true); assert.equal(r.sender, '021-****-4567');
+  assert.ok(!JSON.stringify(r).includes('S"'));
+});
+test('관리자가 아니면 막아요', async () => {
+  assert.equal((await call('/send', { token: 'ta', body: { messages: [] } })).status, 403);
+  assert.equal((await call('/send', { token: 'nope', body: { messages: [] } })).status, 401);
+});
+test('알림톡: 변수·pfId·발신번호·서명', async () => {
+  seen.length = 0;
+  const r = await (await call('/send', { body: { channel: 'ata', messages: [
+    { ref: 'a', to: '010-1234-5678', templateId: 'KA01TP1', variables: { 이름: '홍길동', '#{점수}': 85 } },
+    { ref: 'b', to: '01000000000', templateId: 'KA01TP1', variables: {} },
+    { ref: 'c', to: '123', templateId: 'KA01TP1' }] } })).json();
+  assert.equal(r.groupId, 'G4V20261208TEST');
+  const m = seen[0].body.messages;
+  assert.equal(m.length, 2);
+  assert.deepEqual(m[0].kakaoOptions, { pfId: 'KA01PFX', templateId: 'KA01TP1', variables: { '#{이름}': '홍길동', '#{점수}': '85' }, disableSms: false });
+  assert.equal(m[0].from, '021234567'); assert.equal(m[0].to, '01012345678');
+  const a = seen[0].auth.match(/^HMAC-SHA256 apiKey=K, date=(\S+), salt=(\w+), signature=(\w+)$/);
+  assert.ok(a); assert.equal(a[3], createHmac('sha256', 'S').update(a[1] + a[2]).digest('hex'));
+  const by = Object.fromEntries(r.results.map(x => [x.ref, x]));
+  assert.equal(by.a.ok, true); assert.equal(by.b.ok, false); assert.match(by.b.statusMessage, /발신번호/); assert.match(by.c.statusMessage, /전화번호/);
+  assert.deepEqual(r.count, { total: 3, registered: 1, failed: 2 });
+});
+test('문자만', async () => {
+  seen.length = 0;
+  const r = await (await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕하세요', subject: '[학원] 안내' }] } })).json();
+  assert.equal(seen[0].body.messages[0].text, '안녕하세요'); assert.equal(seen[0].body.messages[0].kakaoOptions, undefined);
+  assert.equal(r.results[0].ok, true);
+});
+test('결과 조회', async () => {
+  const r = await (await call('/status?groupId=G4V20261208TEST')).json();
+  const by = Object.fromEntries(r.messages.map(x => [x.ref, x]));
+  assert.equal(by.a.state, 'delivered'); assert.equal(by.b.state, 'failed'); assert.equal(by.b.replaced, true);
+});
+test('템플릿 목록', async () => {
+  const r = await (await call('/templates')).json();
+  assert.deepEqual(r.templates[0].variables, ['이름', '점수']);
+});
+test('CORS', async () => {
+  const r = await fetch(base + '/send', { method: 'OPTIONS', headers: { Origin: 'http://tauri.localhost' } });
+  assert.equal(r.status, 204); assert.equal(r.headers.get('access-control-allow-origin'), 'http://tauri.localhost');
+});

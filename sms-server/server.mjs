@@ -1,0 +1,206 @@
+// 5CIENCE 발송 서버 (솔라피 알림톡·문자)
+// - Railway(고정 IP)에서 돌리는 걸 전제로 해요. 솔라피 API 키는 허용 IP가 있어야 해서 Supabase Edge Function에서는 못 써요.
+// - 의존 패키지 없음: Node 20 이상만 있으면 `node server.mjs`로 떠요.
+// - 운영실 앱은 '발송 서버 주소'(app_settings.messaging.server)로만 이 서버를 찾아요. 주소만 바꾸면 어디서든 돌아가요.
+//
+// 환경 변수 (Railway Variables에만 넣고, 저장소·앱에는 절대 넣지 않아요)
+//   SOLAPI_API_KEY, SOLAPI_API_SECRET   솔라피 API 키 (권한: 메시지 발송 + 조회만)
+//   SOLAPI_PFID                          카카오 채널 pfId (KA01PF…)
+//   SOLAPI_SENDER                        솔라피에 등록된 발신번호 (알림톡 실패 시 문자도 이 번호)
+//   SUPABASE_URL, SUPABASE_ANON_KEY      로그인 확인용 (앱과 같은 주소·공개 키)
+//   PORT                                 Railway가 넣어 줘요 (기본 8080)
+//   ALLOWED_ORIGINS                      (선택) 쉼표로 구분한 허용 출처. 비우면 모두 허용(로그인 토큰으로 막아요)
+//   SOLAPI_BASE                          (테스트용) 기본 https://api.solapi.com
+//   DRY_RUN=1                            (선택) 솔라피로 보내지 않고 접수된 척만 해요. 연결 점검용
+//
+// 요청 (모두 Authorization: Bearer <운영실 로그인 토큰>, 관리자만)
+//   GET  /health                 → 준비 상태 (토큰 없이도 돼요, 비밀 값은 안 보여요)
+//   GET  /templates              → 솔라피에 승인된 알림톡 템플릿 목록
+//   POST /send                   → { channel: "ata"|"sms", messages: [{ ref, to, text?, templateId?, variables?, subject? }] }
+//   GET  /status?groupId=G4V…    → 보낸 묶음의 건별 결과(성공·실패·문자 대체)
+import { createServer } from 'node:http';
+import { createHmac, randomBytes } from 'node:crypto';
+
+const env = k => (process.env[k] || '').trim();
+const CFG = {
+  key: env('SOLAPI_API_KEY'), secret: env('SOLAPI_API_SECRET'), pfId: env('SOLAPI_PFID'), sender: env('SOLAPI_SENDER').replace(/\D/g, ''),
+  supabaseUrl: env('SUPABASE_URL').replace(/\/+$/, ''), anonKey: env('SUPABASE_ANON_KEY'),
+  base: (env('SOLAPI_BASE') || 'https://api.solapi.com').replace(/\/+$/, ''),
+  origins: env('ALLOWED_ORIGINS').split(',').map(s => s.trim()).filter(Boolean),
+  dryRun: env('DRY_RUN') === '1', port: +env('PORT') || 8080,
+};
+const VERSION = '1.0.0';
+const MAX_MESSAGES = 1000;
+
+/* ---------- 솔라피 ---------- */
+function solapiAuth() {
+  const date = new Date().toISOString(), salt = randomBytes(16).toString('hex');
+  const signature = createHmac('sha256', CFG.secret).update(date + salt).digest('hex');
+  return `HMAC-SHA256 apiKey=${CFG.key}, date=${date}, salt=${salt}, signature=${signature}`;
+}
+async function solapi(method, path, body) {
+  const r = await fetch(CFG.base + path, {
+    method, headers: { Authorization: solapiAuth(), 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+  });
+  const text = await r.text();
+  let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  if (!r.ok) {
+    const msg = data?.errorMessage || data?.message || text || `솔라피 응답 ${r.status}`;
+    const e = new Error(explainSolapi(data?.errorCode, msg)); e.status = 502; e.code = data?.errorCode; throw e;
+  }
+  return data;
+}
+function explainSolapi(code, msg) {
+  if (/IP/i.test(code || '') || /허용되지 않은 IP|not allowed ip|whitelist/i.test(msg)) return `솔라피가 이 서버 IP를 막았어요. 솔라피 API 키의 허용 IP에 Railway 고정 IP를 넣어 주세요. (${msg})`;
+  if (/InvalidApiKey|Unauthorized|SignatureDoesNotMatch/i.test(code || '')) return `솔라피 API 키·시크릿이 맞지 않아요. (${msg})`;
+  if (/Forbidden|Permission/i.test(code || '')) return `이 API 키에 필요한 권한이 없어요. 키 권한에 '메시지 발송'과 '조회'를 켜 주세요. (${msg})`;
+  return msg;
+}
+
+/* ---------- 로그인 확인: 운영실 관리자만 ---------- */
+const authCache = new Map(); // token → { until, user }
+async function requireAdmin(req) {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) throw httpError(401, '로그인이 필요해요');
+  const hit = authCache.get(token);
+  if (hit && hit.until > Date.now()) return hit.user;
+  if (!CFG.supabaseUrl || !CFG.anonKey) throw httpError(503, '발송 서버에 SUPABASE_URL·SUPABASE_ANON_KEY가 설정되지 않았어요');
+  const h = { apikey: CFG.anonKey, Authorization: `Bearer ${token}` };
+  const u = await fetch(`${CFG.supabaseUrl}/auth/v1/user`, { headers: h, signal: AbortSignal.timeout(10000) });
+  if (!u.ok) throw httpError(401, '로그인이 만료됐어요. 다시 로그인해 주세요');
+  const user = await u.json();
+  const p = await fetch(`${CFG.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role,active,name`, { headers: h, signal: AbortSignal.timeout(10000) });
+  const me = p.ok ? (await p.json())[0] : null;
+  if (!me || me.role !== 'admin' || me.active === false) throw httpError(403, '관리자만 보낼 수 있어요');
+  const who = { id: user.id, name: me.name || '' };
+  authCache.set(token, { until: Date.now() + 60_000, user: who });
+  if (authCache.size > 200) authCache.delete(authCache.keys().next().value);
+  return who;
+}
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+/* ---------- 상태 ---------- */
+function missing() {
+  const m = [];
+  if (!CFG.dryRun) { if (!CFG.key) m.push('SOLAPI_API_KEY'); if (!CFG.secret) m.push('SOLAPI_API_SECRET'); }
+  if (!CFG.sender) m.push('SOLAPI_SENDER');
+  if (!CFG.supabaseUrl) m.push('SUPABASE_URL'); if (!CFG.anonKey) m.push('SUPABASE_ANON_KEY');
+  return m;
+}
+function health() {
+  const miss = missing();
+  return { ok: true, version: VERSION, ready: !miss.length, missing: miss, alimtalk: !!CFG.pfId, dryRun: CFG.dryRun,
+    sender: CFG.sender ? CFG.sender.replace(/^(\d{3})\d+(\d{4})$/, '$1-****-$2') : '' };
+}
+
+/* ---------- 보내기 ---------- */
+const digits = v => String(v ?? '').replace(/\D/g, '');
+function buildMessages(channel, list) {
+  if (!Array.isArray(list) || !list.length) throw httpError(400, '보낼 메시지가 없어요');
+  if (list.length > MAX_MESSAGES) throw httpError(400, `한 번에 ${MAX_MESSAGES}건까지 보낼 수 있어요`);
+  if (channel === 'ata' && !CFG.pfId) throw httpError(400, '발송 서버에 카카오 채널(SOLAPI_PFID)이 설정되지 않았어요');
+  const bad = [], out = [];
+  list.forEach((m, i) => {
+    const ref = String(m?.ref ?? i).slice(0, 100), to = digits(m?.to);
+    if (!/^0\d{8,10}$/.test(to)) { bad.push({ ref, ok: false, statusMessage: '전화번호가 올바르지 않아요' }); return; }
+    const msg = { to, from: CFG.sender, customFields: { ref } };
+    if (channel === 'ata') {
+      if (!m.templateId) { bad.push({ ref, ok: false, statusMessage: '알림톡 템플릿이 정해지지 않았어요' }); return; }
+      const variables = {};
+      Object.entries(m.variables || {}).forEach(([k, v]) => { const key = /^#\{.+\}$/.test(k) ? k : `#{${k}}`; variables[key] = String(v ?? ''); });
+      msg.kakaoOptions = { pfId: CFG.pfId, templateId: String(m.templateId), variables, disableSms: !!m.disableSms };
+    } else {
+      const text = String(m.text ?? '').trim();
+      if (!text) { bad.push({ ref, ok: false, statusMessage: '문자 내용이 비어 있어요' }); return; }
+      msg.text = text;
+      if (m.subject) msg.subject = String(m.subject).slice(0, 40);
+    }
+    out.push(msg);
+  });
+  return { out, bad };
+}
+async function send(body) {
+  const channel = body?.channel === 'sms' ? 'sms' : 'ata';
+  const { out, bad } = buildMessages(channel, body?.messages);
+  if (!out.length) return { groupId: null, channel, results: bad, count: { total: bad.length, registered: 0, failed: bad.length } };
+  let data;
+  if (CFG.dryRun) {
+    data = { groupInfo: { _id: 'DRYRUN' + Date.now() }, failedMessageList: [],
+      messageList: out.map((m, i) => ({ messageId: `DRY${i}`, statusCode: '2000', statusMessage: '정상 접수(시험 모드, 실제로 보내지 않음)', customFields: m.customFields })) };
+  } else {
+    data = await solapi('POST', '/messages/v4/send-many/detail', { messages: out, showMessageList: true, allowDuplicates: true });
+  }
+  const results = [...bad];
+  (data.messageList || []).forEach(m => results.push({ ref: m.customFields?.ref, ok: String(m.statusCode) === '2000', messageId: m.messageId, statusCode: String(m.statusCode || ''), statusMessage: m.statusMessage || '' }));
+  (data.failedMessageList || []).forEach(m => results.push({ ref: m.customFields?.ref, ok: false, messageId: m.messageId, statusCode: String(m.statusCode || ''), statusMessage: m.statusMessage || '접수 실패' }));
+  const seen = new Set(results.map(r => r.ref));
+  out.forEach(m => { if (!seen.has(m.customFields.ref)) results.push({ ref: m.customFields.ref, ok: false, statusMessage: '솔라피 응답에 결과가 없어요. 솔라피 콘솔에서 확인해 주세요' }); });
+  const gid = data.groupInfo?._id || data.groupInfo?.groupId || data.groupId || null;
+  return { groupId: gid, channel, dryRun: CFG.dryRun, results, count: { total: results.length, registered: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length } };
+}
+const STATUS = { '2000': '접수됨', '3000': '보내는 중', '4000': '도착' };
+async function status(groupId) {
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(groupId || '')) throw httpError(400, 'groupId가 필요해요');
+  if (CFG.dryRun || groupId.startsWith('DRYRUN')) return { groupId, messages: [], dryRun: true };
+  const data = await solapi('GET', `/messages/v4/list?groupId=${encodeURIComponent(groupId)}&limit=1000`);
+  const list = Array.isArray(data.messageList) ? data.messageList : Object.values(data.messageList || {});
+  return { groupId, messages: list.map(m => {
+    const code = String(m.statusCode || ''), done = code === '4000', pending = code === '2000' || code === '3000';
+    return { ref: m.customFields?.ref, messageId: m.messageId || m._id, to: m.to, type: m.type, statusCode: code,
+      state: done ? 'delivered' : pending ? 'pending' : 'failed', replaced: !!m.replacement,
+      statusMessage: STATUS[code] || m.statusMessage || m.reason || code };
+  }) };
+}
+
+/* ---------- HTTP ---------- */
+function cors(req, res) {
+  const o = req.headers.origin;
+  if (o && (!CFG.origins.length || CFG.origins.includes(o))) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin'); }
+  res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Max-Age', '600');
+}
+const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+async function readJson(req) {
+  let size = 0; const chunks = [];
+  for await (const c of req) { size += c.length; if (size > 2_000_000) throw httpError(413, '요청이 너무 커요'); chunks.push(c); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw httpError(400, '요청 형식이 잘못됐어요'); }
+}
+const needReady = () => { const m = missing(); if (m.length) throw httpError(503, `발송 서버 설정이 덜 됐어요: ${m.join(', ')}`); };
+
+export const server = createServer(async (req, res) => {
+  cors(req, res);
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return json(res, 200, health());
+    if (req.method === 'GET' && url.pathname === '/templates') {
+      await requireAdmin(req); needReady();
+      if (CFG.dryRun && !CFG.key) return json(res, 200, { templates: [] });
+      const q = CFG.pfId ? `?channelId=${encodeURIComponent(CFG.pfId)}` : '';
+      const data = await solapi('GET', `/kakao/v2/templates/sendable${q}`);
+      const list = Array.isArray(data) ? data : data.templateList || data.list || [];
+      return json(res, 200, { templates: list.map(t => ({ templateId: t.templateId, name: t.name, content: t.content, variables: (t.variables || []).map(v => v.name), buttons: t.buttons || [] })) });
+    }
+    if (req.method === 'POST' && url.pathname === '/send') {
+      const who = await requireAdmin(req); needReady();
+      const body = await readJson(req);
+      const r = await send(body);
+      console.log(`[send] ${new Date().toISOString()} by=${who.id} channel=${r.channel} total=${r.count.total} ok=${r.count.registered} group=${r.groupId}${r.dryRun ? ' (dry-run)' : ''}`);
+      return json(res, 200, r);
+    }
+    if (req.method === 'GET' && url.pathname === '/status') {
+      await requireAdmin(req); needReady();
+      return json(res, 200, await status(url.searchParams.get('groupId')));
+    }
+    json(res, 404, { error: '없는 주소예요' });
+  } catch (e) {
+    if (!e.status || e.status >= 500) console.error('[error]', e.message);
+    json(res, e.status || 500, { error: e.message || '발송 서버 오류', code: e.code });
+  }
+});
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  server.listen(CFG.port, () => console.log(`5CIENCE 발송 서버 v${VERSION} :${CFG.port} ${JSON.stringify(health())}`));
+}
