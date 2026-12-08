@@ -3930,7 +3930,7 @@ function appOnlyPage() {
     <p class="help">처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 설치 뒤에는 앱이 알아서 새 버전으로 바뀌어요.</p>
   </div></div>`;
 }
-/* 설치형 앱 업데이트: 켤 때와 30분마다 GitHub Releases를 확인해요.
+/* 설치형 앱 업데이트: 켤 때, 5분마다, 창으로 돌아올 때 GitHub Releases를 확인해요.
    새 버전이 있으면 위쪽 막대에 '업데이트' 표시가 뜨고, 누르면 바뀐 점을 보여 준 뒤 서명을 확인해 설치해요.
    설치 뒤 다시 켜지면 '이번에 바뀐 점'을 한 번 보여 줘요. */
 let APP_UPDATE = null, APP_UPDATE_ASKED = '';
@@ -3950,8 +3950,10 @@ async function askUpdate() {
   toast('새 버전을 내려받는 중이에요…', 60000);
   try { await DESK.invoke('app_update_install'); } catch (e) { toast(String(e?.message || e), 5000); }
 }
+let UPD_BUSY = false, UPD_LAST = 0;
 async function checkUpdate() {
-  let u; try { u = await DESK.invoke('app_update_check'); } catch (e) { return; }   // 인터넷이 없거나 릴리스가 없으면 조용히 넘어가요
+  if (UPD_BUSY) return; UPD_BUSY = true; UPD_LAST = Date.now();
+  let u; try { u = await DESK.invoke('app_update_check'); } catch (e) { return; } finally { UPD_BUSY = false; }   // 인터넷이 없거나 릴리스가 없으면 조용히 넘어가요
   APP_UPDATE = u || null; drawUpdateBadge();
   if (u && APP_UPDATE_ASKED !== u.version) { APP_UPDATE_ASKED = u.version; askUpdate(); }   // 버전마다 한 번만 먼저 물어요
 }
@@ -3965,7 +3967,9 @@ async function showWhatsNew() {
 }
 if (DESK && !REPORT_TOKEN && !MONTH_TOKEN) {
   setTimeout(() => { showWhatsNew(); checkUpdate(); }, 1500);
-  setInterval(checkUpdate, 30 * 60 * 1000);
+  setInterval(checkUpdate, 5 * 60 * 1000);   // 켜 둔 동안 5분마다
+  const again = () => { if (document.visibilityState === 'visible' && Date.now() - UPD_LAST > 60 * 1000) checkUpdate(); };
+  window.addEventListener('focus', again); document.addEventListener('visibilitychange', again);   // 창으로 돌아오면 바로 (1분에 한 번까지)
 }
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
 else if (MONTH_TOKEN) monthlyPage();   // 학부모용 월말 종합 평가 링크
