@@ -62,7 +62,7 @@ supabase/README.md          Supabase·구글 드라이브 설정 방법
 | #grades → /반 → /r/회차 | 반별 성적, 답안 입력, 문항 통계 | gradesView, classView, roundView, questionStats |
 | #attend/반/날짜 | 출결 | attGate, attList, attClass |
 | #clinic | 클리닉 일정·예약·참석·안내 문자 | clinicGate, clinicView |
-| #scan → #scan/<반> → #scan/r/<회차> | OMR 답안지 인쇄(인식 코드 포함)·사진/PDF 인식·확인·results 저장 | scanList, scanClass, scanRound, OMR(인식 엔진) |
+| #scan → #scan/<반> → #scan/r/<회차> | OMR 답안지 인쇄(A5 가로 양면, 인식 코드·전화번호 뒤 8자리 칸, DB 017 omr_match_phones)·사진/PDF 인식·확인·results 저장 | scanList, scanClass, scanRound, OMR(인식 엔진) |
 | #sms(/회차) | 공지사항 발송(템플릿 7종: 수업 종합 리포트·월말 종합 평가 포함, 문자/복사) | smsView, NOTICE_TPL, buildNotice |
 | ?m=<token> | 학부모용 월말 종합 평가(로그인 없음) | monthlyPage, monthUrl |
 | #export | 기간 지정 엑셀(출결, 출결 요약, 성적, 문항별 답안, 클리닉, 문자 기록, 명부) | exportView |
