@@ -255,7 +255,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
       const data = await solapi('GET', `/kakao/v2/templates/sendable${q}`);
       const list = Array.isArray(data) ? data : data.templateList || data.list || [];
       console.log(`[점검] 솔라피 연결 정상: 보낼 수 있는 알림톡 템플릿 ${list.length}개`);
-      for (const t of list) console.log(`[점검] 템플릿 ${t.templateId} '${t.name}' 변수 [${(t.variables || []).map(v => v.name).join(', ')}] 버튼 ${JSON.stringify((t.buttons || []).map(b => ({ type: b.buttonType, name: b.buttonName, mo: b.linkMo, pc: b.linkPc })))} 강조 ${t.emphasizeType || '-'} 상태 ${t.status || ''}`);
+      for (const t of list) console.log(`[점검] 템플릿 ${t.templateId} '${t.name}' 변수 [${(t.variables || []).map(v => v.name).join(', ')}] 버튼 ${JSON.stringify((t.buttons || []).map(b => ({ type: b.buttonType, name: b.buttonName, mo: b.linkMo, pc: b.linkPc })))} 강조 ${t.emphasizeType || '-'} 상태 ${t.status || ''} 본문 ${JSON.stringify(t.content || '')}`);
     } catch (e) { console.warn(`[점검] 솔라피 연결 실패: ${e.message}`); }
     try { const b = await solapi('GET', '/cash/v1/balance'); console.log(`[점검] 솔라피 잔액: ${b.balance ?? '?'}원, 포인트 ${b.point ?? 0}`); }
     catch (e) { console.warn(`[점검] 잔액 조회 실패: ${e.message}`); }
