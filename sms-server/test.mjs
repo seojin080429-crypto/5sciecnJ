@@ -94,3 +94,12 @@ test('알림톡 템플릿 변수 점검: 빠진 변수·버튼 주소', async ()
   assert.match(bad.find(b => b.ref === 'b').statusMessage, /리포트링크/);
   assert.match(bad.find(b => b.ref === 'c').statusMessage, /버튼/);
 });
+
+test('버튼에만 있는 링크 변수는 보낸 링크로 채워요', async () => {
+  const { fitTemplate } = await import('./server.mjs');
+  const info = { variables: [{ name: '#{이름}' }, { name: '#{코드}' }, { name: '#{리포트링크}' }], buttons: [{ buttonType: 'WL', linkMo: 'https://#{리포트링크}' }] };
+  const bad = [];
+  const ok = await fitTemplate([{ to: '01012345678', customFields: { ref: 'a' }, kakaoOptions: { templateId: 'T', variables: { '#{이름}': '홍', '#{코드}': 'https://x.io/?r=1' } } }], bad, async () => info);
+  assert.equal(bad.length, 0);
+  assert.equal(ok[0].kakaoOptions.variables['#{리포트링크}'], 'x.io/?r=1');
+});

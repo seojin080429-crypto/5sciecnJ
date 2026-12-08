@@ -140,6 +140,10 @@ export async function fitTemplate(msgs, bad, getInfo = templateInfo) {
     let info = null; try { info = await getInfo(ko.templateId); } catch {}
     if (!info) { ok.push(m); continue; }
     const need = (info.variables || []).map(v => /^#\{.+\}$/.test(v.name) ? v.name : `#{${v.name}}`);
+    // 버튼 주소에만 있는 변수(본문엔 없음)는 앱이 모를 수 있어요 → 보낸 값 중 링크(https://…)가 하나면 그걸 써요
+    const inButtons = new Set((info.buttons || []).flatMap(b => [b.linkMo, b.linkPc, b.linkAnd, b.linkIos]).filter(Boolean).flatMap(l => [...String(l).matchAll(/#\{[^}]+\}/g)].map(x => x[0])));
+    const urls = [...new Set(Object.values(ko.variables).map(v => String(v).trim()).filter(v => /^https?:\/\/\S+$/i.test(v)))];
+    for (const n of need) if (!(n in ko.variables) && inButtons.has(n) && urls.length === 1) ko.variables[n] = urls[0];
     const missing = need.filter(n => !(n in ko.variables));
     if (missing.length) { bad.push({ ref: m.customFields.ref, ok: false, statusMessage: `알림톡 변수 ${missing.join(', ')}에 넣을 값이 없어요. '발송 설정'에서 템플릿을 다시 고르고 값을 정해 주세요` }); continue; }
     let empty = '';
