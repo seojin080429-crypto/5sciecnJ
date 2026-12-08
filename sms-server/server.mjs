@@ -120,9 +120,47 @@ function buildMessages(channel, list) {
   });
   return { out, bad };
 }
+// 승인된 알림톡 템플릿 정보 (변수·버튼). 5분 동안 기억해요
+let tplCache = { until: 0, map: new Map() };
+async function templateInfo(id) {
+  if (CFG.dryRun && !CFG.key) return null;
+  if (tplCache.until < Date.now()) {
+    const q = CFG.pfId ? `?channelId=${encodeURIComponent(CFG.pfId)}` : '';
+    const data = await solapi('GET', `/kakao/v2/templates/sendable${q}`);
+    const list = Array.isArray(data) ? data : data.templateList || data.list || [];
+    tplCache = { until: Date.now() + 300_000, map: new Map(list.map(t => [t.templateId, t])) };
+  }
+  return tplCache.map.get(id) || null;
+}
+// 템플릿에 맞춰 변수 점검: 빠진 변수는 실패로, 버튼 주소가 https://#{변수} 이면 값의 https:// 를 떼요
+export async function fitTemplate(msgs, bad, getInfo = templateInfo) {
+  const ok = [];
+  for (const m of msgs) {
+    const ko = m.kakaoOptions; if (!ko) { ok.push(m); continue; }
+    let info = null; try { info = await getInfo(ko.templateId); } catch {}
+    if (!info) { ok.push(m); continue; }
+    const need = (info.variables || []).map(v => /^#\{.+\}$/.test(v.name) ? v.name : `#{${v.name}}`);
+    const missing = need.filter(n => !(n in ko.variables));
+    if (missing.length) { bad.push({ ref: m.customFields.ref, ok: false, statusMessage: `알림톡 변수 ${missing.join(', ')}에 넣을 값이 없어요. '발송 설정'에서 템플릿을 다시 고르고 값을 정해 주세요` }); continue; }
+    let empty = '';
+    for (const b of info.buttons || []) for (const link of [b.linkMo, b.linkPc, b.linkAnd, b.linkIos]) {
+      if (!link) continue;
+      for (const [, name] of String(link).matchAll(/(#\{[^}]+\})/g)) {
+        const key = name;
+        if (/^https?:\/\/#\{/.test(link) && link.indexOf(key) === link.indexOf('#{')) ko.variables[key] = String(ko.variables[key] ?? '').replace(/^https?:\/\//i, '');
+        const v = String(ko.variables[key] ?? '').trim();
+        if (!v || v === '-') empty = key;
+      }
+    }
+    if (empty) { bad.push({ ref: m.customFields.ref, ok: false, statusMessage: `버튼 주소에 쓰는 ${empty} 값이 비어 있어요. '발송 설정'에서 링크로 정해 주세요` }); continue; }
+    ok.push(m);
+  }
+  return ok;
+}
 async function send(body) {
   const channel = body?.channel === 'sms' ? 'sms' : 'ata';
-  const { out, bad } = buildMessages(channel, body?.messages);
+  const built = buildMessages(channel, body?.messages), bad = built.bad;
+  const out = channel === 'ata' ? await fitTemplate(built.out, bad) : built.out;
   if (!out.length) return { groupId: null, channel, results: bad, count: { total: bad.length, registered: 0, failed: bad.length } };
   let data;
   if (CFG.dryRun) {

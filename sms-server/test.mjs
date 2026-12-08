@@ -10,7 +10,7 @@ const fake = createServer(async (req, res) => {
   const send = (s, o) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
   if (req.url === '/auth/v1/user') return req.headers.authorization === 'Bearer admin' || req.headers.authorization === 'Bearer ta' ? send(200, { id: req.headers.authorization.slice(7) + '-id' }) : send(401, {});
   if (req.url.startsWith('/rest/v1/profiles')) return send(200, [{ role: req.url.includes('admin-id') ? 'admin' : 'ta', active: true }]);
-  seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null });
+  if (!req.url.startsWith('/kakao/v2/templates')) seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null });
   if (req.url === '/messages/v4/send-many/detail') {
     const msgs = JSON.parse(body).messages;
     return send(200, { groupInfo: { _id: 'G4V20261208TEST' },
@@ -46,7 +46,7 @@ test('알림톡: 변수·pfId·발신번호·서명', async () => {
   seen.length = 0;
   const r = await (await call('/send', { body: { channel: 'ata', messages: [
     { ref: 'a', to: '010-1234-5678', templateId: 'KA01TP1', variables: { 이름: '홍길동', '#{점수}': 85 } },
-    { ref: 'b', to: '01000000000', templateId: 'KA01TP1', variables: {} },
+    { ref: 'b', to: '01000000000', templateId: 'KA01TP1', variables: { 이름: '김', 점수: 1 } },
     { ref: 'c', to: '123', templateId: 'KA01TP1' }] } })).json();
   assert.equal(r.groupId, 'G4V20261208TEST');
   const m = seen[0].body.messages;
@@ -77,4 +77,20 @@ test('템플릿 목록', async () => {
 test('CORS', async () => {
   const r = await fetch(base + '/send', { method: 'OPTIONS', headers: { Origin: 'http://tauri.localhost' } });
   assert.equal(r.status, 204); assert.equal(r.headers.get('access-control-allow-origin'), 'http://tauri.localhost');
+});
+
+test('알림톡 템플릿 변수 점검: 빠진 변수·버튼 주소', async () => {
+  const { fitTemplate } = await import('./server.mjs');
+  const info = { variables: [{ name: '#{이름}' }, { name: '#{리포트링크}' }], buttons: [{ buttonType: 'WL', linkMo: 'https://#{리포트링크}' }] };
+  const mk = (ref, variables) => ({ to: '01012345678', customFields: { ref }, kakaoOptions: { templateId: 'T', variables } });
+  const bad = [];
+  const ok = await fitTemplate([
+    mk('a', { '#{이름}': '홍길동', '#{리포트링크}': 'https://x.github.io/r?c=1' }),
+    mk('b', { '#{이름}': '홍길동' }),
+    mk('c', { '#{이름}': '홍길동', '#{리포트링크}': '-' }),
+  ], bad, async () => info);
+  assert.equal(ok.length, 1);
+  assert.equal(ok[0].kakaoOptions.variables['#{리포트링크}'], 'x.github.io/r?c=1');
+  assert.match(bad.find(b => b.ref === 'b').statusMessage, /리포트링크/);
+  assert.match(bad.find(b => b.ref === 'c').statusMessage, /버튼/);
 });

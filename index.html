@@ -3147,7 +3147,11 @@ function msgSettingsDialog(mcfg, startTpl) {
       const say = { none: ['주소를 넣어 주세요', 'bad'], down: [h.error, 'bad'], incomplete: [`연결은 됐지만 서버 설정이 덜 됐어요: ${(h.missing || []).join(', ')}`, 'bad'],
         dry: ['연결됐어요 (시험 모드: 실제로는 보내지 않아요)', 'ok'], ready: [`연결됐어요 · 발신번호 ${h.sender || '-'}${h.alimtalk ? '' : ' · 카카오 채널(pfId) 없음'}`, 'ok'] }[h.state];
       m.textContent = say[0]; m.className = 'msg ' + say[1];
-      if (h.state === 'ready' || h.state === 'dry') { try { approved = (await msgFetch(w, '/templates')).templates || []; if (approved.length) { m.textContent += ` · 승인된 알림톡 템플릿 ${approved.length}개`; draw(); } } catch (e) { m.textContent += ` · 템플릿 목록을 못 불러왔어요: ${e.message}`; } }
+      if (h.state === 'ready' || h.state === 'dry') { try { approved = (await msgFetch(w, '/templates')).templates || []; if (approved.length) { m.textContent += ` · 승인된 알림톡 템플릿 ${approved.length}개`;
+            // 저장된 본문이 솔라피 승인 본문과 다르면 승인 본문으로 맞춰요 (빠진 변수가 있으면 발송이 실패해요)
+            const fixed = Object.values(w.tpl).filter(mt => { const a = approved.find(x => x.templateId === mt.templateId); if (!a || !a.content || a.content === mt.content) return false; mt.content = a.content; return true; }).length;
+            if (fixed) m.textContent += ` · 템플릿 본문 ${fixed}개를 솔라피 승인 본문으로 고쳤어요. 새 변수 값을 고르고 저장해 주세요`;
+            draw(); } } catch (e) { m.textContent += ` · 템플릿 목록을 못 불러왔어요: ${e.message}`; } }
     };
     v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
     form.addEventListener('submit', async e => {
