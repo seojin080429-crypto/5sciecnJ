@@ -366,6 +366,9 @@ label.btn{cursor:pointer}
 .mr-cmp{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;font-size:14px;color:var(--ink-2)}
 .mr-hwbar{display:flex;height:10px;border-radius:999px;overflow:hidden;gap:2px;margin-bottom:12px}
 .mr-weak{margin:0 0 12px;font-size:14px;color:var(--ink-2)}.mr-weak b{color:var(--danger);font-weight:500}
+.mr-learn{white-space:pre-wrap}
+.mr-tbl td.num{white-space:nowrap}
+.rp-extra{margin:10px 0 0;font-size:14px;color:var(--ink-2);white-space:pre-wrap}.rp-extra b{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--ink-3);font-weight:400;margin-right:8px}
 .mr-cmt{margin:0;white-space:pre-wrap;line-height:1.7;font-size:15px}
 .mr-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .mr-days{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink-2)}
@@ -2866,6 +2869,7 @@ async function monthlyPage() {
   }
   const d = data, ac = d.academy || {};
   const [y, mo] = String(d.month).split('-').map(Number);
+  const lessons = (d.lessons || []).filter(l => l.learned || l.level);
   const att = d.attendance || [], hw = d.homework || [], tests = d.tests || [], cur = tests.filter(t => t.in_month), prev = tests.filter(t => !t.in_month);
   const pct = (a, b) => b ? Math.round(a / b * 100) : null;
   const mean = a => a.length ? a.reduce((p, q) => p + q, 0) / a.length : null;
@@ -2874,6 +2878,7 @@ async function monthlyPage() {
   const norm = t => !t.absent && t.score != null && +t.full > 0 ? 100 * t.score / t.full : null;
   const cNorm = t => t.avg != null && +t.full > 0 ? 100 * t.avg / t.full : null;
   const took = cur.filter(t => norm(t) != null);
+  const lvl = t => LEVEL[t.level] || LEVEL[autoLevel(cNorm(t))] || '-';
   const myAvg = mean(took.map(norm)), pAvg = mean(prev.map(norm).filter(v => v != null)), cAvg = mean(took.map(cNorm).filter(v => v != null));
   const diff = myAvg != null && pAvg != null ? myAvg - pAvg : null, vsCls = myAvg != null && cAvg != null ? myAvg - cAvg : null;
   const ranked = took.filter(t => t.rank && t.n), topPct = ranked.length ? Math.max(1, Math.round(mean(ranked.map(t => t.rank / t.n * 100)))) : null;
@@ -2922,9 +2927,10 @@ async function monthlyPage() {
       <p class="help" style="margin-top:12px">테스트 점수는 100점 만점으로 환산했어요. 기록이 없는 항목은 '-'로 나와요.</p>
     </section>
     ${d.comment ? card('선생님 한마디', ac.teacher ? esc(ac.teacher) + ' 선생님' : '', `<p class="mr-cmt">${esc(d.comment)}</p>`) : ''}
+    ${card('수업 기록', '오늘 배운 내용 · 복습 테스트 난이도', lessons.length ? tbl(['날짜', '주차', '배운 내용', '난이도'], lessons.map(l => `<tr><td class="num">${md(l.day)}</td><td class="num">${l.week ? l.week + '주차' : '-'}</td><td class="mr-learn">${esc(l.learned || '-')}</td><td>${LEVEL[l.level] || (cur.find(t => t.held_on === l.day) ? lvl(cur.find(t => t.held_on === l.day)) : '-')}</td></tr>`)) : '<p class="empty">이번 달 수업 기록이 아직 없어요.</p>')}
     ${card('출결', `기록 ${att.length}회`, att.length ? `<div class="mr-chips">${ATT.map(([k, l]) => cnt(k) ? `<span class="tag">${l} <b class="num">${cnt(k)}</b></span>` : '').join('')}</div>
       <div class="mr-days">${att.map(a => `<span class="mr-day" style="--c:${ATT_C[a.status] || 'var(--ink-3)'}"><i></i><span class="num">${md(a.day)}</span> ${esc(attLabel(a.status))}</span>`).join('')}</div>` : '<p class="empty">출결 기록이 없어요.</p>')}
-    ${card('복습 테스트', `${cur.length}회`, cur.length ? tbl(['날짜', '시험', '점수', '반 평균', '석차', ''], cur.map(t => `<tr><td class="num">${md(t.held_on)}</td><td>${esc(t.title || '')}</td><td class="num">${t.absent ? '결시' : t.score == null ? '-' : `<b>${fmtScore(+t.score)}</b> / ${fmtScore(+t.full)}`}</td><td class="num">${t.avg ?? '-'}</td><td class="num">${t.rank ? `${t.rank} / ${t.n}` : '-'}</td><td>${t.token && !t.absent && t.score != null ? `<a class="btn sm" href="${reportUrl(t.token)}">성적표 확인하기</a>` : ''}</td></tr>`)) : '<p class="empty">이번 달에 본 테스트가 없어요.</p>')}
+    ${card('복습 테스트', `${cur.length}회`, cur.length ? tbl(['날짜', '시험', '난이도', '점수', '반 평균', '석차', ''], cur.map(t => `<tr><td class="num">${md(t.held_on)}</td><td>${esc(t.title || '')}</td><td>${lvl(t)}</td><td class="num">${t.absent ? '결시' : t.score == null ? '-' : `<b>${fmtScore(+t.score)}</b> / ${fmtScore(+t.full)}`}</td><td class="num">${t.avg ?? '-'}</td><td class="num">${t.rank ? `${t.rank} / ${t.n}` : '-'}</td><td>${t.token && !t.absent && t.score != null ? `<a class="btn sm" href="${reportUrl(t.token)}">성적표 확인하기</a>` : ''}</td></tr>`)) : '<p class="empty">이번 달에 본 테스트가 없어요.</p>')}
     ${card('숙제 이행도', hw.length ? `양호 ${hwN('good')} · 미흡 ${hwN('poor')} · 미제출 ${hwN('missing')}` : '', hw.length ? `<div class="mr-hwbar">${['good', 'poor', 'missing'].map(k => hwN(k) ? `<i style="flex:${hwN(k)};background:${HW_ST[k][1]}" title="${HW_ST[k][0]} ${hwN(k)}"></i>` : '').join('')}</div>` + tbl(['날짜', '숙제', '이행도'], hw.map(h => `<tr><td class="num">${md(h.day)}</td><td>${esc(h.title)}</td><td>${hwPill(h)}</td></tr>`)) : '<p class="empty">숙제 기록이 없어요.</p>')}
     ${card('점수 추이', '최근 6개월 · 파란 선 = 내 점수, 점선 = 반 평균 (100점 환산)', scoreChart || '<p class="empty">테스트를 두 번 이상 보면 그래프가 나와요.</p>')}
     ${card('등수 추이', '반 석차 · 위로 갈수록 높은 등수', rankChart || '<p class="empty">테스트를 두 번 이상 보면 그래프가 나와요.</p>')}
@@ -2975,7 +2981,7 @@ async function reportPage() {
     <section class="card rp-hero">
       <p class="eyebrow">${esc(d.class || '')} · ${d.round_no}회차 · ${fmtDay(d.held_on)}</p>
       <h1 class="rp-title">${esc(d.student)}</h1>${sub ? `<p class="rp-sub">${esc(sub)}</p>` : ''}
-      <p class="rp-test">${esc(t.title || '')}</p>
+      <p class="rp-test">${esc(t.title || '')}</p><div id="rp-extra"></div>
       ${d.absent ? `<p class="rp-absent">이번 회차는 결시했어요. 다음 수업 때 보충 일정을 안내해 드릴게요.</p>` : `
       <div class="rp-score">
         <div><span>내 점수</span><b class="num">${fmtScore(d.score)}<small>/${fmtScore(full)}</small></b></div>
@@ -2995,6 +3001,12 @@ async function reportPage() {
     </div>
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}${tel ? `<a class="btn" href="tel:${tel}">문의 ${esc(fmtPhone(tel))}</a>` : ''}</footer>
   </div></div>`;
+  /* 그날 배운 내용·난이도 (DB 020이 없으면 조용히 건너뛰어요) */
+  sb.rpc('get_report_extra', { t: REPORT_TOKEN }).then(({ data: x }) => {
+    const box = document.getElementById('rp-extra'); if (!box) return;
+    const lv = LEVEL[x?.level] || (st.avg != null && full > 0 ? LEVEL[autoLevel(100 * st.avg / full)] : '');
+    box.innerHTML = (x?.learned ? `<p class="rp-extra"><b>오늘 배운 내용</b>${esc(x.learned)}</p>` : '') + (lv ? `<p class="rp-extra"><b>시험 난이도</b>${lv}${x?.level ? '' : ' (반 평균 기준)'}</p>` : '');
+  }, () => {});
   app.querySelector('.rp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
     app.querySelectorAll('.rp-tabs button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
     app.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab); });
@@ -3019,12 +3031,13 @@ async function loadReportSettings() {
 /* ---------- 관리자: 공지사항 발송 (템플릿 → 내용 → 받는 사람) ---------- */
 const NOTICE_TPL = [
   { id: 'combo', icon: 'book', name: '수업 종합 리포트', desc: '주차별 공지·출결·복습 테스트·숙제·개별 특이사항을 한 번에 보내요',
-    fields: [['day', '수업 날짜', 'date'], ['cround', '복습 테스트 (선택)', 'round0'], ['course', '과정명', 'text', '예: 통합과학 개념 완성'], ['notice', '주차별 공지', 'area', '예: 이번 주 배운 내용, 다음 주 숙제·준비물, 일정 안내']],
+    fields: [['day', '수업 날짜', 'date'], ['cround', '복습 테스트 (선택)', 'round0'], ['level', '복습 테스트 난이도', 'level'], ['course', '과정명', 'text', '예: 통합과학 개념 완성'], ['learned', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['notice', '주차별 공지', 'area', '예: 이번 주 배운 내용, 다음 주 숙제·준비물, 일정 안내']],
     title: v => `${v.이름} 학생 ${v.주차 ? v.주차 + '주차 ' : ''}피드백`,
     /* 새 형식(정서진 2026-12-09): [지점] [수업 이름] 과정명 n주차 피드백 → 학생 → 주차별 공지 → 출결·복습 테스트·숙제 이행도 → 개별 특이사항 → 월간 리포트 */
     body: v => [`[${v.지점}] [${v.수업명}] ${v.course || ''} ${v.주차 ? v.주차 + '주차 ' : ''}피드백`.replace(/\s+/g, ' '), '',
       `${v.이름} 학생의 ${v.주차 ? v.주차 + '주차 ' : ''}학습 결과를 안내드립니다.`, '',
       ...(String(v.notice || '').trim() ? ['■ 주차별 공지', String(v.notice).trim(), ''] : []),
+      ...(String(v.learned || '').trim() ? ['■ 오늘 배운 내용', String(v.learned).trim(), ''] : []),
       `■ 출결: ${v.출결 || '기록 없음'}`, `■ 복습 테스트: ${comboScore(v)}`, `■ 숙제 이행도: ${v.과제이행 || '기록 없음'}`, '',
       '■ 개별 특이사항', String(v.memo || '').trim() || '없음', '',
       '■ 월간 리포트 보기', `성적표 확인하기: ${v.월간링크 || ''}`],
@@ -3051,7 +3064,10 @@ const NOTICE_TPL = [
     fields: [['day', '날짜', 'date'], ['items', '준비물', 'area', '예: 계산기, 주기율표, 지난 시험지'], ['note', '참고', 'area']],
     title: v => `${v.이름} 학생 준비물 안내`, blocks: v => [['반', v.반], ['날짜', v.day && fmtDay(v.day)]], sections: v => [['준비물', v.items], ['참고', v.note]] },
 ];
-const comboScore = v => !v.시험 ? '없음' : v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '없음';
+const comboScore = v => (!v.시험 ? '없음' : v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '없음') + (v.시험 && v.난이도 ? ` · 난이도 ${v.난이도}` : '');
+/* 복습 테스트 난이도: 선생님이 고른 값, 없으면 반 평균(100점 환산)으로 자동 판정 */
+const LEVEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const autoLevel = p => p == null ? '' : p >= 80 ? 'easy' : p >= 60 ? 'normal' : 'hard';
 /* 지점 이름: '러셀 부천' → '부천 러셀' */
 const branchTag = cid => { const c = CLASSES.find(x => x.id === cid), b = c && BRANCHES.find(x => x.id === c.branch_id); if (!b) return ''; const m = /^러셀\s+(.+)$/.exec(b.name); return m ? `${m[1]} 러셀` : b.name; };
 function buildNotice(t, v, cfg) {
@@ -3282,6 +3298,8 @@ async function smsView(main, rid) {
     if (st.tpl === 'combo') return { 주차: st.cls && st.v.day ? weekOf(st.cls, st.v.day) : null,
       출결: s ? attLabel(st.day.att[s.id]) : '출석', 과제이행: s ? hwText(st.day.hw[s.id]) : '완료 (워크북 p.20~25)',
       지점: branchTag(st.cls), 수업명: CLASSES.find(c => c.id === st.cls)?.name || '', 과정: st.v.course || (st.cls ? termOf(st.cls) : ''),
+      난이도: LEVEL[st.v.level] || (() => { const f = st.test ? testPoints(st.test).reduce((a, b) => a + b, 0) : 0, sc = Object.values(st.res).filter(x => !x.absent && x.score != null).map(x => +x.score);
+        return f > 0 && sc.length ? LEVEL[autoLevel(100 * sc.reduce((a, b) => a + b, 0) / sc.length / f)] : ''; })(),
       memo: s ? st.memo[s.id] || '' : '수업 태도가 좋아요. 오답 정리를 꼼꼼히 해 주세요.', 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
     if (st.tpl === 'monthly') { const m = s ? st.mon[s.id] || {} : { 출석률: '100%', 과제율: '90%', 테스트평균: '85점' }, r = s && st.mr[s.id];
       return { 월이름: /^\d{4}-\d{2}$/.test(st.v.month || '') ? `${+st.v.month.slice(5)}월` : '이번 달', ...m, 링크: r ? monthUrl(r.token) : monthUrl('…') }; }
@@ -3304,6 +3322,7 @@ async function smsView(main, rid) {
     $('nfields').innerHTML = t.fields.map(([k, label, type, ph]) => {
       if (type === 'round') return `<label class="f">${label}<select data-k="round">${!st.cls ? '<option value="">받는 학생(반)을 먼저 골라 주세요</option>' : st.rounds.length ? st.rounds.map(r => `<option value="${r.id}"${r.id === st.v.round ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('') : '<option value="">이 반에 회차가 없어요</option>'}</select></label>`;
       if (type === 'round0') return `<label class="f">${label}<select data-k="${k}"><option value="">${st.cls ? '시험 결과 넣지 않음' : '받는 학생(반)을 먼저 골라 주세요'}</option>${st.rounds.map(r => `<option value="${r.id}"${r.id === st.v[k] ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('')}</select></label>`;
+      if (type === 'level') return `<label class="f">${label}<select data-k="${k}"><option value="">자동 (반 평균으로 판정)</option>${Object.entries(LEVEL).map(([v, l]) => `<option value="${v}"${st.v[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
       if (type === 'month') return `<label class="f">${label}<input data-k="${k}" type="month" value="${esc(st.v[k] || '')}" placeholder="2026-12" pattern="\\d{4}-\\d{2}"></label>`;
       if (type === 'area') return `<label class="f">${label}<textarea data-k="${k}" rows="2" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>`;
       return `<label class="f">${label}<input data-k="${k}" type="${type}" value="${esc(st.v[k] || '')}" placeholder="${esc(ph || '')}"></label>`;
@@ -3360,6 +3379,10 @@ async function smsView(main, rid) {
     try { st.memo = JSON.parse(localStorage.getItem(memoKey()) || '{}') || {}; } catch { st.memo = {}; }
     if (st.cls) { const c = localStorage.getItem('5c-course:' + st.cls); if (c != null && st.courseCls !== st.cls) { st.v.course = c; st.courseCls = st.cls; } else if (st.courseCls !== st.cls) { st.v.course = ''; st.courseCls = st.cls; } }
     if (!st.cls || !st.v.day) return;
+    const lk = st.cls + '|' + st.v.day;
+    if (st.lessonKey !== lk) { st.lessonKey = lk; st.v.learned = ''; st.v.level = '';
+      const { data: l } = await sb.from('lesson_logs').select('*').eq('class_id', st.cls).eq('day', st.v.day).maybeSingle();
+      if (l) { st.v.learned = l.learned || ''; st.v.level = l.test_level || ''; } }
     const [a, h] = await Promise.all([
       sb.from('attendance').select('student_id, status').eq('class_id', st.cls).eq('day', st.v.day),
       sb.from('homework_records').select('*').eq('class_id', st.cls).eq('day', st.v.day).order('title')]);
@@ -3415,7 +3438,8 @@ async function smsView(main, rid) {
       if (st.tpl === 'monthly') await loadMonth();
     } catch (e) { toast(e.message || '기록을 불러오지 못했어요', 4000); }
     if (!ok()) return;
-    if (fields) drawFields(); else { const sel = $('nfields').querySelector('[data-k=cround]'); if (sel) sel.value = st.v.cround; }
+    if (fields) drawFields(); else { const sel = $('nfields').querySelector('[data-k=cround]'); if (sel) sel.value = st.v.cround;
+      ['learned', 'level'].forEach(k => { const el = $('nfields').querySelector(`[data-k=${k}]`); if (el && el !== document.activeElement) el.value = st.v[k] || ''; }); }
     redraw();
   }
   $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; drawTpls(); loadRound(); });
@@ -3423,11 +3447,19 @@ async function smsView(main, rid) {
   $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
   $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value;
     if (k === 'course' && st.cls) try { localStorage.setItem('5c-course:' + st.cls, st.v.course); } catch {}
+    if ((k === 'learned' || k === 'level') && st.tpl === 'combo') saveLesson();
     if (k === 'round') loadRound();
     else if (k === 'cround') { st.croundSet = true; loadRound(false); }
     else if (k === 'day' && st.tpl === 'combo') { autoCround(); loadRound(false); }
     else if (k === 'month' && st.tpl === 'monthly') { if (/^\d{4}-\d{2}$/.test(st.v.month)) loadRound(false); }
     else redraw(); });
+  /* 오늘 배운 내용·난이도는 반·수업 날짜별로 저장해서 월간 리포트·성적표에 보여 줘요 (DB 020) */
+  let lessonTimer = 0, lessonWarned = false;
+  const saveLesson = () => { clearTimeout(lessonTimer); const cls = st.cls, day = st.v.day; if (!cls || !day) return;
+    lessonTimer = setTimeout(async () => {
+      const { error } = await sb.from('lesson_logs').upsert({ class_id: cls, day, week: weekOf(cls, day), learned: String(st.v.learned || '').trim() || null, test_level: st.v.level || null, updated_at: new Date().toISOString() }, { onConflict: 'class_id,day' });
+      if (error && !lessonWarned) { lessonWarned = true; toast('배운 내용·난이도를 저장하지 못했어요 (DB 변경 020 필요): ' + error.message, 5000); }
+    }, 700); };
   const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('복사했어요'); return true; } catch (x) { toast('복사하지 못했어요. 미리보기 글자를 길게 눌러 복사해 주세요.', 4000); return false; } };
   const markSent = async (entries, opt = {}) => {
     const valid=entries.filter(x=>x.ph);
