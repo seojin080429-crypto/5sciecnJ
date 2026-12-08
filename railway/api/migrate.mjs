@@ -25,6 +25,17 @@ const SKIP = new Set((process.env.MIGRATIONS_SKIP ?? '010_report_v3.sql').split(
 const lit = v => "'" + String(v).replace(/'/g, "''") + "'";
 const need = k => { const v = process.env[k]; if (!v) throw new Error(`환경 변수 ${k} 가 비어 있어요`); return v; };
 
+// 비밀값이 제대로 만들어졌는지 확인 (값은 찍지 않고 길이만). Railway 변수 함수가 안 풀렸으면 배포를 멈춰요
+export function checkSecrets(log = console.log) {
+  for (const k of ['JWT_SECRET', 'AUTHENTICATOR_PASSWORD', 'AUTH_DB_PASSWORD']) {
+    const v = process.env[k] ?? '';
+    if (!v) continue;
+    if (v.includes('${{') || v.includes('secret(')) throw new Error(`환경 변수 ${k} 가 풀리지 않았어요 (\${{…}} 그대로)`);
+    if (v.length < 24) throw new Error(`환경 변수 ${k} 가 너무 짧아요 (${v.length}자)`);
+    log(`비밀값 ${k}: ${v.length}자 확인`);
+  }
+}
+
 export async function bootstrap(client) {
   let sql = await readFile(path.join(here, 'bootstrap.sql'), 'utf8');
   sql = sql.replace('{{AUTHENTICATOR_PASSWORD}}', lit(need('AUTHENTICATOR_PASSWORD')))
@@ -33,6 +44,7 @@ export async function bootstrap(client) {
 }
 
 export async function migrate(client, { log = console.log } = {}) {
+  checkSecrets(log);
   await bootstrap(client);
   log('기본 설정(bootstrap) 완료');
 
