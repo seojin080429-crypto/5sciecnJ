@@ -677,6 +677,7 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .cp-veil.sheet .cp-pop{left:0;right:0;bottom:0;max-height:80vh;border-radius:18px 18px 0 0;animation:cpUp .18s ease-out}
 @keyframes cpUp{from{transform:translateY(30px);opacity:0}}
 .cp-veil.sheet .cp-grid{grid-template-columns:1fr 1fr}
+.cp-new{justify-self:start;border-style:dashed;color:var(--accent)}
 /* 날짜 고르기 캘린더 */
 .dp-trig .dp-ico{flex:none;width:17px;height:17px;color:var(--ink-3)}
 .dp-trig b{font-weight:400}
@@ -1999,7 +2000,7 @@ async function testsView(main, editId) {
     const st = { n: (x?.answers || []).length || 20, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5, units: Array.isArray(x?.units) ? [...x.units] : null };
     box.innerHTML = `<form class="card" id="tf" novalidate><h2 class="h2">${x?.id ? '시험지 수정' : '시험지 추가'}${x?.id && used[x.id] ? ` <small>이미 ${used[x.id]}개 회차에서 쓰고 있어요. 정답을 고치면 저장할 때 그 회차들을 다시 채점해요.</small>` : ''}</h2>
       <div class="row"><label class="f" style="grid-column:span 2">시험지 이름<input name="title" required value="${esc(x?.title || '')}" placeholder="예: 화학반응의 세계 복습 Test 4주차"></label>
-        <label class="f">과목<input name="subject" value="${esc(x?.subject || '')}" placeholder="예: 화학"></label>
+        <div class="f"><span>과목</span><input type="hidden" name="subject" value="${esc(x?.subject || '')}"></div>
         <label class="f">문항 수<input name="n" type="number" min="1" max="100" value="${st.n}"></label></div>
       <div class="row" style="margin-top:14px"><label class="f" style="grid-column:span 3">정답 한 번에 넣기 <input name="quick" class="mono" placeholder="예: 31425 24135 … (띄어쓰기는 무시해요. 두 자리 답이 있으면 쉼표로, 복수 정답은 2|4)" autocomplete="off"></label>
         <label class="f">객관식 선지<select name="choices">${[4, 5].map(c => `<option${c === st.choices ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
@@ -2010,6 +2011,7 @@ async function testsView(main, editId) {
       <div class="akey${st.units ? ' units' : ''}" id="akey"></div>
       <div class="bar"><button class="btn solid" id="tf-go">저장</button><button type="button" class="btn" id="tf-x">닫기</button><p class="msg" id="tf-msg" role="status"></p></div></form>`;
     const tf = document.getElementById('tf'), ak = document.getElementById('akey');
+    subjPicker(tf.subject, tests.map(t => t.subject));
     const msg = (t, k) => { const m = document.getElementById('tf-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
     const sync = () => { st.ans = [...ak.querySelectorAll('input[data-k]')].map(i => i.value.trim()); if (st.units) st.units = [...ak.querySelectorAll('input[data-u]')].map(i => i.value.trim()); if (st.pts) st.pts = [...ak.querySelectorAll('input[data-p]')].map(i => Number(i.value) || 0); };
     const total = () => st.pts ? st.pts.reduce((a, b) => a + (Number(b) || 0), 0) : 100;
@@ -3495,6 +3497,52 @@ function openClsPicker(sel, btn) {
   } else (pop.querySelector('.on') || pop.querySelector('[data-v]'))?.focus();
   pop.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
 }
+/* ---------- 과목 고르기: 직접 입력 대신 타일+검색 (시험지 등) ----------
+   목록 = 기본 과목 + 반에 지정된 과목 + 지금까지 쓴 과목(extra). 쓴 횟수가 많은 순. 목록에 없으면 검색어로 새 과목을 쓸 수 있어요. */
+const SUBJECTS_BASE = ['통합과학1', '통합과학2', '화학', '물질과 에너지', '화학 반응의 세계', '지구과학'];
+function subjList(extra = []) {
+  const n = new Map(), add = (v, k) => { v = String(v || '').trim(); if (v) n.set(v, (n.get(v) || 0) + k); };
+  SUBJECTS_BASE.forEach(v => add(v, 0)); CLASSES.forEach(c => add(c.subject, 1)); extra.forEach(v => add(v, 1));
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko')).map(x => x[0]);
+}
+function subjPicker(inp, extra = []) {
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'cp-trig'; btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-label', '과목 고르기');
+  const draw = () => { btn.innerHTML = (inp.value ? `<b>${esc(inp.value)}</b>` : '<span class="cp-ph">과목 고르기</span>') + CHEV; };
+  inp.after(btn); draw();
+  btn.addEventListener('click', e => { e.preventDefault(); openSubjPicker(inp, btn, subjList(extra), draw); });
+}
+function openSubjPicker(inp, btn, list, draw) {
+  if (CP_CLOSE) CP_CLOSE();
+  if (inp.value && !list.includes(inp.value)) list = [inp.value, ...list];
+  const veil = document.createElement('div'); veil.className = 'cp-veil';
+  veil.innerHTML = `<div class="cp-pop" role="dialog" aria-label="과목 고르기">
+    <div class="cp-q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" placeholder="과목 찾기 · 없으면 새로 쓰기" aria-label="과목 찾기" autocomplete="off"></div>
+    <div class="cp-body"><div class="cp-sp"><button type="button" class="cp-chip${inp.value ? '' : ' on'}" data-v="">과목 없음</button></div>
+      <section class="cp-g" style="--bc:var(--accent)"><h4><i></i>과목<small class="num">${list.length}</small></h4><div class="cp-grid">${list.map(v => `<button type="button" class="cp-opt${v === inp.value ? ' on' : ''}" data-v="${esc(v)}" data-s="${esc(v.replace(/\s/g, '').toLowerCase())}"><b>${esc(v)}</b></button>`).join('')}</div></section>
+      <button type="button" class="cp-chip cp-new" hidden></button></div></div>`;
+  document.body.appendChild(veil);
+  const pop = veil.firstElementChild, q = pop.querySelector('.cp-q input'), nb = pop.querySelector('.cp-new');
+  if (innerWidth >= 640) {
+    const r = btn.getBoundingClientRect(), w = Math.min(Math.max(r.width, 420), innerWidth - 24);
+    const below = innerHeight - r.bottom - 16, above = r.top - 16, down = below >= 320 || below >= above;
+    Object.assign(pop.style, { width: w + 'px', left: Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px', maxHeight: Math.min(520, down ? below : above) + 'px' });
+    if (down) pop.style.top = r.bottom + 6 + 'px'; else pop.style.bottom = innerHeight - r.top + 6 + 'px';
+  } else veil.classList.add('sheet');
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); btn.focus(); } };
+  const close = () => { veil.remove(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', close); window.removeEventListener('hashchange', close); CP_CLOSE = null; };
+  CP_CLOSE = close;
+  window.addEventListener('keydown', onKey, true); window.addEventListener('resize', close); window.addEventListener('hashchange', close);
+  const pick = v => { inp.value = v; draw(); inp.dispatchEvent(new Event('change', { bubbles: true })); close(); btn.focus(); };
+  veil.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) return pick(b.dataset.v); if (e.target === veil) close(); });
+  q.addEventListener('input', () => { const raw = q.value.trim().slice(0, 50), t = raw.replace(/\s/g, '').toLowerCase(), cho = /^[ㄱ-ㅎ]+$/.test(t);
+    pop.querySelectorAll('.cp-opt').forEach(o => o.hidden = !!t && !(o.dataset.s.includes(t) || (cho && choOf(o.dataset.s).includes(t))));
+    pop.querySelector('.cp-g').hidden = !pop.querySelector('.cp-opt:not([hidden])'); pop.querySelector('.cp-sp').hidden = !!t;
+    const exact = list.some(v => v.replace(/\s/g, '').toLowerCase() === t);
+    nb.hidden = !t || exact || cho; if (!nb.hidden) { nb.dataset.v = raw; nb.textContent = `+ '${raw}' 새 과목으로 쓰기`; } });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = pop.querySelector('.cp-opt:not([hidden])') || (!nb.hidden && nb); if (f) pick(f.dataset.v); } });
+  if (innerWidth >= 640) q.focus();
+  pop.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}
 new MutationObserver(() => document.querySelectorAll('select[data-cls]:not([data-cp])').forEach(clsPicker)).observe(document.documentElement, { childList: true, subtree: true });
 
 /* ---------- 날짜 고르기: 기본 날짜 칸 대신 캘린더 (input[type=date]에 자동 적용) ----------
@@ -4159,7 +4207,7 @@ function appOnlyPage() {
     <p class="help">처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 설치 뒤에는 앱이 알아서 새 버전으로 바뀌어요.</p>
   </div></div>`;
 }
-/* 설치형 앱 업데이트: 켤 때와 30분마다 GitHub Releases를 확인해요.
+/* 설치형 앱 업데이트: 켤 때, 5분마다, 창으로 돌아올 때 GitHub Releases를 확인해요.
    새 버전이 있으면 위쪽 막대에 '업데이트' 표시가 뜨고, 누르면 바뀐 점을 보여 준 뒤 서명을 확인해 설치해요.
    설치 뒤 다시 켜지면 '이번에 바뀐 점'을 한 번 보여 줘요. */
 let APP_UPDATE = null, APP_UPDATE_ASKED = '';
@@ -4179,8 +4227,10 @@ async function askUpdate() {
   toast('새 버전을 내려받는 중이에요…', 60000);
   try { await DESK.invoke('app_update_install'); } catch (e) { toast(String(e?.message || e), 5000); }
 }
+let UPD_BUSY = false, UPD_LAST = 0;
 async function checkUpdate() {
-  let u; try { u = await DESK.invoke('app_update_check'); } catch (e) { return; }   // 인터넷이 없거나 릴리스가 없으면 조용히 넘어가요
+  if (UPD_BUSY) return; UPD_BUSY = true; UPD_LAST = Date.now();
+  let u; try { u = await DESK.invoke('app_update_check'); } catch (e) { return; } finally { UPD_BUSY = false; }   // 인터넷이 없거나 릴리스가 없으면 조용히 넘어가요
   APP_UPDATE = u || null; drawUpdateBadge();
   if (u && APP_UPDATE_ASKED !== u.version) { APP_UPDATE_ASKED = u.version; askUpdate(); }   // 버전마다 한 번만 먼저 물어요
 }
@@ -4194,7 +4244,9 @@ async function showWhatsNew() {
 }
 if (DESK && !REPORT_TOKEN && !MONTH_TOKEN) {
   setTimeout(() => { showWhatsNew(); checkUpdate(); }, 1500);
-  setInterval(checkUpdate, 30 * 60 * 1000);
+  setInterval(checkUpdate, 5 * 60 * 1000);   // 켜 둔 동안 5분마다
+  const again = () => { if (document.visibilityState === 'visible' && Date.now() - UPD_LAST > 60 * 1000) checkUpdate(); };
+  window.addEventListener('focus', again); document.addEventListener('visibilitychange', again);   // 창으로 돌아오면 바로 (1분에 한 번까지)
 }
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
 else if (MONTH_TOKEN) monthlyPage();   // 학부모용 월말 종합 평가 링크
