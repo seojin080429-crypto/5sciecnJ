@@ -3031,13 +3031,13 @@ async function loadReportSettings() {
 /* ---------- 관리자: 공지사항 발송 (템플릿 → 내용 → 받는 사람) ---------- */
 const NOTICE_TPL = [
   { id: 'combo', icon: 'book', name: '수업 종합 리포트', desc: '주차별 공지·출결·복습 테스트·숙제·개별 특이사항을 한 번에 보내요',
-    fields: [['day', '수업 날짜', 'date'], ['cround', '복습 테스트 (선택)', 'round0'], ['level', '복습 테스트 난이도', 'level'], ['course', '과정명', 'text', '예: 통합과학 개념 완성'], ['learned', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['notice', '주차별 공지', 'area', '예: 이번 주 배운 내용, 다음 주 숙제·준비물, 일정 안내']],
+    fields: [['day', '수업 날짜', 'date'], ['cround', '복습 테스트 (선택)', 'round0'], ['level', '복습 테스트 난이도', 'level'], ['course', '과정명', 'text', '예: 통합과학 개념 완성'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['notice', '주차별 공지', 'area', '예: 이번 주 배운 내용, 다음 주 숙제·준비물, 일정 안내']],
     title: v => `${v.이름} 학생 ${v.주차 ? v.주차 + '주차 ' : ''}피드백`,
     /* 새 형식(정서진 2026-12-09): [지점] [수업 이름] 과정명 n주차 피드백 → 학생 → 주차별 공지 → 출결·복습 테스트·숙제 이행도 → 개별 특이사항 → 월간 리포트 */
     body: v => [`[${v.지점}] [${v.수업명}] ${v.course || ''} ${v.주차 ? v.주차 + '주차 ' : ''}피드백`.replace(/\s+/g, ' '), '',
       `${v.이름} 학생의 ${v.주차 ? v.주차 + '주차 ' : ''}학습 결과를 안내드립니다.`, '',
+      ...(String(v.content || '').trim() ? ['■ 오늘 배운 내용', String(v.content).trim(), ''] : []),
       ...(String(v.notice || '').trim() ? ['■ 주차별 공지', String(v.notice).trim(), ''] : []),
-      ...(String(v.learned || '').trim() ? ['■ 오늘 배운 내용', String(v.learned).trim(), ''] : []),
       `■ 출결: ${v.출결 || '기록 없음'}`, `■ 복습 테스트: ${comboScore(v)}`, `■ 숙제 이행도: ${v.과제이행 || '기록 없음'}`, '',
       '■ 개별 특이사항', String(v.memo || '').trim() || '없음', '',
       '■ 월간 리포트 보기', `성적표 확인하기: ${v.월간링크 || ''}`],
@@ -3380,9 +3380,9 @@ async function smsView(main, rid) {
     if (st.cls) { const c = localStorage.getItem('5c-course:' + st.cls); if (c != null && st.courseCls !== st.cls) { st.v.course = c; st.courseCls = st.cls; } else if (st.courseCls !== st.cls) { st.v.course = ''; st.courseCls = st.cls; } }
     if (!st.cls || !st.v.day) return;
     const lk = st.cls + '|' + st.v.day;
-    if (st.lessonKey !== lk) { st.lessonKey = lk; st.v.learned = ''; st.v.level = '';
+    if (st.lessonKey !== lk) { st.lessonKey = lk; st.v.content = ''; st.v.level = '';
       const { data: l } = await sb.from('lesson_logs').select('*').eq('class_id', st.cls).eq('day', st.v.day).maybeSingle();
-      if (l) { st.v.learned = l.learned || ''; st.v.level = l.test_level || ''; } }
+      if (l) { st.v.content = l.learned || ''; st.v.level = l.test_level || ''; } }
     const [a, h] = await Promise.all([
       sb.from('attendance').select('student_id, status').eq('class_id', st.cls).eq('day', st.v.day),
       sb.from('homework_records').select('*').eq('class_id', st.cls).eq('day', st.v.day).order('title')]);
@@ -3439,7 +3439,7 @@ async function smsView(main, rid) {
     } catch (e) { toast(e.message || '기록을 불러오지 못했어요', 4000); }
     if (!ok()) return;
     if (fields) drawFields(); else { const sel = $('nfields').querySelector('[data-k=cround]'); if (sel) sel.value = st.v.cround;
-      ['learned', 'level'].forEach(k => { const el = $('nfields').querySelector(`[data-k=${k}]`); if (el && el !== document.activeElement) el.value = st.v[k] || ''; }); }
+      ['content', 'level'].forEach(k => { const el = $('nfields').querySelector(`[data-k=${k}]`); if (el && el !== document.activeElement) el.value = st.v[k] || ''; }); }
     redraw();
   }
   $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; drawTpls(); loadRound(); });
@@ -3447,7 +3447,7 @@ async function smsView(main, rid) {
   $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
   $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value;
     if (k === 'course' && st.cls) try { localStorage.setItem('5c-course:' + st.cls, st.v.course); } catch {}
-    if ((k === 'learned' || k === 'level') && st.tpl === 'combo') saveLesson();
+    if ((k === 'content' || k === 'level') && st.tpl === 'combo') saveLesson();
     if (k === 'round') loadRound();
     else if (k === 'cround') { st.croundSet = true; loadRound(false); }
     else if (k === 'day' && st.tpl === 'combo') { autoCround(); loadRound(false); }
@@ -3457,7 +3457,7 @@ async function smsView(main, rid) {
   let lessonTimer = 0, lessonWarned = false;
   const saveLesson = () => { clearTimeout(lessonTimer); const cls = st.cls, day = st.v.day; if (!cls || !day) return;
     lessonTimer = setTimeout(async () => {
-      const { error } = await sb.from('lesson_logs').upsert({ class_id: cls, day, week: weekOf(cls, day), learned: String(st.v.learned || '').trim() || null, test_level: st.v.level || null, updated_at: new Date().toISOString() }, { onConflict: 'class_id,day' });
+      const { error } = await sb.from('lesson_logs').upsert({ class_id: cls, day, week: weekOf(cls, day), learned: String(st.v.content || '').trim() || null, test_level: st.v.level || null, updated_at: new Date().toISOString() }, { onConflict: 'class_id,day' });
       if (error && !lessonWarned) { lessonWarned = true; toast('배운 내용·난이도를 저장하지 못했어요 (DB 변경 020 필요): ' + error.message, 5000); }
     }, 700); };
   const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('복사했어요'); return true; } catch (x) { toast('복사하지 못했어요. 미리보기 글자를 길게 눌러 복사해 주세요.', 4000); return false; } };
