@@ -217,12 +217,14 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
       const data = await solapi('GET', `/kakao/v2/templates/sendable${q}`);
       const list = Array.isArray(data) ? data : data.templateList || data.list || [];
       console.log(`[점검] 솔라피 연결 정상: 보낼 수 있는 알림톡 템플릿 ${list.length}개`);
+      for (const t of list) console.log(`[점검] 템플릿 ${t.templateId} '${t.name}' 변수 [${(t.variables || []).map(v => v.name).join(', ')}] 버튼 ${JSON.stringify((t.buttons || []).map(b => ({ type: b.buttonType, name: b.buttonName, mo: b.linkMo, pc: b.linkPc })))} 강조 ${t.emphasizeType || '-'} 상태 ${t.status || ''}`);
     } catch (e) { console.warn(`[점검] 솔라피 연결 실패: ${e.message}`); }
     try { const b = await solapi('GET', '/cash/v1/balance'); console.log(`[점검] 솔라피 잔액: ${b.balance ?? '?'}원, 포인트 ${b.point ?? 0}`); }
     catch (e) { console.warn(`[점검] 잔액 조회 실패: ${e.message}`); }
     try {
       const d = await solapi('GET', '/messages/v4/list?limit=10');
       const list = Array.isArray(d.messageList) ? d.messageList : Object.values(d.messageList || {});
+      for (const m of list) console.log(`[점검] 최근 발송 변수 [${Object.keys(m.kakaoOptions?.variables || {}).join(', ')}] 값길이 [${Object.values(m.kakaoOptions?.variables || {}).map(v => String(v).length).join(', ')}] 버튼 ${JSON.stringify(m.kakaoOptions?.buttons || [])} 오류 ${m.log ? JSON.stringify(m.log).slice(-300) : ''}`);
       for (const m of list) console.log(`[점검] 최근 발송 ${m.dateCreated || ''} ${m.type} ${String(m.to || '').replace(/^(\d{3})\d+(\d{4})$/, '$1-****-$2')} 상태 ${m.statusCode} ${m.statusMessage || m.reason || ''}${m.replacement ? ' (문자 대체)' : ''} 템플릿 ${m.kakaoOptions?.templateId || '-'}`);
     } catch (e) { console.warn(`[점검] 최근 발송 조회 실패: ${e.message}`); }
   }, 2000).unref();
