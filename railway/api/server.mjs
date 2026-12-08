@@ -145,7 +145,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     if (e.code !== 'EAFNOSUPPORT' || host !== '::') throw e;
     server.listen(port, '0.0.0.0', () => console.log(`API 입구 서버: 0.0.0.0:${port}`));
   });
-  server.listen(port, host, () => console.log(`API 입구 서버: ${host} ${port}`));
+  server.listen(port, host, () => console.log(`API 입구 서버: ${host} ${port} · 공개 키(anon, 화면·앱용): ${anonKey()}`));
   // 시작하고 몇 초 뒤 내부망으로 auth·rest 가 닿는지 로그에 남겨요 (밖에서 못 볼 때 확인용)
   setTimeout(async () => {
     for (const [name, u] of [['auth', CFG.authUrl + '/health'], ['rest', CFG.restUrl + '/']]) {
