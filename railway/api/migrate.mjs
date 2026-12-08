@@ -97,7 +97,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     await client.connect();
     await migrate(client);
   } catch (e) {
-    console.error('마이그레이션 실패:', e.message);
+    console.error('마이그레이션 실패:', e.message || e.code || String(e), e.errors ? e.errors.map(x => x.message || x.code).join(' / ') : '');
     process.exitCode = 1;
   } finally {
     await client.end().catch(() => {});

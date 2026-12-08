@@ -6,7 +6,7 @@ Supabase 와 주소 모양이 같은 최소 구성을 Railway 에 올려요. 화
 
 | Railway 서비스 | 무엇 | 소스 |
 | --- | --- | --- |
-| `Postgres` | DB | Railway Postgres 템플릿 (17) |
+| `Postgres` | DB | Railway Postgres 템플릿 (18, 싱가포르). Supabase 17 → 18 로 옮겨요 |
 | `auth` | 로그인 서버 GoTrue | Docker 이미지 `supabase/gotrue:v2.199.0` |
 | `rest` | 자동 API PostgREST | Docker 이미지 `postgrest/postgrest:v14.1` |
 | `api` | 입구 서버 (공개 주소 하나) + 배포 때 마이그레이션 | 이 저장소, `railway/api/Dockerfile` |
