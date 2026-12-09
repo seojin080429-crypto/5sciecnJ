@@ -3421,6 +3421,14 @@ const ALIM_TPL = {
   '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '월간링크' } },
   '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '월간코드', 리포트링크: '월간링크' } },
 };
+/* 확인 코드는 개인 리포트 링크에만 있어야 해요. 승인 본문에 코드를 노출하는 옛 템플릿은 쓰지 않아요.
+   버튼 주소에만 쓰이는 코드 변수는 허용해요. 승인 본문을 임의로 수정하면 검수 내용과 달라지므로 문자로 대체해요. */
+function alimExposesReportCode(mt) {
+  const content = String(mt?.content || '');
+  return /(?:확인|리포트|성적표|월간)\s*코드\s*[:：]/.test(content)
+    || tplVars(content).some(n => /^(?:리포트코드|월간코드|확인코드|코드)$/.test(String(mt?.map?.[n] || n).replace(/\s+/g, ''))
+      || /^(?:리포트코드|월간코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, '')));
+}
 /* 승인 템플릿 목록으로 앱 템플릿별 알림톡 설정을 만들어요. 목록을 못 받으면 저장된 설정(mcfg.tpl)을 써요 */
 function alimFromApproved(list, saved = {}) {
   const out = {};
@@ -3428,6 +3436,7 @@ function alimFromApproved(list, saved = {}) {
     const known = ALIM_TPL[String(a.name || '').trim()];
     const app = known?.app || Object.keys(saved).find(k => saved[k]?.templateId === a.templateId);
     if (!app || out[app]) return;
+    if (alimExposesReportCode({ content: a.content, map: known?.map || saved[app]?.map })) return;
     out[app] = { templateId: a.templateId, name: a.name || '', content: a.content || '', extraVars: apVarNames(a).filter(n => !tplVars(a.content).includes(n)), map: known ? { ...known.map } : { ...(saved[app]?.map || {}) } };
   });
   return out;
@@ -3507,6 +3516,7 @@ function alimProblem(mt, t, health) {
   if (health && health.state !== 'none' && health.state !== 'down' && health.alimtalk === false) return '발송 서버에 카카오 채널(pfId)이 설정되지 않았어요';
   if (!mt?.templateId) return `'${t.name}'에 맞는 승인된 알림톡 템플릿이 없어요. 문자로 보내 주세요`;
   if (!String(mt.content || '').trim()) return '알림톡 템플릿 본문이 비어 있어요';
+  if (alimExposesReportCode(mt)) return '확인 코드가 없는 알림톡이 승인될 때까지 문자로 보내요';
   const miss = mtVars(mt).filter(n => !(mt.map?.[n] || msgAutoKey(n, t)));
   if (miss.length) return `알림톡 변수 ${miss.map(n => '#{' + n + '}').join(', ')}에 넣을 값이 앱에 정해져 있지 않아요. 문자로 보내 주세요`;
   return '';
