@@ -212,6 +212,17 @@ pub struct PickResult {
     pub skipped: Vec<String>,
 }
 
+/// 정답 찾기용으로 꺼낸 파일 글자
+#[derive(Serialize, Clone, Debug)]
+pub struct FileText {
+    pub name: String,
+    pub mime_type: String,
+    pub text: String,
+}
+
+/// 정답 찾기로 내려받을 파일 최대 크기
+pub const MAX_TEXT_FILE: u64 = 60 * 1024 * 1024;
+
 #[derive(Deserialize, Clone, Copy, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ShareMode {
@@ -968,6 +979,56 @@ impl Drive {
             out.push(ShareOutcome { id, ok: fail.is_none(), message: fail });
         }
         Ok(out)
+    }
+
+    /// 등록한 시험지·답지 파일을 내려받아 글자만 꺼내요(정답 자동 입력용). 파일은 디스크에 남기지 않아요.
+    pub async fn file_text(&self, jwt: &str, file_id: &str) -> R<FileText> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
+        if !valid_file_id(file_id) {
+            return Err(DriveError::new("input", "Drive 파일 주소가 올바르지 않아요."));
+        }
+        let tok = self.access_token(&uid).await?;
+        let r = self
+            .http
+            .get(format!("{}/files/{}", self.ep.drive, file_id))
+            .query(&[("fields", "id,name,mimeType,size,trashed"), ("supportsAllDrives", "true")])
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .map_err(|_| DriveError::network())?;
+        if !r.status().is_success() {
+            return Err(DriveError::new("notfound", "Drive에서 파일을 찾지 못했어요. 지워졌거나 이 Google 계정에 권한이 없어요."));
+        }
+        let m: FileMeta = r.json().await.map_err(|_| DriveError::network())?;
+        let name = m.name.unwrap_or_default();
+        let mime = m.mime_type.unwrap_or_default();
+        if m.size.and_then(|s| s.parse::<u64>().ok()).unwrap_or(0) > MAX_TEXT_FILE {
+            return Err(DriveError::new("toolarge", "파일이 너무 커요(60MB 넘음). 답지만 따로 올려 주세요."));
+        }
+        let req = if mime.starts_with("application/vnd.google-apps.") {
+            if mime != "application/vnd.google-apps.document" {
+                return Err(DriveError::new("type", "Google 문서·PDF·한글 파일만 정답을 찾을 수 있어요."));
+            }
+            self.http.get(format!("{}/files/{}/export", self.ep.drive, file_id)).query(&[("mimeType", "text/plain")])
+        } else {
+            self.http.get(format!("{}/files/{}", self.ep.drive, file_id)).query(&[("alt", "media"), ("supportsAllDrives", "true")])
+        };
+        let resp = req.bearer_auth(&tok).timeout(Duration::from_secs(120)).send().await.map_err(|_| DriveError::network())?;
+        if !resp.status().is_success() {
+            return Err(DriveError::new("download", "Drive에서 파일을 내려받지 못했어요."));
+        }
+        let bytes = resp.bytes().await.map_err(|_| DriveError::network())?;
+        if bytes.len() as u64 > MAX_TEXT_FILE {
+            return Err(DriveError::new("toolarge", "파일이 너무 커요(60MB 넘음). 답지만 따로 올려 주세요."));
+        }
+        let export_mime = if mime.starts_with("application/vnd.google-apps.") { "text/plain".to_string() } else { mime.clone() };
+        let n = name.clone();
+        let text = tokio::task::spawn_blocking(move || crate::extract::text_from_bytes(&bytes, &export_mime, &n))
+            .await
+            .map_err(|_| DriveError::new("read", "파일을 읽지 못했어요."))?
+            .map_err(|e| DriveError::new("read", e))?;
+        Ok(FileText { name, mime_type: mime, text })
     }
 
     /// 연결 끊기: 이 PC의 갱신 토큰을 지우고 Google에 폐기를 요청해요.

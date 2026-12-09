@@ -1,6 +1,6 @@
 [package]
 name = "fivecience-desktop"
-version = "0.1.31"
+version = "0.1.32"
 edition = "2021"
 
 [build-dependencies]
@@ -21,6 +21,11 @@ url = "2"
 webbrowser = "1"
 # GitHub Releases 자동 업데이트 (서명 확인)
 tauri-plugin-updater = "2"
+# 시험지·답지에서 글자 꺼내기 (정답 자동 입력): PDF, 한글 HWP(OLE+deflate), HWPX·DOCX(zip)
+pdf-extract = "0.9"
+cfb = "0.10"
+flate2 = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # 갱신 토큰은 Windows 자격 증명 관리자(DPAPI로 암호화)에만 둬요.
 [target.'cfg(windows)'.dependencies]

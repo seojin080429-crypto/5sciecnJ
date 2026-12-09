@@ -602,6 +602,14 @@ details.card>summary::-webkit-details-marker{display:none}
 button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 
 .akey.units{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.ak.auto input[data-k]{border-color:var(--accent,#006ddd);background:color-mix(in srgb,var(--accent,#006ddd) 12%,var(--surface))}
+.ak-src{margin-top:12px;padding:12px 14px;border:1px solid var(--accent,#006ddd);border-radius:var(--r-md);background:color-mix(in srgb,var(--accent,#006ddd) 7%,transparent)}
+.ak-src .chip.on{border-color:var(--accent,#006ddd);color:var(--accent,#006ddd)}
+.ak-wait,.ak-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:10px}
+.ak-pick{max-height:50vh;overflow:auto;grid-template-columns:1fr}
+.ak-w{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2);color:var(--ink);text-decoration:none;font:inherit;cursor:pointer}
+.ak-w:hover{border-color:var(--accent,#006ddd)}.ak-w small{color:var(--ink-2)}
+.ak-st{font-size:12.5px;color:var(--accent,#006ddd);margin:4px 0 0}.ak-st.ok{color:var(--ok,#1a7f37)}.ak-st.bad{color:var(--danger)}
 .akey.units .ak{flex-wrap:wrap}
 .ak input.un{flex:1 0 100%;height:28px;font-size:12.5px;font-weight:300;text-align:left;padding:0 8px;font-family:var(--font);letter-spacing:-.01em}
 
@@ -1105,7 +1113,7 @@ function route() {
   if (k === 'students') return acadGuard(main, k, () => ME.role === 'admin' ? studentsView(main) : staffStudentsView(main));
   if (k === 'worklog' || k === 'payroll') return payrollView(main);
   if (k === 'reports') return acadGuard(main,k,()=>monthlyReportView(main));
-  if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0]));
+  if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0], sub[1]));
   if (k === 'units') return unitsView(main);
   if (k === 'attend') return acadGuard(main, k, () => attGate(main, sub));
   if (k === 'clinic') return acadGuard(main, k, () => clinicGate(main));
@@ -1258,6 +1266,7 @@ async function filesView(main) {
   const ok = live();
   const permission = await sb.rpc('is_materials_teacher'); if(!ok()) return;
   const isT = permission.data === true && !permission.error;
+  const linked = new Set(); if (ME.role === 'admin') { const lt = await sb.from('tests').select('material_id').not('material_id', 'is', null); if (!ok()) return; (lt.data || []).forEach(x => linked.add(x.material_id)); }
   const head = chapHead('수업 준비', '', '자료 목록', isT ? '등록한 자료를 종류·과목·단원별로 보고 고치거나 지워요. 주간지는 수업·주차별로 나눠 보여요.' : '선생님이 등록한 자료를 종류·단원별로 찾아 내려받아요. 주간지는 수업·주차별로 볼 수 있어요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   let items; try { items = await matLoad(); } catch (e) { if (ok()) main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
@@ -1310,13 +1319,33 @@ async function filesView(main) {
       const d = driveInfo(x.url); if (!d) return '';
       const size = x.file_size == null ? '' : (Number(x.file_size) / 1048576).toFixed(2) + ' MB';
       const preview = d.kind === 'file' ? d.open.replace(/\/view(?=\?|$)/, '/preview') : d.open;
-      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? (x.week ? `<span class="pill">${x.week}주차</span>` : '') : `<span class="pill">${esc(x.subject)}</span><span class="pill">${esc(x.unit)}</span>${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}<div class="library-meta"><span>${esc(x.class_id ? matCname(x.class_id) : '모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener">미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${isT ? '<a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
+      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? (x.week ? `<span class="pill">${x.week}주차</span>` : '') : `<span class="pill">${esc(x.subject)}</span><span class="pill">${esc(x.unit)}</span>${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}<div class="library-meta"><span>${esc(x.class_id ? matCname(x.class_id) : '모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener">미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
     }).join('')}</div></section>`).join('');
+  }
+  function akPill(x) {
+    if (linked.has(x.id)) return '<p class="ak-st ok">시험지·정답에 등록됨</p>';
+    const c = akCands(x);
+    if (c.length) return `<p class="ak-st">답지에서 정답 ${c[0].answers.filter(Boolean).length}문항을 찾았어요${ME.role === 'admin' ? ' · 확인 후 저장해 주세요' : ''}</p>`;
+    if (x.answer_key?.error && ANSWER_CATS.includes(x.category)) return `<p class="ak-st bad">정답 찾기 실패: ${esc(x.answer_key.error)}</p>`;
+    return '';
+  }
+  function akBtns(x) {
+    const can = ANSWER_CATS.includes(x.category) || x.answer_key;
+    if (!can) return '';
+    return (ME.role === 'admin' && akCands(x).length ? `<a class="btn sm solid" href="#tests/m/${esc(x.id)}">정답 입력</a>` : '')
+      + (isT && DESK ? `<button class="btn sm" data-a="ak">${x.answer_key ? '정답 다시 찾기' : '정답 찾기'}</button>` : '');
   }
   draw();
   main.querySelector('#mat-list').addEventListener('click', async e => {
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const x = items.find(i => i.id === b.closest('[data-id]').dataset.id); if (!x) return;
+    if (b.dataset.a === 'ak') {
+      b.disabled = true; b.textContent = '찾는 중…';
+      try { const k = await analyzeMaterial(x); const c = akCands(x);
+        toast(c.length ? `정답 ${c[0].answers.filter(Boolean).length}문항을 찾았어요` : (k.error || '정답을 찾지 못했어요'), c.length ? 2500 : 6000); }
+      catch (err) { toast(err.message, 6000); }
+      draw(); return;
+    }
     if (b.dataset.a === 'copy') { try { await navigator.clipboard.writeText(x.url); toast('드라이브 링크를 복사했어요'); } catch { window.prompt('링크를 복사해 주세요.', x.url); } return; }
     if (b.dataset.a === 'del' && isT) {
       if (!await dialog({ title: '자료 삭제', text: `'${x.title}'을(를) 목록에서 지울까요? 드라이브의 원본 파일은 그대로 남아요.`, ok: '삭제', danger: true })) return;
@@ -1479,9 +1508,26 @@ async function filesNewView(main, editId) {
     const cids = multi() ? [...mcSel].sort((a, b) => clsIdx(a) - clsIdx(b)) : [f.class_id.value || null];
     const rows = cids.flatMap(cid => list.map(x => ({ ...base(cid), title: x.title.trim() || stripExt(x.name), url: x.url, file_name: x.name, file_size: x.size ?? null, mime_type: x.mime ?? null })));
     go.disabled = true; msg('저장하는 중…');
-    const { error } = await sb.from('materials').insert(rows);
+    const { data: saved, error } = await sb.from('materials').insert(rows).select('*');
     if (error) { go.disabled = false; return msg('저장하지 못했어요: ' + error.message, 'bad'); }
-    toast(`${rows.length}개 자료를 등록했어요`); location.hash = '#files';
+    toast(`${rows.length}개 자료를 등록했어요`);
+    /* 시험지·해설이면 바로 답지를 읽어 정답을 찾아 둬요 (시험지·정답에서 확인 후 저장) */
+    const toRead = (saved || []).filter(x => ANSWER_CATS.includes(x.category));
+    if (toRead.length && DESK) {
+      const found = [];
+      for (const [i, m] of toRead.entries()) {
+        msg(`답지에서 정답 찾는 중… (${i + 1}/${toRead.length}) ${m.title}`);
+        try { await analyzeMaterial(m); if (akCands(m).length) found.push(m); } catch (x) { msg('정답 찾기를 건너뛰었어요: ' + x.message, 'bad'); break; }
+      }
+      if (!ok()) return;
+      if (found.length && ME.role === 'admin') {
+        const f0 = found[0], n0 = akCands(f0)[0].answers.filter(Boolean).length;
+        const go2 = await dialog({ title: '정답을 찾았어요', text: found.length === 1 ? `'${f0.title}'에서 정답 ${n0}문항을 찾았어요. 시험지·정답에서 원본과 비교해 확인한 뒤 저장해 주세요.` : `${found.length}개 파일에서 정답을 찾았어요. 시험지·정답의 '답지에서 찾은 정답'에서 하나씩 확인하고 저장해 주세요.`, ok: '정답 확인하러 가기' });
+        location.hash = go2 ? (found.length === 1 ? '#tests/m/' + f0.id : '#tests') : '#files'; return;
+      }
+      if (!found.length) toast('답지에서 번호별 정답을 찾지 못했어요. 자료 목록에서 이유를 볼 수 있어요.', 5000);
+    }
+    location.hash = '#files';
   });
 }
 
@@ -1733,6 +1779,96 @@ const matchQ = (q, ...fields) => { q = q.replace(/\s/g, '').toLowerCase(); if (!
 /* ---------- 채점 ---------- */
 // "31425 24135" → ["3","1","4","2","5","2",…]  공백은 무시, '2|4' = 복수 정답
 // 두 자리 답이 있으면 쉼표로: "3, 1, 12, 4"   ('.', '-', '0' = 빈칸)
+/* 답지 글자에서 번호별 정답 찾기. 반환: [{ answers:[...], start, how:'표'|'목록' }] (많이 찾은 순) */
+function findAnswerKeys(text) {
+  const CIRC = c => { const u = c.codePointAt(0);
+    if (u >= 0x2460 && u <= 0x2473) return u - 0x245F; if (u >= 0x2776 && u <= 0x277F) return u - 0x2775;
+    if (u >= 0x2780 && u <= 0x2789) return u - 0x277F; if (u >= 0x278A && u <= 0x2793) return u - 0x2789; return 0; };
+  const s = String(text || '').replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xFEE0)).replace(/\r/g, '');
+  const T = []; let i = 0;
+  while (i < s.length) {
+    const ch = s[i], cv = CIRC(ch);
+    if (cv) { T.push({ t: 'c', v: cv }); i++; continue; }
+    if (ch === '\n') { if (T.at(-1)?.t !== 'nl') T.push({ t: 'nl' }); i++; continue; }
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/\d/.test(ch)) { let j = i; while (j < s.length && /\d/.test(s[j])) j++;
+      const prevDot = s[i - 1] === '.' && /\d/.test(s[i - 2] || '');
+      let k = j; while (s[k] === ' ') k++;
+      const mark = s[j] === '.' && !/\d/.test(s[j + 1] || '') || s[j] === ')' || s[j] === ']' || s[k] === '번' && !/[째호]/.test(s[k + 1] || '');
+      const unit = !mark && /[가-힣A-Za-z%]/.test(s[j] || '');
+      T.push({ t: 'n', v: prevDot || unit || j - i > 3 ? -1 : +s.slice(i, j), mark });
+      i = s[k] === '번' && mark ? k + 1 : j + (mark && s[j] !== ' ' ? 1 : 0); continue; }
+    if (/[,，|/·]/.test(ch)) { T.push({ t: 's' }); i++; continue; }
+    if (/[가-힣A-Za-z]/.test(ch)) { let j = i; while (j < s.length && /[가-힣A-Za-z]/.test(s[j])) j++; T.push({ t: 'w', x: s.slice(i, j) }); i = j; continue; }
+    T.push({ t: 'p', x: ch }); i++;
+  }
+  const nx = (p, nl = true) => { while (p < T.length && (nl ? T[p].t === 'nl' || T[p].t === 'p' && /[:：=\-]/.test(T[p].x) : false)) p++; return p; };
+  /* p 위치의 답: 동그라미 숫자(쉼표로 이어지면 복수 정답) 또는 (plain 허용 시) 숫자. → [값, 다음 위치] */
+  const ans = (p, plain) => {
+    p = nx(p);
+    if (T[p]?.t === 'c') { const v = [T[p].v]; let q = p + 1;
+      while (T[q]?.t === 's' && T[q + 1]?.t === 'c') { v.push(T[q + 1].v); q += 2; }
+      return [[...new Set(v)].sort((a, b) => a - b).join('|'), q]; }
+    if (plain && T[p]?.t === 'n' && T[p].v >= 0 && !T[p].mark) return [String(T[p].v), p + 1];
+    return null;
+  };
+  const out = [];
+  /* 1) 목록: "1. ③  2. ①" / "1 ③" / "1번 ②, ④" */
+  const listAt = (p, k) => { const tk = T[p]; if (tk?.t !== 'n' || tk.v !== k) return null;
+    const lineAlone = (T[p - 1]?.t ?? 'nl') === 'nl';
+    let a = ans(p + 1, tk.mark || lineAlone);
+    if (a && !tk.mark && T[a[1] - 1]?.t === 'n' && !['nl', undefined].includes(T[a[1]]?.t)) a = null;  // 줄에 숫자 둘만 있을 때만
+    if (a && T[a[1]]?.t === 'n' && T[a[1]].v === k + 1 && !tk.mark && !T[a[1]].mark && T[nx(p + 1)]?.t === 'n') a = null; // "1 2 3" 머리줄
+    return a ? { v: a[0], end: a[1] } : (tk.mark ? { v: '', end: p + 1 } : null); };
+  for (let p = 0; p < T.length; p++) {
+    const first = listAt(p, 1); if (!first || !first.v) continue;
+    const a = [first.v]; let pos = first.end, k = 2;
+    for (;;) { let hit = null, blank = null;
+      for (let q = pos; q < Math.min(T.length, pos + 400); q++) { if (T[q].t === 'n' && T[q].v === 1 && T[q].mark && listAt(q, 1)?.v) break;
+        const r = listAt(q, k); if (!r) continue; if (r.v) { hit = r; break; } blank ??= r; }
+      const r = hit || blank; if (!r) break; a.push(r.v); pos = r.end; k++; }
+    while (a.length && !a.at(-1)) a.pop();
+    if (a.filter(Boolean).length >= 3 && a.filter(Boolean).length >= a.length * .6 && !a.every((v, i) => v === String(i + 2))) out.push({ answers: a, start: p, how: '목록' });
+  }
+  /* 2) 표: "1 2 3 … 10" 줄 다음에 "③ ① ⑤ …" 줄 */
+  const rows = [];
+  for (let p = 0; p < T.length; p++) {
+    const pv = T[p - 1]?.t === 'nl' ? T[p - 2] : T[p - 1];
+    if (T[p].t !== 'n' || T[p].v < 1 || T[p].mark || pv?.t === 'n' && pv.v === T[p].v - 1) continue;
+    let m = 1, q = p + 1; for (;;) { const z = nx(q); if (T[z]?.t === 'n' && T[z].v === T[p].v + m && !T[z].mark) { m++; q = z + 1; } else break; }
+    if (m < 2) continue;
+    const got = []; let r = q;
+    while (got.length < m) { const a = ans(r, true); if (!a) break; got.push(a[0]); r = a[1]; }
+    if (got.length === m && got.some(x => x.includes('|') || +x <= 9)) rows.push({ from: T[p].v, answers: got, start: p, end: r });
+  }
+  for (let x = 0; x < rows.length; x++) { if (rows[x].from !== 1) continue;
+    const a = [...rows[x].answers]; let last = rows[x];
+    for (let y = x + 1; y < rows.length && rows[y].start < last.end + 400; y++) { if (rows[y].from === 1) break; if (rows[y].from === a.length + 1) { a.push(...rows[y].answers); last = rows[y]; } }
+    if (a.length >= 3) out.push({ answers: a, start: rows[x].start, how: '표' });
+  }
+  const seen = new Set();
+  return out.filter(c => { const k = c.answers.join(','); if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => b.answers.filter(Boolean).length - a.answers.filter(Boolean).length || (a.how === '표' ? -1 : 1));
+}
+/* 자료(시험지·답지)에서 정답 찾기: 데스크톱 앱(자료실 선생님)이 Drive 파일 글자를 꺼내고, 위 함수로 번호별 정답을 찾아 materials.answer_key 에 둬요. */
+const ANSWER_CATS = ['시험지', '해설'];
+const matFileId = url => { try { const u = new URL(url); return (u.pathname.match(/\/d\/([\w-]{10,})/) || [])[1] || u.searchParams.get('id') || null; } catch { return null; } };
+const akCands = m => (m?.answer_key?.candidates || []).filter(c => Array.isArray(c.answers) && c.answers.length);
+async function analyzeMaterial(m) {
+  const fileId = matFileId(m.url); if (!fileId) throw new Error('Google Drive 파일 주소가 아니에요.');
+  let key;
+  try {
+    const r = await deskDrive('drive_file_text', { fileId });
+    const c = findAnswerKeys(r.text).slice(0, 6).map(({ answers, how }) => ({ answers, how }));
+    key = { at: new Date().toISOString(), candidates: c, error: c.length ? null : '파일에서 번호별 정답을 찾지 못했어요. 정답이 "1 ③ 2 ①"이나 번호 줄·정답 줄 표로 들어 있는지 확인해 주세요.' };
+  } catch (e) {
+    if (['network', 'auth', 'disconnected', 'expired', 'reconnect', 'forbidden'].includes(e.code)) throw e;
+    key = { at: new Date().toISOString(), candidates: [], error: e.message };
+  }
+  const { error } = await sb.from('materials').update({ answer_key: key }).eq('id', m.id);
+  if (error) console.warn('answer_key 저장 실패', error.message);
+  m.answer_key = key; return key;
+}
 function parseAns(str, n) {
   const s = String(str || '').trim();
   let a = s.includes(',') ? s.split(',').map(x => x.replace(/\s/g, '')) : (s.replace(/\s/g, '').match(/[^|](?:\|[^|])*/g) || []);
@@ -2009,16 +2145,22 @@ async function readSheet(file) {
 /* =========================================================
    시험지·정답 (관리자)
    ========================================================= */
-async function testsView(main, editId) {
+async function testsView(main, editId, extra) {
   const ok = live();
   const head = chapHead('수업 준비', '', '시험지·정답', '시험지마다 정답과 배점을 등록해 두면, 반별 성적에서 답만 넣어도 자동으로 채점돼요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  const [t, r] = await Promise.all([sb.from('tests').select('*').order('created_at', { ascending: false }), sb.from('rounds').select('test_id'), curLoad()]);
+  const [t, r, mt] = await Promise.all([sb.from('tests').select('*').order('created_at', { ascending: false }), sb.from('rounds').select('test_id'),
+    sb.from('materials').select('id, title, subject, unit, category, url, answer_key, created_at').order('created_at', { ascending: false }), curLoad()]);
   if (!ok()) return;
+  const mats = mt.error ? [] : (mt.data || []);   // answer_key 칸(024) 반영 전이면 비어요
   if (t.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + t.error.message; return; }
   const tests = t.data || [], used = {}; (r.data || []).forEach(x => used[x.test_id] = (used[x.test_id] || 0) + 1);
   let q = '';
+  const linkedM = new Set(tests.map(x => x.material_id).filter(Boolean));
+  const waiting = mats.filter(m => akCands(m).length && !linkedM.has(m.id));
   main.innerHTML = head + `<div class="stack"><div id="te"></div>
+    ${waiting.length ? `<section class="card" id="ak-wait"><h2 class="h2">답지에서 찾은 정답 <small>${waiting.length}개 · 확인하고 저장하면 여기서 사라져요</small></h2>
+      <div class="ak-wait">${waiting.map(m => `<a class="ak-w" href="#tests/m/${esc(m.id)}"><b>${esc(m.title)}</b><small>${esc(m.category)} · ${esc(m.subject || '')} · 정답 ${akCands(m)[0].answers.filter(Boolean).length}문항</small></a>`).join('')}</div></section>` : ''}
     <div class="card"><div class="mat-tools"><input type="search" id="tq" placeholder="시험지 이름 검색" aria-label="시험지 검색"><span style="flex:1"></span><button class="btn sm solid" id="tadd">+ 시험지 추가</button></div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>시험지</th><th>과목</th><th>문항</th><th>만점</th><th>쓴 회차</th><th>등록일</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div></div>`;
   const tb = document.getElementById('tb');
@@ -2042,15 +2184,54 @@ async function testsView(main, editId) {
       toast('지웠어요'); testsView(main);
     }
   });
-  function editor(x) {
+  /* 자료(답지)에서 찾은 정답으로 편집기 채우기. keep = 지금 편집 중인 값(이름·배점 등) */
+  function fromMaterial(m, idx = 0, keep = null) {
+    const c = akCands(m)[idx]; if (!c) return;
+    const unit = m.unit && m.unit !== '미분류' ? m.unit : '';
+    const subj = m.subject && m.subject !== '미분류' ? m.subject : '';
+    const base = keep ? { ...keep, title: keep.title || m.title, subject: keep.subject || subj } : { title: m.title, subject: subj };
+    const units = keep?.units || (unit ? Array(c.answers.length).fill(unit) : null);
+    editor({ ...base, answers: [...c.answers], units, material_id: m.id }, { m, idx });
+  }
+  function pickMaterial(keep) {
+    const list = mats.filter(m => ANSWER_CATS.includes(m.category) || m.answer_key);
+    const v = document.createElement('div'); v.className = 'modal-veil';
+    v.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="자료에서 정답 불러오기" style="max-width:560px;width:100%"><h3>자료에서 정답 불러오기</h3>
+      <p class="help">자료 목록에 올린 시험지·해설 파일에서 찾은 정답을 불러와요.${DESK ? '' : ' 아직 정답을 찾지 않은 파일은 자료실 선생님 앱에서 찾을 수 있어요.'}</p>
+      <input type="search" class="ak-q" placeholder="자료 이름 검색" aria-label="자료 검색" style="width:100%;margin:10px 0;height:38px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--ink)">
+      <div class="ak-pick"></div><div class="bar" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn" data-x>닫기</button></div></div>`;
+    const close = () => { v.remove(); };
+    v.addEventListener('click', async e => {
+      if (e.target === v || e.target.closest('[data-x]')) return close();
+      const b = e.target.closest('[data-m]'); if (!b) return;
+      const m = mats.find(x => x.id === b.dataset.m); if (!m) return;
+      if (!akCands(m).length) {
+        if (!DESK) return toast('이 자료는 아직 정답을 찾지 않았어요. 자료실 선생님 앱의 자료 목록에서 \'정답 찾기\'를 눌러 주세요.', 5000);
+        b.disabled = true; b.querySelector('small').textContent = 'Drive에서 읽는 중…';
+        try { await analyzeMaterial(m); } catch (err) { b.disabled = false; b.querySelector('small').textContent = err.message; return; }
+        if (!akCands(m).length) { b.disabled = false; b.querySelector('small').textContent = m.answer_key?.error || '정답을 찾지 못했어요'; return; }
+      }
+      close(); fromMaterial(m, 0, keep);
+    });
+    const paintList = q => { v.querySelector('.ak-pick').innerHTML = list.filter(m => matchQ(q, m.title, m.subject, m.unit)).slice(0, 60).map(m => { const c = akCands(m);
+      return `<button type="button" class="ak-w" data-m="${esc(m.id)}"><b>${esc(m.title)}</b><small>${esc(m.category)} · ${esc(m.subject || '')} · ${c.length ? `정답 ${c[0].answers.filter(Boolean).length}문항 찾음` : m.answer_key?.error ? '정답 못 찾음' + (DESK ? ' · 눌러서 다시 찾기' : '') : DESK ? '눌러서 정답 찾기' : '아직 정답을 안 찾았어요'}</small></button>`; }).join('') || '<p class="empty">시험지·해설 자료가 없어요. 자료 목록에 먼저 올려 주세요.</p>'; };
+    paintList(''); v.querySelector('.ak-q').addEventListener('input', e => paintList(e.target.value));
+    document.body.appendChild(v); v.querySelector('.ak-q').focus();
+  }
+  function editor(x, src = null) {
     const box = document.getElementById('te');
-    const st = { n: (x?.answers || []).length || 20, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5, units: Array.isArray(x?.units) ? [...x.units] : null };
+    const st = { n: (x?.answers || []).length || 20, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5, units: Array.isArray(x?.units) ? [...x.units] : null, material_id: x?.material_id || null };
+    const auto = new Set(src ? st.ans.map((a, i) => a ? i : -1).filter(i => i >= 0) : []);
+    const cands = src ? akCands(src.m) : [];
     box.innerHTML = `<form class="card" id="tf" novalidate><h2 class="h2">${x?.id ? '시험지 수정' : '시험지 추가'}${x?.id && used[x.id] ? ` <small>이미 ${used[x.id]}개 회차에서 쓰고 있어요. 정답을 고치면 저장할 때 그 회차들을 다시 채점해요.</small>` : ''}</h2>
       <div class="row"><label class="f" style="grid-column:span 2">시험지 이름<input name="title" required value="${esc(x?.title || '')}" placeholder="예: 화학반응의 세계 복습 Test 4주차"></label>
         <div class="f"><span>과목</span><input type="hidden" name="subject" value="${esc(x?.subject || '')}"></div>
         <label class="f">문항 수<input name="n" type="number" min="1" max="100" value="${st.n}"></label></div>
       <div class="row" style="margin-top:14px"><label class="f" style="grid-column:span 3">정답 한 번에 넣기 <input name="quick" class="mono" placeholder="예: 31425 24135 … (띄어쓰기는 무시해요. 두 자리 답이 있으면 쉼표로, 복수 정답은 2|4)" autocomplete="off"></label>
         <label class="f">객관식 선지<select name="choices">${[4, 5].map(c => `<option${c === st.choices ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
+      <div class="bar" style="margin-top:10px"><button type="button" class="btn sm" id="tf-mat">${ico('down')}자료(답지)에서 정답 불러오기</button><span class="help">자료 목록에 올린 시험지·해설 파일에서 찾은 정답을 채워요.</span></div>
+      ${src ? `<div class="ak-src" role="status"><p><b>'${esc(src.m.title)}'</b>에서 정답 ${auto.size}문항을 찾아 채웠어요${cands[src.idx]?.how ? ` (${esc(cands[src.idx].how)})` : ''}. 파란 칸이 자동으로 넣은 답이에요. 원본과 한 번 비교하고, 빈 칸(서술형 등)은 직접 넣은 뒤 저장해 주세요.</p>
+        ${cands.length > 1 ? `<div class="chips" style="margin-top:8px">${cands.map((c, i) => `<button type="button" class="chip${i === src.idx ? ' on' : ''}" data-cand="${i}">${i + 1}번째 후보 · ${c.answers.length}문항 (${esc(c.how)}) ${esc(c.answers.slice(0, 5).map(a => a || '·').join(' '))}…</button>`).join('')}</div><p class="help">한 파일에 정답이 여러 묶음(예: 1회·2회) 있으면 후보가 여러 개예요. 맞는 걸 골라 주세요.</p>` : ''}</div>` : ''}
       <div class="bar" style="margin-top:14px;gap:20px"><label class="tog"><input type="checkbox" name="usepts"${st.pts ? ' checked' : ''}> 문항마다 배점 따로 (끄면 100점 만점에 똑같이 나눠요)</label>
         <label class="tog"><input type="checkbox" name="useunits"${st.units ? ' checked' : ''}> 문항마다 단원 입력 (성적표의 '자주 틀리는 단원'에 쓰여요)</label></div>
       <div id="unit-quick"${st.units ? '' : ' hidden'} style="margin-top:12px"><label class="f">단원 한 번에 넣기<input name="uquick" placeholder="예: 1-5 화학 반응식, 6-12 몰 · 단원 번호로 1-5 1, 6-12 2도 돼요" autocomplete="off"></label><div id="unit-ref"></div></div>
@@ -2071,10 +2252,13 @@ async function testsView(main, editId) {
       document.getElementById('unit-dl').innerHTML = [...new Set([...cu.map(u => u.name), ...(st.units || []).filter(Boolean)])].map(u => `<option value="${esc(u)}">`).join('');
       document.getElementById('unit-ref').innerHTML = cu.length ? `<p class="help" style="margin:8px 0 6px">${esc(tf.subject.value)} 단원 순서 · 단원을 누르면 넣을 문항 번호를 물어봐요</p><div class="unit-chips">${cu.map(u => `<button type="button" class="chip" data-un="${u.no}" title="${esc(u.big)}"><b class="num">${u.no}</b> ${esc(u.name)}</button>`).join('')}</div>`
         : (tf.subject.value ? `<p class="help" style="margin-top:8px">'${esc(tf.subject.value)}' 과목은 단원 순서가 등록돼 있지 않아요. <a href="#units">과목·단원</a>에서 추가할 수 있어요.</p>` : '<p class="help" style="margin-top:8px">과목을 고르면 그 과목의 단원 순서가 여기 떠요.</p>');
-      ak.innerHTML = st.ans.map((a, i) => `<label class="ak"><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}${st.units ? `<input data-u="${i}" class="un" list="unit-dl" value="${esc(st.units[i] || '')}" placeholder="단원" aria-label="${i + 1}번 단원">` : ''}</label>`).join('')
+      ak.innerHTML = st.ans.map((a, i) => `<label class="ak${auto.has(i) ? ' auto' : ''}"><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}${st.units ? `<input data-u="${i}" class="un" list="unit-dl" value="${esc(st.units[i] || '')}" placeholder="단원" aria-label="${i + 1}번 단원">` : ''}</label>`).join('')
         + `<p class="help ak-sum">입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num" id="ak-tot">${fmtScore(total())}</b>점</p>`;
     };
     paint();
+    const keepNow = () => { sync(); return { id: x?.id || null, title: tf.title.value, subject: tf.subject.value, choices: +tf.choices.value, points: st.pts, units: st.units && st.units.some(Boolean) ? st.units : null }; };
+    document.getElementById('tf-mat').onclick = () => { const k = keepNow(); pickMaterial(x?.id ? { ...x, ...k } : { ...k, id: undefined }); };
+    tf.querySelectorAll('[data-cand]').forEach(b => b.onclick = () => { const k = keepNow(); const c = cands[+b.dataset.cand]; fromMaterial(src.m, +b.dataset.cand, { ...k, units: k.units && k.units.length === c.answers.length ? k.units : null }); });
     tf.n.addEventListener('change', () => { sync(); st.n = Math.max(1, Math.min(100, +tf.n.value || 1)); tf.n.value = st.n; paint(); });
     tf.quick.addEventListener('input', () => {
       const filled = parseAns(tf.quick.value);
@@ -2100,7 +2284,7 @@ async function testsView(main, editId) {
       paint();
     });
     tf.usepts.addEventListener('change', () => { sync(); st.pts = tf.usepts.checked ? Array(st.n).fill(Math.round(100 / st.n * 10) / 10) : null; paint(); });
-    ak.addEventListener('input', () => { sync(); const p = ak.querySelector('.ak-sum'); if (p) p.innerHTML = `입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num">${fmtScore(total())}</b>점`; });
+    ak.addEventListener('input', e => { const k = e.target.dataset?.k; if (k != null && auto.delete(+k)) e.target.closest('.ak').classList.remove('auto'); sync(); const p = ak.querySelector('.ak-sum'); if (p) p.innerHTML = `입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num">${fmtScore(total())}</b>점`; });
     document.getElementById('tf-x').onclick = () => { box.innerHTML = ''; };
     tf.addEventListener('submit', async e => {
       e.preventDefault(); sync();
@@ -2108,9 +2292,12 @@ async function testsView(main, editId) {
       const miss = st.ans.map((a, i) => a ? 0 : i + 1).filter(Boolean);
       if (miss.length && !await dialog({ title: '정답이 비어 있어요', text: `${miss.slice(0, 10).join(', ')}${miss.length > 10 ? ' …' : ''}번 정답이 비어 있어요. 빈 문항은 아무도 맞히지 못한 걸로 채점돼요. 그대로 저장할까요?`, ok: '저장' })) return;
       const row = { title, subject: tf.subject.value.trim() || null, choices: +tf.choices.value, answers: st.ans, points: st.pts };
+      if (st.material_id) row.material_id = st.material_id;
       if (st.units || x?.units) row.units = st.units && st.units.some(Boolean) ? st.units : null;
       const go = document.getElementById('tf-go'); go.disabled = true; msg('저장하는 중…');
-      const r = x?.id ? await sb.from('tests').update(row).eq('id', x.id) : await sb.from('tests').insert(row);
+      const put = rw => x?.id ? sb.from('tests').update(rw).eq('id', x.id) : sb.from('tests').insert(rw);
+      let r = await put(row);
+      if (r.error && row.material_id && /material_id/.test(r.error.message)) { delete row.material_id; r = await put(row); }   // 024 반영 전
       if (r.error) { msg(r.error.message, 'bad'); go.disabled = false; return; }
       if (x?.id && used[x.id]) { msg('회차 다시 채점하는 중…'); await regradeTest({ id: x.id, ...row }); }
       toast('시험지를 저장했어요'); testsView(main);
@@ -2119,6 +2306,8 @@ async function testsView(main, editId) {
   }
   draw();
   if (editId === 'new') document.getElementById('tadd').click();
+  if (editId === 'm') { const m = mats.find(y => y.id === extra);
+    if (m && akCands(m).length) fromMaterial(m); else toast(m ? '이 자료에서 찾은 정답이 없어요.' : '자료를 찾지 못했어요.', 4000); }
 }
 /* 반 + 시험지 + 날짜 → 회차. 같은 시험지·날짜 회차가 있으면 그걸 쓰고, 없으면 다음 번호로 자동으로 만들어요 (번호는 직접 안 적어요) */
 async function openRound(cid, testId, day) {

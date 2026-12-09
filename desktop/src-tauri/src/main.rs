@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod drive;
+mod extract;
 
-use drive::{Drive, DriveError, DriveStatus, Endpoints, GoogleClient, ListRequest, ListResult, PickResult, ShareMode, ShareOutcome};
+use drive::{Drive, DriveError, DriveStatus, Endpoints, FileText, GoogleClient, ListRequest, ListResult, PickResult, ShareMode, ShareOutcome};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_updater::UpdaterExt;
@@ -59,6 +60,12 @@ async fn drive_share(
     emails: Vec<String>,
 ) -> Result<Vec<ShareOutcome>, DriveError> {
     drive.share(&jwt, file_ids, mode, emails).await
+}
+
+/// 시험지·답지 파일에서 글자를 꺼내 화면에 줘요. 화면이 그 글자에서 정답을 찾아요.
+#[tauri::command]
+async fn drive_file_text(drive: State<'_, Drive>, jwt: String, file_id: String) -> Result<FileText, DriveError> {
+    drive.file_text(&jwt, &file_id).await
 }
 
 #[tauri::command]
@@ -126,6 +133,7 @@ fn main() {
             drive_cancel,
             drive_share,
             drive_disconnect,
+            drive_file_text,
             app_update_check,
             app_update_install,
             app_version
