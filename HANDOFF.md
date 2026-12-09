@@ -145,3 +145,8 @@
 - 039: 기본 즐겨찾기 '수업관리 To-do'를 정서진이 정한 9개 업무로 교체(출석부=attend, 숙제 검사=homework, 복습 Test 채점=grade, 근무 기록=each). todos.per_person + public.todo_checks(사람별 체크, 이름·시각 서버가 채움). 그 반 담당 조교(class_staff) 전원이 체크하면 트리거가 done_at·'전원 N명'을 씀(담당이 없으면 1명). per_person은 done_at 직접 수정 무시(todos_stamp 교체).
 - 화면: #lesson-todo = '수업 업무 체크리스트'(todoRows/todoBind 공용, 창과 같은 줄). 오늘 날짜를 열고 할 일이 없으면 첫 즐겨찾기로 자동 생성(TODO_MADE). Google Tasks는 per_person이면 '내 체크'로 맞춤, 노션 '완료한 사람'은 체크한 사람·시각 목록.
 - 검증: PGlite 039 권한·집계, Playwright 가짜 API(조교 라이트·관리자 다크 390px), Google Tasks 가짜 흐름 재확인.
+
+## 노션 운영실 기록 · 할 일 완료한 사람 (Claude, 2026-12-09, DB 040·041)
+- api 서버 notion-records.mjs: '5CIENCE 운영' 노션 페이지 아래 '5CIENCE 운영실 기록' 페이지 + 분야별 DB 10개(반·학생·수업 기록·출결·숙제 검사·주간 요약·시험 성적·학교 시험·클리닉·월말 평가)로 3분마다 한 방향 동기화. 바뀐 줄만(ops.notion_rows hash). 연락처·토큰·학생 메모·상담·문자 기록·급여 제외. 새 기록 종류를 노션에 넣으려면 KINDS(모양)·Q(쿼리)·buildRows(줄 만들기)에 더하면 돼요(속성은 다음 시작 때 노션에 자동 추가).
+- 041: 할 일 '완료한 사람'에 '자동' 대신 실제 계정 이름. 자동 체크는 그 반·날짜 기록을 마지막으로 남긴 계정(출결 attendance.updated_by, 숙제 homework_records.updated_by, 채점 results.updated_by, 문자 message_log.sent_by), 모르면 체크한 앱의 로그인 계정. 세 표에 updated_by 갱신 트리거(stamp_updated_by) 추가, 기존 '자동' 행도 고침.
+- 검증: PGlite 가상 데이터로 041 트리거·기존 행 고침, 가짜 노션 API로 DB 10개 생성·줄 내용·변화 없을 때 0건·수정/삭제 반영·민감 값 미포함 확인. 실제 노션 반영은 배포 후 로그로 확인.

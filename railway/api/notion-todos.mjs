@@ -68,8 +68,9 @@ export function props(t) {
   };
 }
 
-export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = console, pause = 350 }) {
-  const call = async (method, path, body) => {
+/** 노션 API 부르기 (429·5xx 는 조금 쉬었다 다시). 기록 동기화(notion-records.mjs)도 같이 써요. */
+export function notionCaller({ token, fetchImpl = fetch, pause = 350 }) {
+  return async (method, path, body) => {
     for (let i = 0; i < 3; i++) {
       const r = await fetchImpl(NOTION + path, {
         method,
@@ -85,6 +86,10 @@ export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = conso
     }
     throw new Error('노션이 바빠요(429/5xx)');
   };
+}
+
+export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = console, pause = 350 }) {
+  const call = notionCaller({ token, fetchImpl, pause });
 
   async function databaseId() {
     const { rows } = await db.query(`select value from ops.notion_state where key = 'todo_db'`);
