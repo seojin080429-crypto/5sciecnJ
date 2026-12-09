@@ -10,7 +10,6 @@
 const NOTION = 'https://api.notion.com/v1';
 const VERSION = '2022-06-28';
 const BATCH = 40;
-const AUTO = { attend: '출결', homework: '숙제 검사', grade: '채점', message: '문자 발송' };
 
 export function pageIdOf(raw) {
   const s = String(raw || '').trim();
@@ -25,8 +24,24 @@ const sel = s => (s ? { select: { name: String(s).replace(/,/g, ' ').slice(0, 10
 const kst = d => new Date(new Date(d).getTime() + 9 * 3600e3).toISOString().slice(0, 19) + '+09:00';
 const day = d => (d instanceof Date ? new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10) : String(d).slice(0, 10));
 
+/** 분야: 노션에서 분야별로 묶어 보거나 거를 때 써요 */
+export function areaOf(t) {
+  const x = String(t.title || '');
+  if (t.per_person || /근무/.test(x)) return '근무';
+  if (t.auto === 'attend' || /출석|출결/.test(x)) return '출결';
+  if (t.auto === 'grade' || /채점/.test(x)) return '채점';
+  if (t.auto === 'homework' || /숙제\s*검사/.test(x)) return '숙제 검사';
+  if (t.auto === 'message' || /문자|알림톡/.test(x)) return '문자';
+  if (/칠판|정리|청소/.test(x)) return '정리';
+  if (/배부|나눠/.test(x)) return '배부';
+  if (/출력|세팅|분필|스캐너|준비|인쇄/.test(x)) return '수업 준비';
+  return '기타';
+}
+export const AREAS = ['수업 준비', '출결', '숙제 검사', '채점', '정리', '배부', '문자', '근무', '기타'];
+
 export const SCHEMA = {
   '할 일': { title: {} },
+  '분야': { select: { options: AREAS.map(name => ({ name })) } },
   '반': { select: {} },
   '지점': { select: {} },
   '날짜': { date: {} },
@@ -34,7 +49,6 @@ export const SCHEMA = {
   '상태': { select: { options: [{ name: '할 일', color: 'red' }, { name: '완료', color: 'green' }] } },
   '완료한 사람': { rich_text: {} },
   '완료 시각': { date: {} },
-  '자동 체크': { select: {} },
   '운영실 ID': { rich_text: {} },
 };
 
@@ -42,6 +56,7 @@ export function props(t) {
   const cls = [t.branch_name ? String(t.branch_name).replace('러셀 ', '') : '', t.class_name || ''].join(' ').trim() || '지난 반';
   return {
     '할 일': { title: text(t.title) },
+    '분야': sel(areaOf(t)),
     '반': sel(cls),
     '지점': sel(t.branch_name),
     '날짜': { date: { start: day(t.day) } },
@@ -49,7 +64,6 @@ export function props(t) {
     '상태': sel(t.done_at ? '완료' : '할 일'),
     '완료한 사람': { rich_text: t.per_person && t.checks ? text(t.checks) : t.done_at ? text(t.done_by_name || '') : [] },
     '완료 시각': { date: t.done_at ? { start: kst(t.done_at) } : null },
-    '자동 체크': sel(t.auto ? AUTO[t.auto] : null),
     '운영실 ID': { rich_text: text(t.id) },
   };
 }
@@ -88,9 +102,21 @@ export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = conso
     log.log?.(`노션 할 일 데이터베이스를 만들었어요: ${made.id}`);
     return made.id;
   }
+  // 예전에 만든 데이터베이스에 없는 칸(분야 등)을 한 번 채워 넣어요
+  let checked = '';
+  async function ensureSchema(id) {
+    if (checked === id) return;
+    const { '할 일': _title, ...rest } = SCHEMA;
+    const cur = await call('GET', `/databases/${id}`);
+    const props = { ...rest };
+    if (cur?.properties?.['자동 체크']) props['자동 체크'] = null;   // '자동 체크' 칸은 '분야'로 바뀌었어요
+    await call('PATCH', `/databases/${id}`, { properties: props });
+    checked = id;
+  }
 
   async function tick() {
     const dbId = await databaseId();
+    await ensureSchema(dbId);
     const { rows } = await db.query(`
       select t.*, t.updated_at::text as updated_at_text, c.name as class_name, b.name as branch_name, n.page_id,
              case when t.per_person then (select string_agg(k.name || ' ' || to_char(k.done_at at time zone 'Asia/Seoul', 'HH24:MI'), ', ' order by k.done_at)
