@@ -18,6 +18,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { createHmac } from 'node:crypto';
 import { adminUsers } from './admin-users.mjs';
+import { startNotionTodos } from './notion-todos.mjs';
 
 const env = k => (process.env[k] ?? '').trim();
 export const CFG = {
@@ -146,6 +147,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     server.listen(port, '0.0.0.0', () => console.log(`API 입구 서버: 0.0.0.0:${port}`));
   });
   server.listen(port, host, () => console.log(`API 입구 서버: ${host} ${port} · 공개 키(anon, 화면·앱용): ${anonKey()}`));
+  // 할 일 → 선생님 노션 (NOTION_TOKEN·NOTION_TODO_PAGE 가 있을 때만)
+  startNotionTodos(env).catch(e => console.warn('노션 할 일 동기화를 켜지 못했어요:', e.message));
   // 시작하고 몇 초 뒤 내부망으로 auth·rest 가 닿는지 로그에 남겨요 (밖에서 못 볼 때 확인용)
   setTimeout(async () => {
     for (const [name, u] of [['auth', CFG.authUrl + '/health'], ['rest', CFG.restUrl + '/']]) {

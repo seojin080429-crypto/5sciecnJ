@@ -257,7 +257,7 @@ fn b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn random_b64(len: usize) -> String {
+pub(crate) fn random_b64(len: usize) -> String {
     let mut buf = vec![0u8; len];
     rand::rngs::OsRng.fill_bytes(&mut buf);
     b64(&buf)
@@ -270,7 +270,7 @@ pub fn pkce_pair() -> (String, String) {
     (verifier, challenge)
 }
 
-fn same_text(a: &str, b: &str) -> bool {
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
         return false;
@@ -336,7 +336,7 @@ pub fn valid_email(e: &str) -> bool {
     }
 }
 
-fn valid_jwt(jwt: &str) -> bool {
+pub(crate) fn valid_jwt(jwt: &str) -> bool {
     jwt.len() < 8192
         && jwt.split('.').count() == 3
         && jwt.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
@@ -351,7 +351,7 @@ fn html_escape(s: &str) -> String {
         .collect()
 }
 
-fn page(title: &str, body: &str) -> String {
+pub(crate) fn page(title: &str, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{t}</title>\
 <style>body{{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;background:#f2faff;color:#030710}}main{{max-width:28rem;padding:2rem;text-align:center}}h1{{font-size:1.3rem}}p{{line-height:1.6}}</style>\
@@ -370,7 +370,7 @@ enum Callback {
 }
 
 /// 요청 한 줄에서 경로와 쿼리를 꺼내요. GET /callback 만 받아요.
-fn parse_request_line(head: &str) -> Option<HashMap<String, String>> {
+pub(crate) fn parse_request_line(head: &str) -> Option<HashMap<String, String>> {
     let line = head.lines().next()?;
     let mut parts = line.split(' ');
     if parts.next()? != "GET" {
@@ -384,7 +384,7 @@ fn parse_request_line(head: &str) -> Option<HashMap<String, String>> {
     Some(u.query_pairs().into_owned().collect())
 }
 
-async fn read_head(stream: &mut TcpStream) -> Option<String> {
+pub(crate) async fn read_head(stream: &mut TcpStream) -> Option<String> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     loop {
@@ -400,7 +400,7 @@ async fn read_head(stream: &mut TcpStream) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
-async fn respond(stream: &mut TcpStream, status: &str, html: Option<String>) {
+pub(crate) async fn respond(stream: &mut TcpStream, status: &str, html: Option<String>) {
     let body = html.unwrap_or_default();
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -481,7 +481,7 @@ struct Caps {
     can_share: Option<bool>,
 }
 
-fn expiry(seconds: Option<u64>) -> Instant {
+pub(crate) fn expiry(seconds: Option<u64>) -> Instant {
     // 마지막 1분은 쓰지 않아요.
     Instant::now() + Duration::from_secs(seconds.unwrap_or(0).saturating_sub(60))
 }

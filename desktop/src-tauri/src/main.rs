@@ -2,9 +2,12 @@
 
 mod drive;
 mod extract;
+mod gtasks;
 
 use drive::{Drive, DriveError, DriveStatus, Endpoints, FileText, GoogleClient, ListRequest, ListResult, PickResult, ShareOutcome};
+use gtasks::{GTasks, TasksStatus};
 use serde::Serialize;
+use std::collections::HashMap;
 use tauri::{AppHandle, State};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -71,6 +74,39 @@ async fn drive_disconnect(drive: State<'_, Drive>, jwt: String) -> Result<(), Dr
     drive.disconnect(&jwt).await
 }
 
+/* 할 일 ↔ Google Tasks (조교도 각자 연결). 동기화 규칙은 화면에, Google 토큰은 여기에만 있어요. */
+#[tauri::command]
+async fn gtasks_status(g: State<'_, GTasks>, jwt: String) -> Result<TasksStatus, DriveError> {
+    g.status(&jwt).await
+}
+
+#[tauri::command]
+async fn gtasks_connect(g: State<'_, GTasks>, jwt: String) -> Result<TasksStatus, DriveError> {
+    g.connect(&jwt).await
+}
+
+#[tauri::command]
+fn gtasks_cancel(g: State<'_, GTasks>) {
+    g.cancel();
+}
+
+#[tauri::command]
+async fn gtasks_disconnect(g: State<'_, GTasks>, jwt: String) -> Result<(), DriveError> {
+    g.disconnect(&jwt).await
+}
+
+#[tauri::command]
+async fn gtasks_call(
+    g: State<'_, GTasks>,
+    jwt: String,
+    method: String,
+    path: String,
+    query: Option<HashMap<String, String>>,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, DriveError> {
+    g.call(&jwt, &method, &path, query, body).await
+}
+
 #[derive(Serialize)]
 struct UpdateInfo {
     version: String,
@@ -119,9 +155,11 @@ fn main() {
         Endpoints::google(SUPABASE_URL, SUPABASE_KEY),
         drive::default_vault(),
     );
+    let gtasks = GTasks::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), gtasks::default_vault());
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(drive)
+        .manage(gtasks)
         .invoke_handler(tauri::generate_handler![
             drive_status,
             drive_connect,
@@ -134,7 +172,12 @@ fn main() {
             drive_file_text,
             app_update_check,
             app_update_install,
-            app_version
+            app_version,
+            gtasks_status,
+            gtasks_connect,
+            gtasks_cancel,
+            gtasks_disconnect,
+            gtasks_call
         ])
         .run(tauri::generate_context!())
         .expect("error while running 5CIENCE");

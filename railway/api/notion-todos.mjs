@@ -1,0 +1,149 @@
+// 할 일(public.todos) → 선생님 노션 데이터베이스 (정서진 요청 2026-12-09)
+//
+// 변수 (api 서비스, Railway에만 둬요. 저장소·채팅에 두지 않아요)
+//   NOTION_TOKEN      노션 내부 통합(Internal integration) 비밀 키
+//   NOTION_TODO_PAGE  데이터베이스를 만들 노션 페이지 주소나 ID (그 페이지를 통합에 '연결'해 둬야 해요)
+// 처음 한 번 그 페이지 안에 '5CIENCE 할 일' 데이터베이스를 만들고 ID를 ops.notion_state에 기억해요.
+// 그 뒤 1분마다 새로 생기거나 바뀐 할 일만 보내고, 앱에서 지운 할 일은 노션에서도 보관(archive)해요.
+// 한 방향이에요: 노션에서 고친 내용은 앱으로 돌아오지 않아요(다른 AI가 읽는 용도).
+
+const NOTION = 'https://api.notion.com/v1';
+const VERSION = '2022-06-28';
+const BATCH = 40;
+const AUTO = { attend: '출결', homework: '숙제 검사', grade: '채점', message: '문자 발송' };
+
+export function pageIdOf(raw) {
+  const s = String(raw || '').trim();
+  const m = s.replace(/-/g, '').match(/([0-9a-f]{32})(?:\?|#|$)/i) || s.replace(/-/g, '').match(/([0-9a-f]{32})/i);
+  if (!m) return '';
+  const h = m[1].toLowerCase();
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+const text = s => [{ type: 'text', text: { content: String(s ?? '').slice(0, 1900) } }];
+const sel = s => (s ? { select: { name: String(s).replace(/,/g, ' ').slice(0, 100) } } : { select: null });
+const kst = d => new Date(new Date(d).getTime() + 9 * 3600e3).toISOString().slice(0, 19) + '+09:00';
+const day = d => (d instanceof Date ? new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10) : String(d).slice(0, 10));
+
+export const SCHEMA = {
+  '할 일': { title: {} },
+  '반': { select: {} },
+  '지점': { select: {} },
+  '날짜': { date: {} },
+  '완료': { checkbox: {} },
+  '상태': { select: { options: [{ name: '할 일', color: 'red' }, { name: '완료', color: 'green' }] } },
+  '완료한 사람': { rich_text: {} },
+  '완료 시각': { date: {} },
+  '자동 체크': { select: {} },
+  '운영실 ID': { rich_text: {} },
+};
+
+export function props(t) {
+  const cls = [t.branch_name ? String(t.branch_name).replace('러셀 ', '') : '', t.class_name || ''].join(' ').trim() || '지난 반';
+  return {
+    '할 일': { title: text(t.title) },
+    '반': sel(cls),
+    '지점': sel(t.branch_name),
+    '날짜': { date: { start: day(t.day) } },
+    '완료': { checkbox: !!t.done_at },
+    '상태': sel(t.done_at ? '완료' : '할 일'),
+    '완료한 사람': { rich_text: t.done_at ? text(t.done_by_name || '') : [] },
+    '완료 시각': { date: t.done_at ? { start: kst(t.done_at) } : null },
+    '자동 체크': sel(t.auto ? AUTO[t.auto] : null),
+    '운영실 ID': { rich_text: text(t.id) },
+  };
+}
+
+export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = console, pause = 350 }) {
+  const call = async (method, path, body) => {
+    for (let i = 0; i < 3; i++) {
+      const r = await fetchImpl(NOTION + path, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, 'Notion-Version': VERSION, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(20000),
+      });
+      if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 1000 * (i + 1) * (Number(r.headers?.get?.('retry-after')) || 1))); continue; }
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(`노션 ${r.status} ${out.code || ''} ${out.message || ''}`.trim()); e.status = r.status; e.code = out.code; throw e; }
+      if (pause) await new Promise(s => setTimeout(s, pause));
+      return out;
+    }
+    throw new Error('노션이 바빠요(429/5xx)');
+  };
+
+  async function databaseId() {
+    const { rows } = await db.query(`select value from ops.notion_state where key = 'todo_db'`);
+    if (rows[0]?.value) return rows[0].value;
+    const parent = pageIdOf(page);
+    if (!parent) throw new Error('NOTION_TODO_PAGE 가 노션 페이지 주소가 아니에요');
+    const made = await call('POST', '/databases', {
+      parent: { type: 'page_id', page_id: parent },
+      title: text('5CIENCE 할 일'),
+      description: text('5CIENCE 운영실 앱의 반·날짜별 할 일이 1분마다 자동으로 채워져요. 한 줄 = 할 일 하나. 완료/상태/완료한 사람/완료 시각은 앱 기준이고, 여기서 고쳐도 앱에는 돌아가지 않아요.'),
+      is_inline: true,
+      properties: SCHEMA,
+    });
+    await db.query(`insert into ops.notion_state(key, value) values ('todo_db', $1) on conflict (key) do update set value = excluded.value, updated_at = now()`, [made.id]);
+    log.log?.(`노션 할 일 데이터베이스를 만들었어요: ${made.id}`);
+    return made.id;
+  }
+
+  async function tick() {
+    const dbId = await databaseId();
+    const { rows } = await db.query(`
+      select t.*, c.name as class_name, b.name as branch_name, n.page_id
+        from public.todos t
+        left join public.classes c on c.id = t.class_id
+        left join public.branches b on b.id = c.branch_id
+        left join ops.todo_notion n on n.todo_id = t.id
+       where n.todo_id is null or t.updated_at > n.synced_at
+       order by t.updated_at limit ${BATCH}`);
+    let sent = 0, gone = 0;
+    for (const t of rows) {
+      let pageId = t.page_id;
+      if (pageId) {
+        try { await call('PATCH', `/pages/${pageId}`, { properties: props(t), archived: false }); }
+        catch (e) { if (e.status === 404 || e.code === 'object_not_found') pageId = null; else throw e; }
+      }
+      if (!pageId) pageId = (await call('POST', '/pages', { parent: { database_id: dbId }, properties: props(t) })).id;
+      await db.query(`insert into ops.todo_notion(todo_id, page_id, synced_at) values ($1, $2, $3)
+        on conflict (todo_id) do update set page_id = excluded.page_id, synced_at = excluded.synced_at`, [t.id, pageId, t.updated_at]);
+      sent++;
+    }
+    const { rows: orphans } = await db.query(`select n.todo_id, n.page_id from ops.todo_notion n
+      where not exists (select 1 from public.todos t where t.id = n.todo_id) limit ${BATCH}`);
+    for (const o of orphans) {
+      try { await call('PATCH', `/pages/${o.page_id}`, { archived: true }); }
+      catch (e) { if (!(e.status === 404 || e.code === 'object_not_found' || e.status === 400)) throw e; }
+      await db.query(`delete from ops.todo_notion where todo_id = $1`, [o.todo_id]);
+      gone++;
+    }
+    if (sent || gone) log.log?.(`노션 할 일 동기화: 보냄 ${sent} · 보관 ${gone}`);
+    return { sent, gone };
+  }
+  return { tick, databaseId };
+}
+
+/** api 서버에서 1분마다 돌려요. 변수가 없으면 아무것도 안 해요. */
+export async function startNotionTodos(env) {
+  const token = env('NOTION_TOKEN'), page = env('NOTION_TODO_PAGE'), url = env('DATABASE_URL');
+  if (!token || !page || !url) { console.log('노션 할 일 동기화: 꺼짐 (NOTION_TOKEN·NOTION_TODO_PAGE 변수 없음)'); return null; }
+  const { default: pg } = await import('pg');
+  const pool = new pg.Pool({ connectionString: url, max: 2 });
+  pool.on('error', e => console.warn('노션 동기화 DB 연결 오류:', e.message));
+  const sync = makeNotionSync({ db: pool, token, page });
+  let busy = false, lastErr = '';
+  const run = async () => {
+    if (busy) return; busy = true;
+    try {
+      for (let i = 0; i < 5; i++) { const r = await sync.tick(); if (r.sent < BATCH && r.gone < BATCH) break; }
+      lastErr = '';
+    } catch (e) { if (e.message !== lastErr) console.warn('노션 할 일 동기화 실패:', e.message); lastErr = e.message; }
+    finally { busy = false; }
+  };
+  setTimeout(run, 10000).unref();
+  setInterval(run, 60000).unref();
+  console.log('노션 할 일 동기화: 켜짐 (1분마다)');
+  return sync;
+}

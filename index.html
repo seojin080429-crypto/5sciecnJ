@@ -964,6 +964,7 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .lesson-todo .todo-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:var(--pill);border:1px solid var(--hair);font-size:13px;color:var(--ink-2)}
 .lesson-todo .todo-chip.done{border-color:transparent;background:var(--sel);color:var(--ok)}.lesson-todo .todo-chip svg{width:13px;height:13px}
 @media (max-width:833px){.todo-it .memo-ic{opacity:1}}
+.todo-gt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:0 18px 12px;font:400 11px var(--mono);color:var(--ink-3)}.todo-gt span{margin-right:auto}.todo-gt button{border:0;background:none;color:var(--link);font:500 11px var(--mono);cursor:pointer;padding:2px 0}
 .tut-prog{height:6px;border-radius:999px;background:var(--sunken);overflow:hidden;margin:12px 0 6px;max-width:320px}.tut-prog i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .tut-hero small{font-family:var(--mono);font-size:12px;color:var(--ink-3)}
 .tut-tip b{font-size:15px;font-weight:500}.tut-tip p{margin:4px 0 0;font-size:14px;color:var(--ink-2)}
@@ -1186,7 +1187,8 @@ function shell() {
   document.getElementById('memo-btn').onclick = () => memoToggle();
   Object.assign(MEMO, { open: false, list: null, cur: null, q: '', dirty: false, err: '' });
   document.getElementById('todo-btn').onclick = () => todoToggle();
-  Object.assign(TODO, { open: false, list: null, err: '', tpls: null, st: null }); todoBadge();
+  Object.assign(TODO, { open: false, list: null, err: '', tpls: null, st: null }); Object.assign(GT, { st: null, list: '', err: '', at: 0 });
+  if (DESK) gtStatus(true).then(st => { if (st?.connected) gtSync(); }); todoBadge();
   document.getElementById('nav-btn').onclick = () => toggleNav(!document.body.classList.contains('nav-open'));
   route(); offerFirstTour();
 }
@@ -1399,6 +1401,7 @@ async function todoApply(tpl, cid, day, list) {
 }
 /* 위쪽 막대 배지: 오늘 안 끝난 할 일 수(내가 볼 수 있는 반) */
 async function todoBadge() {
+  gtSoon();
   const b = document.getElementById('todo-btn'); if (!b) return;
   const { count, error } = await sb.from('todos').select('id', { count: 'exact', head: true }).eq('day', today()).is('done_at', null);
   b.querySelector('.todo-badge')?.remove();
@@ -1428,6 +1431,7 @@ async function todoToggle(on = !TODO.open) {
   if (!classes.some(c => c.id === TODO.cid)) TODO.cid = classes[0]?.id || '';
   if (!TODO.day) TODO.day = today();
   await todoLoad();
+  if (DESK) gtStatus(true).then(st => { gtFoot(); if (st?.connected) gtSync(); });
 }
 async function todoLoad() {
   const seq = ++TODO.seq;
@@ -1465,8 +1469,10 @@ function todoDraw() {
       : L.map(t => `<div class="todo-it${t.done_at ? ' done' : ''}" data-id="${t.id}"><input type="checkbox" id="td-${t.id}"${t.done_at ? ' checked' : ''} aria-label="${esc(t.title)} 완료">
           <label class="todo-t" for="td-${t.id}"><b>${esc(t.title)}</b>${t.auto ? `<small>자동 체크 · ${esc(todoHint(t.auto, TODO.st))}</small>` : ''}</label>
           <span style="display:flex;align-items:center;gap:2px">${t.done_at ? `<span class="todo-by" title="${esc(new Date(t.done_at).toLocaleString('ko-KR'))}">${esc(t.done_by_name || '')} ${esc(todoHM(t.done_at))}</span>` : ''}<button type="button" class="memo-ic" data-del aria-label="${esc(t.title)} 지우기" title="지우기">${ico('trash')}</button></span></div>`).join('')}</div>
-    ${TODO.cid && !TODO.err ? `<form class="todo-add" id="todo-add"><input name="t" maxlength="200" placeholder="할 일 추가 (예: 교재 배부)" autocomplete="off" aria-label="할 일 추가"><button class="btn solid memo-new">${ico('plus')}추가</button></form>` : ''}`;
+    ${TODO.cid && !TODO.err ? `<form class="todo-add" id="todo-add"><input name="t" maxlength="200" placeholder="할 일 추가 (예: 교재 배부)" autocomplete="off" aria-label="할 일 추가"><button class="btn solid memo-new">${ico('plus')}추가</button></form>` : ''}
+    <div class="todo-gt" id="todo-gt" hidden></div>`;
   pane.querySelector('[data-close]').onclick = () => todoToggle(false);
+  gtFoot();
   const cs = pane.querySelector('#todo-cls'); if (cs) cs.onchange = () => { TODO.cid = cs.value; todoLoad(); };
   const di = pane.querySelector('#todo-day'); if (di) di.onchange = () => { if (di.value) { TODO.day = di.value; todoLoad(); } };
   pane.querySelectorAll('[data-dd]').forEach(b => b.onclick = () => { TODO.day = addDays(TODO.day, +b.dataset.dd); todoLoad(); });
@@ -1570,6 +1576,120 @@ window.addEventListener('hashchange', () => {
   if (ctx && (ctx.cid !== TODO.cid || ctx.day !== TODO.day)) { Object.assign(TODO, ctx); todoLoad(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && TODO.open && !document.querySelector('.modal-veil') && e.target.closest?.('#todo-pane')) todoToggle(false); });
+
+/* ===== 할 일 ↔ Google Tasks (설치형 앱, DB 036 todo_gtasks) =====
+   연결한 사람의 Google Tasks에 '5CIENCE 할 일' 목록을 만들고, 내가 볼 수 있는 반의 할 일(지난 7일~앞으로 30일)을 넣어요.
+   완료 체크는 양쪽 어디서 해도 맞춰져요. 앱에서 지운 할 일은 Google에서도 지워요. Google에서 새로 만든 항목은 앱으로 오지 않아요.
+   Google 토큰은 Rust(gtasks.rs)에만 있고, 여기서는 Tasks API 호출만 부탁해요. */
+const GT = { st: null, list: '', busy: null, timer: 0, err: '', at: 0 };
+const GT_LIST = '5CIENCE 할 일';
+const gtCall = (method, path, query, body) => deskDrive('gtasks_call', { method, path, query: query || null, body: body ?? null });
+async function gtStatus(force) {
+  if (!DESK) return null;
+  if (GT.st && !force) return GT.st;
+  try { GT.st = await deskDrive('gtasks_status'); } catch (e) { GT.st = null; }
+  return GT.st;
+}
+async function gtListId() {
+  if (GT.list) return GT.list;
+  let page = '';
+  do {
+    const r = await gtCall('GET', '/users/@me/lists', page ? { maxResults: '100', pageToken: page } : { maxResults: '100' });
+    const f = (r?.items || []).find(x => x.title === GT_LIST); if (f) return GT.list = f.id;
+    page = r?.nextPageToken || '';
+  } while (page);
+  return GT.list = (await gtCall('POST', '/users/@me/lists', null, { title: GT_LIST })).id;
+}
+async function gtTasks(list) {
+  const out = new Map(); let page = '';
+  do {
+    const q = { maxResults: '100', showCompleted: 'true', showHidden: 'true' }; if (page) q.pageToken = page;
+    const r = await gtCall('GET', `/lists/${list}/tasks`, q);
+    (r?.items || []).forEach(t => out.set(t.id, t)); page = r?.nextPageToken || '';
+  } while (page);
+  return out;
+}
+const gtBody = t => ({ title: `[${clsName(t.class_id)}] ${t.title}`, notes: `5CIENCE 운영실 할 일 · ${t.day.slice(5).replace('-', '/')} 수업`, due: t.day + 'T00:00:00.000Z', status: t.done_at ? 'completed' : 'needsAction' });
+/* 한 번 맞추기. 돌려주는 값: { pushed, pulled, made, removed } */
+async function gtSync() {
+  if (!DESK || !ME) return null;
+  if (GT.busy) return GT.busy;
+  GT.busy = (async () => {
+    const st = await gtStatus(); if (!st?.connected) return null;
+    let list = await gtListId(), g;
+    try { g = await gtTasks(list); }
+    catch (e) { if (e.code !== 'notfound') throw e; GT.list = ''; list = await gtListId(); g = await gtTasks(list); }   // 목록을 Google에서 지웠으면 다시 만들어요
+    const from = addDays(today(), -7), to = addDays(today(), 30);
+    const [todos, maps] = await Promise.all([
+      fetchAll(() => sb.from('todos').select('id,class_id,day,title,done_at').gte('day', from).lte('day', to).order('day').order('sort')),
+      fetchAll(() => sb.from('todo_gtasks').select('*').eq('user_id', ME.id)),
+    ]);
+    const byTodo = new Map(maps.map(m => [m.todo_id, m])), seen = new Set(todos.map(t => t.id));
+    const n = { pushed: 0, pulled: 0, made: 0, removed: 0 };
+    const keep = (todo_id, task, done) => sb.from('todo_gtasks').upsert({ todo_id, user_id: ME.id, task_id: task, list_id: list, synced_done: done, updated_at: new Date().toISOString() }, { onConflict: 'todo_id,user_id' });
+    for (const t of todos) {
+      const m = byTodo.get(t.id), appDone = !!t.done_at;
+      const task = m && m.list_id === list ? g.get(m.task_id) : null;
+      if (!task) {
+        if (m && m.list_id === list) continue;              // Google에서 지운 항목은 다시 만들지 않아요
+        if (appDone) continue;                              // 이미 끝난 할 일은 새로 보내지 않아요
+        const made = await gtCall('POST', `/lists/${list}/tasks`, null, gtBody(t));
+        if (made?.id) { await keep(t.id, made.id, false); n.made++; }
+        continue;
+      }
+      const gDone = task.status === 'completed', last = !!m.synced_done;
+      if (appDone === gDone) { if (last !== appDone) await keep(t.id, task.id, appDone); continue; }
+      if (appDone !== last) {                               // 앱에서 바꿨어요 → Google에 반영
+        await gtCall('PATCH', `/lists/${list}/tasks/${task.id}`, null, appDone ? { status: 'completed' } : { status: 'needsAction', completed: null });
+        await keep(t.id, task.id, appDone); n.pushed++;
+      } else {                                              // Google에서 바꿨어요 → 앱에 반영 (끝낸 사람은 나)
+        const { error } = await sb.from('todos').update({ done_at: gDone ? (task.completed || new Date().toISOString()) : null, done_auto: false }).eq('id', t.id);
+        if (!error) { await keep(t.id, task.id, gDone); n.pulled++; }
+      }
+    }
+    const gone = maps.filter(m => !seen.has(m.todo_id)).slice(0, 100);
+    if (gone.length) {
+      const { data: still } = await sb.from('todos').select('id').in('id', gone.map(m => m.todo_id));
+      const live = new Set((still || []).map(x => x.id));
+      for (const m of gone.filter(m => !live.has(m.todo_id))) {   // 앱에서 지운 할 일
+        try { await gtCall('DELETE', `/lists/${m.list_id}/tasks/${m.task_id}`); } catch (e) { if (e.code !== 'notfound') throw e; }
+        await sb.from('todo_gtasks').delete().eq('todo_id', m.todo_id).eq('user_id', ME.id); n.removed++;
+      }
+    }
+    GT.err = ''; GT.at = Date.now();
+    if (n.pulled) { if (TODO.open) todoLoad(); todoLessonRefresh(); }
+    return n;
+  })().catch(e => { GT.err = e.message || String(e); if (e.code === 'expired' || e.code === 'disconnected') GT.st = null; return null; })
+    .finally(() => { GT.busy = null; gtFoot(); });
+  return GT.busy;
+}
+/* 할 일이 바뀌면 잠시 뒤 한 번 맞춰요 */
+function gtSoon(ms = 1500) { if (!DESK || !GT.st?.connected) return; clearTimeout(GT.timer); GT.timer = setTimeout(() => gtSync(), ms); }
+setTimeout(() => { if (DESK) setInterval(() => { if (ME && GT.st?.connected) gtSync(); }, 3 * 60 * 1000); }, 0);
+/* 할 일 창 아래 줄: Google Tasks 연결 상태 */
+function gtFoot() {
+  const el = document.getElementById('todo-gt'); if (!el) return;
+  if (!DESK) { el.hidden = true; return; }
+  const s = GT.st;
+  el.hidden = false;
+  el.innerHTML = !s ? '<span>Google Tasks 확인 중…</span>'
+    : !s.available ? '<span>이 설치 파일에는 Google 연결 정보가 없어요</span>'
+    : s.connected ? `<span>Google Tasks 연결됨${GT.busy ? ' · 맞추는 중…' : GT.err ? ' · ' + esc(GT.err) : GT.at ? ' · ' + todoHM(GT.at) + ' 맞춤' : ''}</span><button type="button" data-gt="sync">지금 맞추기</button><button type="button" data-gt="off">연결 해제</button>`
+    : `<span>${s.expired ? 'Google이 연결을 끝냈어요.' : '내 Google Tasks(휴대폰 알림)에서도 보기'}</span><button type="button" data-gt="on">Google Tasks 연결</button>`;
+  el.querySelectorAll('[data-gt]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.gt;
+    if (k === 'sync') return gtSync();
+    if (k === 'off') {
+      if (!await dialog({ title: 'Google Tasks 연결 해제', text: '이 PC의 Google Tasks 연결을 지워요. Google Tasks에 이미 들어간 항목은 그대로 남아요.', ok: '연결 해제', danger: true })) return;
+      try { await deskDrive('gtasks_disconnect'); toast('Google Tasks 연결을 해제했어요'); } catch (x) { toast(x.message, 4000); }
+      GT.list = ''; await gtStatus(true); return gtFoot();
+    }
+    b.disabled = true; el.querySelector('span').textContent = '브라우저의 Google 화면에서 로그인하고 허용을 눌러 주세요.';
+    try { GT.st = await deskDrive('gtasks_connect'); toast('Google Tasks에 연결했어요. 할 일을 보내는 중이에요'); const r = await gtSync(); if (r) toast(`Google Tasks에 ${r.made}개를 넣었어요`); }
+    catch (x) { toast(x.message, 5000); }
+    gtFoot();
+  });
+}
 
 /* ===== 내 프로필 ===== */
 function profileView(main) {
