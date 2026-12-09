@@ -47,7 +47,7 @@ export function props(t) {
     '날짜': { date: { start: day(t.day) } },
     '완료': { checkbox: !!t.done_at },
     '상태': sel(t.done_at ? '완료' : '할 일'),
-    '완료한 사람': { rich_text: t.done_at ? text(t.done_by_name || '') : [] },
+    '완료한 사람': { rich_text: t.per_person && t.checks ? text(t.checks) : t.done_at ? text(t.done_by_name || '') : [] },
     '완료 시각': { date: t.done_at ? { start: kst(t.done_at) } : null },
     '자동 체크': sel(t.auto ? AUTO[t.auto] : null),
     '운영실 ID': { rich_text: text(t.id) },
@@ -92,7 +92,9 @@ export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = conso
   async function tick() {
     const dbId = await databaseId();
     const { rows } = await db.query(`
-      select t.*, c.name as class_name, b.name as branch_name, n.page_id
+      select t.*, c.name as class_name, b.name as branch_name, n.page_id,
+             case when t.per_person then (select string_agg(k.name || ' ' || to_char(k.done_at at time zone 'Asia/Seoul', 'HH24:MI'), ', ' order by k.done_at)
+               from public.todo_checks k where k.todo_id = t.id) end as checks
         from public.todos t
         left join public.classes c on c.id = t.class_id
         left join public.branches b on b.id = c.branch_id

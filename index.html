@@ -969,6 +969,8 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .lesson-todo .todo-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:var(--pill);border:1px solid var(--hair);font-size:13px;color:var(--ink-2)}
 .lesson-todo .todo-chip.done{border-color:transparent;background:var(--sel);color:var(--ok)}.lesson-todo .todo-chip svg{width:13px;height:13px}
 @media (max-width:833px){.todo-it .memo-ic{opacity:1}}
+.todo-who{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.todo-who i{font:normal 400 11px var(--mono);color:var(--ok);background:var(--sel);border-radius:var(--pill);padding:2px 8px}
+.lesson-list{padding:0;overflow:visible}
 .todo-gt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:0 18px 12px;font:400 11px var(--mono);color:var(--ink-3)}.todo-gt span{margin-right:auto}.todo-gt button{border:0;background:none;color:var(--link);font:500 11px var(--mono);cursor:pointer;padding:2px 0}
 .tut-prog{height:6px;border-radius:999px;background:var(--sunken);overflow:hidden;margin:12px 0 6px;max-width:320px}.tut-prog i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .tut-hero small{font-family:var(--mono);font-size:12px;color:var(--ink-3)}
@@ -1353,7 +1355,8 @@ window.addEventListener('beforeunload', () => { if (MEMO.dirty) memoFlush(); });
 const TODO = { open: false, cid: '', day: '', list: null, tpls: null, st: null, err: '', seq: 0 };
 const TODO_KEY = 'ops-todo-ctx';
 const TODO_AUTO = { attend: '출결', homework: '숙제 검사', grade: '채점', message: '문자 발송' };
-const todoAutoOf = t => /출결|출석/.test(t) ? 'attend' : /숙제/.test(t) ? 'homework' : /채점|OMR|성적\s*입력/i.test(t) ? 'grade' : /문자|발송|알림톡/.test(t) ? 'message' : null;
+const todoAutoOf = t => /출결|출석/.test(t) ? 'attend' : /숙제\s*검사/.test(t) ? 'homework' : /채점|OMR|성적\s*입력/i.test(t) ? 'grade' : /문자|알림톡/.test(t) ? 'message' : null;
+const todoEachOf = t => /근무\s*기록/.test(t);   // 사람마다 각자 체크하는 항목
 const todoHM = t => { const d = new Date(t); return isNaN(d) ? '' : (d.toDateString() === new Date().toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const todoMissing = e => /todos|todo_templates|todo_auto_status|relation|schema cache|function/i.test(e?.message || '');
 /* 실제 기록이 생겼나: st = todo_auto_status 결과 */
@@ -1380,14 +1383,16 @@ async function todoFetch(cid, day) {
     sb.rpc('todo_auto_status', { cid, d: day }),
   ]);
   if (l.error) throw l.error;
-  const list = l.data || [], st = s.error ? null : s.data;
-  const hit = list.filter(t => t.auto && !t.done_at && todoMet(t.auto, st));
+  const list = l.data || [], st = s.error ? null : s.data, checks = {};
+  const each = list.filter(t => t.per_person).map(t => t.id);
+  if (each.length) { const c = await sb.from('todo_checks').select('*').in('todo_id', each).order('done_at'); (c.data || []).forEach(x => (checks[x.todo_id] ||= []).push(x)); }
+  const hit = list.filter(t => t.auto && !t.per_person && !t.done_at && todoMet(t.auto, st));
   if (hit.length) {
     const at = new Date().toISOString();
     const { data } = await sb.from('todos').update({ done_at: at, done_auto: true }).in('id', hit.map(t => t.id)).select('*');
     (data || []).forEach(n => { const i = list.findIndex(t => t.id === n.id); if (i >= 0) list[i] = n; });
   }
-  return { list, st };
+  return { list, st, checks };
 }
 async function todoTemplates(force) {
   if (TODO.tpls && !force) return TODO.tpls;
@@ -1396,15 +1401,15 @@ async function todoTemplates(force) {
   return TODO.tpls = data || [];
 }
 /* 즐겨찾기 묶음을 반·날짜의 할 일로 넣어요. 이미 같은 이름이 있으면 건너뛰어요 */
-async function todoApply(tpl, cid, day, list) {
+async function todoApply(tpl, cid, day, list, quiet) {
   const have = new Set(list.map(t => t.title.trim()));
   let sort = Math.max(0, ...list.map(t => t.sort || 0));
   const rows = (tpl.items || []).filter(x => x?.title && !have.has(String(x.title).trim()))
-    .map(x => ({ class_id: cid, day, title: String(x.title).trim(), auto: x.auto || todoAutoOf(x.title), template_id: tpl.id, sort: ++sort }));
-  if (!rows.length) { toast(`'${tpl.name}' 항목이 이미 다 있어요`); return 0; }
+    .map(x => ({ class_id: cid, day, title: String(x.title).trim(), auto: x.auto || todoAutoOf(x.title), per_person: !!(x.each ?? todoEachOf(x.title)), template_id: tpl.id, sort: ++sort }));
+  if (!rows.length) { if (!quiet) toast(`'${tpl.name}' 항목이 이미 다 있어요`); return 0; }
   const { error } = await sb.from('todos').insert(rows);
   if (error) { toast('할 일을 넣지 못했어요. ' + (error.message || ''), 4000); return -1; }
-  toast(`'${tpl.name}' ${rows.length}개를 ${clsName(cid)} ${day.slice(5).replace('-', '/')} 할 일로 넣었어요`);
+  if (!quiet) toast(`'${tpl.name}' ${rows.length}개를 ${clsName(cid)} ${day.slice(5).replace('-', '/')} 할 일로 넣었어요`);
   return rows.length;
 }
 /* 위쪽 막대 배지: 오늘 안 끝난 할 일 수(내가 볼 수 있는 반) */
@@ -1441,21 +1446,51 @@ async function todoToggle(on = !TODO.open) {
   await todoLoad();
   if (DESK) gtStatus(true).then(st => { gtFoot(); if (st?.connected) gtSync(); });
 }
-async function todoLoad() {
+async function todoLoad(quiet) {
   const seq = ++TODO.seq;
-  TODO.err = ''; TODO.list = null; todoDraw();
+  TODO.err = ''; if (!quiet) { TODO.list = null; todoDraw(); }
   try { localStorage.setItem(TODO_KEY, JSON.stringify({ cid: TODO.cid })); } catch (e) {}
   if (!TODO.cid) { todoDraw(); return; }
   try {
     const [r] = await Promise.all([todoFetch(TODO.cid, TODO.day), todoTemplates().catch(e => { TODO.tpls = []; throw e; })]);
     if (seq !== TODO.seq) return;
-    TODO.list = r.list; TODO.st = r.st;
+    TODO.list = r.list; TODO.st = r.st; TODO.checks = r.checks;
   } catch (e) {
     if (seq !== TODO.seq) return;
     TODO.err = todoMissing(e) ? '할 일 기능을 준비하는 중이에요. 잠시 뒤 다시 열어 주세요.' : '할 일을 불러오지 못했어요. ' + (e.message || '');
   }
   todoDraw(); todoBadge();
 }
+/* 할 일 줄(창과 수업 관리 카드가 같이 써요). 사람별 항목은 내 체크만 켜고 끄고, 체크한 사람·시각이 줄 아래에 보여요 */
+function todoRows(L, st, checks) {
+  return L.map(t => {
+    const cs = checks?.[t.id] || [], mine = cs.some(c => c.user_id === ME.id), on = t.per_person ? mine : !!t.done_at;
+    const sub = t.per_person ? `<small>사람마다 체크 · 담당 조교 전원이 체크하면 완료</small>${cs.length ? `<span class="todo-who">${cs.map(c => `<i>${esc(c.name || '')} ${esc(todoHM(c.done_at))}</i>`).join('')}</span>` : ''}`
+      : t.auto ? `<small>자동 체크 · ${esc(todoHint(t.auto, st))}</small>` : '';
+    return `<div class="todo-it${t.done_at ? ' done' : ''}" data-id="${t.id}"><input type="checkbox" id="td-${t.id}"${on ? ' checked' : ''} aria-label="${esc(t.title)} ${t.per_person ? '내 체크' : '완료'}">
+      <label class="todo-t" for="td-${t.id}"><b>${esc(t.title)}</b>${sub}</label>
+      <span style="display:flex;align-items:center;gap:2px">${t.done_at ? `<span class="todo-by" title="${esc(new Date(t.done_at).toLocaleString('ko-KR'))}">${esc(t.done_by_name || '')} ${esc(todoHM(t.done_at))}</span>` : ''}<button type="button" class="memo-ic" data-del aria-label="${esc(t.title)} 지우기" title="지우기">${ico('trash')}</button></span></div>`;
+  }).join('');
+}
+function todoBind(root, L) {
+  root.querySelectorAll('.todo-it input[type=checkbox]').forEach(c => c.onchange = async () => {
+    const id = c.closest('[data-id]').dataset.id, t = L.find(x => x.id === id); if (!t) return;
+    c.disabled = true;
+    const { error } = t.per_person
+      ? (c.checked ? await sb.from('todo_checks').insert({ todo_id: id }) : await sb.from('todo_checks').delete().eq('todo_id', id).eq('user_id', ME.id))
+      : await sb.from('todos').update({ done_at: c.checked ? new Date().toISOString() : null, done_auto: false }).eq('id', id);
+    if (error) { c.checked = !c.checked; c.disabled = false; return toast('저장하지 못했어요. ' + (error.message || ''), 4000); }
+    todoChanged();
+  });
+  root.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const id = b.closest('[data-id]').dataset.id, t = L.find(x => x.id === id);
+    if (t?.template_id && !await dialog({ title: '할 일을 지울까요?', text: `'${t.title}'을(를) 이 반·날짜 할 일에서 지워요.`, ok: '지우기', danger: true })) return;
+    const { error } = await sb.from('todos').delete().eq('id', id);
+    if (error) return toast('지우지 못했어요. ' + (error.message || ''), 4000);
+    todoChanged();
+  });
+}
+function todoChanged() { todoBadge(); if (TODO.open) todoLoad(true); todoLessonRefresh(); }
 function todoDraw() {
   const pane = document.getElementById('todo-pane'); if (!pane) return;
   const L = TODO.list || [], done = L.filter(t => t.done_at).length, tpls = TODO.tpls || [];
@@ -1474,9 +1509,7 @@ function todoDraw() {
       : TODO.err ? `<p class="memo-empty">${esc(TODO.err)}</p>`
       : !TODO.list ? '<p class="memo-empty">불러오는 중…</p>'
       : !L.length ? '<p class="memo-empty">이 반·날짜의 할 일이 없어요.<br>위 즐겨찾기를 누르거나 아래에 직접 써 넣으세요.</p>'
-      : L.map(t => `<div class="todo-it${t.done_at ? ' done' : ''}" data-id="${t.id}"><input type="checkbox" id="td-${t.id}"${t.done_at ? ' checked' : ''} aria-label="${esc(t.title)} 완료">
-          <label class="todo-t" for="td-${t.id}"><b>${esc(t.title)}</b>${t.auto ? `<small>자동 체크 · ${esc(todoHint(t.auto, TODO.st))}</small>` : ''}</label>
-          <span style="display:flex;align-items:center;gap:2px">${t.done_at ? `<span class="todo-by" title="${esc(new Date(t.done_at).toLocaleString('ko-KR'))}">${esc(t.done_by_name || '')} ${esc(todoHM(t.done_at))}</span>` : ''}<button type="button" class="memo-ic" data-del aria-label="${esc(t.title)} 지우기" title="지우기">${ico('trash')}</button></span></div>`).join('')}</div>
+      : todoRows(L, TODO.st, TODO.checks)}</div>
     ${TODO.cid && !TODO.err ? `<form class="todo-add" id="todo-add"><input name="t" maxlength="200" placeholder="할 일 추가 (예: 교재 배부)" autocomplete="off" aria-label="할 일 추가"><button class="btn solid memo-new">${ico('plus')}추가</button></form>` : ''}
     <div class="todo-gt" id="todo-gt" hidden></div>`;
   pane.querySelector('[data-close]').onclick = () => todoToggle(false);
@@ -1489,25 +1522,13 @@ function todoDraw() {
     const t = tpls.find(x => x.id === b.dataset.tpl); if (!t) return;
     b.disabled = true; const n = await todoApply(t, TODO.cid, TODO.day, L); if (n > 0) { await todoLoad(); todoLessonRefresh(); } else b.disabled = false;
   });
-  pane.querySelectorAll('.todo-it input[type=checkbox]').forEach(c => c.onchange = async () => {
-    const id = c.closest('[data-id]').dataset.id;
-    const { data, error } = await sb.from('todos').update({ done_at: c.checked ? new Date().toISOString() : null, done_auto: false }).eq('id', id).select('*').single();
-    if (error) { c.checked = !c.checked; return toast('저장하지 못했어요. ' + (error.message || ''), 4000); }
-    const i = TODO.list.findIndex(t => t.id === id); if (i >= 0) TODO.list[i] = data;
-    todoDraw(); todoBadge(); todoLessonRefresh();
-  });
-  pane.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    const id = b.closest('[data-id]').dataset.id;
-    const { error } = await sb.from('todos').delete().eq('id', id);
-    if (error) return toast('지우지 못했어요. ' + (error.message || ''), 4000);
-    TODO.list = TODO.list.filter(t => t.id !== id); todoDraw(); todoBadge(); todoLessonRefresh();
-  });
+  todoBind(pane, L);
   const f = pane.querySelector('#todo-add');
   if (f) f.onsubmit = async e => {
     e.preventDefault(); const title = f.t.value.trim(); if (!title) return;
-    const { data, error } = await sb.from('todos').insert({ class_id: TODO.cid, day: TODO.day, title, auto: todoAutoOf(title), sort: Math.max(0, ...L.map(t => t.sort || 0)) + 1 }).select('*').single();
+    const { error } = await sb.from('todos').insert({ class_id: TODO.cid, day: TODO.day, title, auto: todoAutoOf(title), per_person: todoEachOf(title), sort: Math.max(0, ...L.map(t => t.sort || 0)) + 1 });
     if (error) return toast('추가하지 못했어요. ' + (error.message || ''), 4000);
-    TODO.list.push(data); todoDraw(); todoBadge(); todoLessonRefresh();
+    todoBadge(); todoLessonRefresh(); await todoLoad(true);
     document.querySelector('#todo-add input')?.focus();
   };
 }
@@ -1520,7 +1541,7 @@ async function todoEditTemplates() {
       <label class="f" style="margin:0">할 일 (한 줄에 하나)<textarea name="it" maxlength="3000" placeholder="출결&#10;숙제 검사&#10;채점&#10;문자 발송">${esc((t.items || []).map(x => x.title).join('\n'))}</textarea></label></div>`;
   const draw = () => {
     v.innerHTML = `<form class="modal todo-ed" role="dialog" aria-modal="true" aria-label="즐겨찾기 고치기"><h3>즐겨찾기 고치기</h3>
-      <p>묶음을 누르면 그 항목들이 고른 반·날짜의 할 일로 들어가요. ‘출결’, ‘숙제’, ‘채점’, ‘문자·발송’이 들어간 할 일은 실제 기록이 생기면 자동으로 체크돼요.</p>
+      <p>묶음을 누르면 그 항목들이 고른 반·날짜의 할 일로 들어가요. ‘출석·출결’, ‘숙제 검사’, ‘채점’, ‘문자’가 들어간 할 일은 실제 기록이 생기면 자동으로 체크되고, ‘근무 기록’은 사람마다 각자 체크해요.</p>
       ${tpls.map(block).join('')}
       <button type="button" class="btn" data-add>${ico('plus')}묶음 추가</button>
       <div class="bar" style="justify-content:flex-end"><span class="msg" role="status" style="margin-right:auto"></span><button type="button" class="btn" data-x>취소</button><button class="btn solid">저장</button></div></form>`;
@@ -1530,7 +1551,7 @@ async function todoEditTemplates() {
   };
   const read = () => v.querySelectorAll('.todo-tp').forEach(el => { const t = tpls[+el.dataset.i];
     t.name = el.querySelector('[name=n]').value.trim();
-    t.items = el.querySelector('[name=it]').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30).map(title => ({ title: title.slice(0, 200), auto: todoAutoOf(title) })); });
+    t.items = el.querySelector('[name=it]').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30).map(title => ({ title: title.slice(0, 200), auto: todoAutoOf(title), ...(todoEachOf(title) ? { each: true } : {}) })); });
   const close = () => { v.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if (e.key === 'Escape') close(); };
   async function save(e) {
@@ -1557,24 +1578,35 @@ async function todoEditTemplates() {
 /* 수업 관리 화면의 '이 수업 할 일' 카드 */
 let TODO_LESSON = null;
 function todoLessonRefresh() { if (TODO_LESSON?.el?.isConnected) todoLessonCard(TODO_LESSON.el, TODO_LESSON.cid, TODO_LESSON.day); }
+const TODO_MADE = new Set();
 async function todoLessonCard(el, cid, day) {
   TODO_LESSON = { el, cid, day };
   let r, tpls;
-  try { [r, tpls] = await Promise.all([todoFetch(cid, day), todoTemplates()]); }
-  catch (e) { if (todoMissing(e)) { el.hidden = true; return; } el.hidden = false; el.innerHTML = `<h2>이 수업 할 일</h2><p class="help">할 일을 불러오지 못했어요. ${esc(e.message || '')}</p>`; return; }
-  if (!el.isConnected) return;
+  try {
+    [r, tpls] = await Promise.all([todoFetch(cid, day), todoTemplates()]);
+    // 오늘 수업은 첫 즐겨찾기(수업관리 To-do)로 체크리스트를 바로 만들어 둬요
+    const key = cid + '|' + day;
+    if (!r.list.length && day === today() && tpls[0] && !TODO_MADE.has(key)) {
+      TODO_MADE.add(key);
+      if (await todoApply(tpls[0], cid, day, [], true) > 0) { r = await todoFetch(cid, day); todoBadge(); }
+    }
+  }
+  catch (e) { if (todoMissing(e)) { el.hidden = true; return; } el.hidden = false; el.innerHTML = `<h2>수업 업무 체크리스트</h2><p class="help">할 일을 불러오지 못했어요. ${esc(e.message || '')}</p>`; return; }
+  if (!el.isConnected || TODO_LESSON?.el !== el || TODO_LESSON.cid !== cid || TODO_LESSON.day !== day) return;
   const L = r.list, done = L.filter(t => t.done_at).length;
   el.hidden = false;
-  el.innerHTML = `<div class="bar"><h2 style="margin:0">이 수업 할 일</h2>${L.length ? `<span class="tag">${done}/${L.length} 완료</span>` : ''}<button type="button" class="btn sm" data-open style="margin-left:auto">${ico('todo')}할 일 열기</button></div>
-    ${L.length ? `<div class="todo-prog" style="padding:0"><span class="todo-bar"><i style="width:${Math.round(done / L.length * 100)}%"></i></span></div>
-      <div class="todo-chips">${L.map(t => `<span class="todo-chip${t.done_at ? ' done' : ''}" title="${t.done_at ? esc((t.done_by_name || '') + ' ' + todoHM(t.done_at)) : (t.auto ? esc(todoHint(t.auto, r.st)) : '아직 안 했어요')}">${t.done_at ? ico('todo') : ''}${esc(t.title)}</span>`).join('')}</div>`
-      : `<p class="help" style="margin:0">아직 이 반·날짜의 할 일이 없어요.${tpls.length ? ' 즐겨찾기를 누르면 바로 생겨요.' : ''}</p>`}
-    ${tpls.length ? `<div class="todo-favs">${tpls.map(t => `<button type="button" class="todo-fav" data-tpl="${t.id}">${ico('star')}${esc(t.name)}</button>`).join('')}</div>` : ''}`;
+  el.innerHTML = `<div class="bar"><h2 style="margin:0">수업 업무 체크리스트</h2>${L.length ? `<span class="tag">${done}/${L.length} 완료</span>` : ''}<button type="button" class="btn sm" data-open style="margin-left:auto">${ico('todo')}할 일 창</button></div>
+    ${L.length ? `<div class="todo-prog" style="padding:0"><span class="todo-bar"><i style="width:${Math.round(done / L.length * 100)}%"></i></span>${done === L.length ? '<span style="color:var(--ok)">다 했어요</span>' : ''}</div>
+      <div class="todo-list lesson-list">${todoRows(L, r.st, r.checks)}</div>
+      <p class="help" style="margin:0">체크하면 누가 몇 시에 했는지 남아요. 근무 기록은 근무한 사람마다 각자 체크해요.</p>`
+      : `<p class="help" style="margin:0">아직 이 반·날짜의 체크리스트가 없어요.${tpls.length ? ' 아래 즐겨찾기를 누르면 바로 생겨요.' : ''}</p>`}
+    ${tpls.length && (!L.length || ME.role === 'admin') ? `<div class="todo-favs">${tpls.map(t => `<button type="button" class="todo-fav" data-tpl="${t.id}">${ico('star')}${esc(t.name)}</button>`).join('')}</div>` : ''}`;
+  todoBind(el, L);
   el.querySelector('[data-open]').onclick = () => { TODO.cid = cid; TODO.day = day; todoToggle(true); };
   el.querySelectorAll('[data-tpl]').forEach(b => b.onclick = async () => {
     b.disabled = true; const t = tpls.find(x => x.id === b.dataset.tpl);
     const n = await todoApply(t, cid, day, L); b.disabled = false;
-    if (n > 0) { todoLessonRefresh(); todoBadge(); if (TODO.open && TODO.cid === cid && TODO.day === day) todoLoad(); }
+    if (n > 0) todoChanged();
   });
 }
 /* 할 일 창이 열린 채로 수업 관리·출결의 다른 반·날짜로 가면 따라가요 */
@@ -1629,10 +1661,14 @@ async function gtSync() {
     catch (e) { if (e.code !== 'notfound') throw e; GT.list = ''; list = await gtListId(); g = await gtTasks(list); }   // 목록을 Google에서 지웠으면 다시 만들어요
     const from = addDays(today(), -7), to = addDays(today(), 30);
     const [todos, maps] = await Promise.all([
-      fetchAll(() => sb.from('todos').select('id,class_id,day,title,done_at').gte('day', from).lte('day', to).order('day').order('sort')),
+      fetchAll(() => sb.from('todos').select('id,class_id,day,title,done_at,per_person').gte('day', from).lte('day', to).order('day').order('sort')),
       fetchAll(() => sb.from('todo_gtasks').select('*').eq('user_id', ME.id)),
     ]);
     const byTodo = new Map(maps.map(m => [m.todo_id, m])), seen = new Set(todos.map(t => t.id));
+    // 사람별 항목(근무 기록)은 '내가 체크했는지'를 맞춰요
+    const eachIds = todos.filter(t => t.per_person).map(t => t.id), mineIds = new Set();
+    for (let i = 0; i < eachIds.length; i += 100) { const c = await sb.from('todo_checks').select('todo_id').eq('user_id', ME.id).in('todo_id', eachIds.slice(i, i + 100)); (c.data || []).forEach(x => mineIds.add(x.todo_id)); }
+    todos.forEach(t => { if (t.per_person) t.done_at = mineIds.has(t.id) ? 'me' : null; });
     const n = { pushed: 0, pulled: 0, made: 0, removed: 0 };
     const keep = (todo_id, task, done) => sb.from('todo_gtasks').upsert({ todo_id, user_id: ME.id, task_id: task, list_id: list, synced_done: done, updated_at: new Date().toISOString() }, { onConflict: 'todo_id,user_id' });
     for (const t of todos) {
@@ -1651,7 +1687,9 @@ async function gtSync() {
         await gtCall('PATCH', `/lists/${list}/tasks/${task.id}`, null, appDone ? { status: 'completed' } : { status: 'needsAction', completed: null });
         await keep(t.id, task.id, appDone); n.pushed++;
       } else {                                              // Google에서 바꿨어요 → 앱에 반영 (끝낸 사람은 나)
-        const { error } = await sb.from('todos').update({ done_at: gDone ? (task.completed || new Date().toISOString()) : null, done_auto: false }).eq('id', t.id);
+        const { error } = t.per_person
+          ? (gDone ? await sb.from('todo_checks').insert({ todo_id: t.id }) : await sb.from('todo_checks').delete().eq('todo_id', t.id).eq('user_id', ME.id))
+          : await sb.from('todos').update({ done_at: gDone ? (task.completed || new Date().toISOString()) : null, done_auto: false }).eq('id', t.id);
         if (!error) { await keep(t.id, task.id, gDone); n.pulled++; }
       }
     }
@@ -7014,7 +7052,7 @@ const TOURS = [
     { go: 'lessons/{c}', el: ['#lesson-day'], t: '수업 날짜', d: '달력에 "○○ 윈터스쿨 N주차"처럼 수업이 표시돼요. 그날을 눌러요.' },
     { go: 'lessons/{c}', el: ['#lesson-body .card .bar', '#lesson-body'], t: '수업 진행 현황', d: '출결·숙제를 몇 명 기록했는지 보이고, 버튼으로 출결·반별 성적·OMR 채점 화면에 바로 가요.', try: '출결에서 저장한 뒤 \'수업 관리로 돌아가기\'나 뒤로가기를 누르면 이 반·날짜로 돌아와요.' },
     { go: 'lessons/{c}', el: ['#lesson-test-pick'], t: '시험지 고르기', d: '시험지 목록에서 검색해 고르면 이 반·날짜 회차의 성적·OMR 채점으로 바로 가요. 회차가 없으면 그때 만들어요.', opt: true },
-    { go: 'lessons/{c}', el: ['#lesson-todo'], t: '이 수업 할 일', d: '이 반·날짜의 할 일 진행률이에요. 즐겨찾기를 누르면 할 일이 바로 생기고, 출결 저장·숙제 기록·채점·문자 발송이 끝나면 자동으로 체크돼요.', opt: 1 },
+    { go: 'lessons/{c}', el: ['#lesson-todo'], t: '수업 업무 체크리스트', d: '분필·스캐너 세팅부터 근무 기록까지 그날 수업 업무예요. 체크하면 누가 몇 시에 했는지 남고, 출석부·숙제 검사·채점은 기록이 생기면 자동으로 체크돼요. 근무 기록은 근무한 사람마다 각자 체크해요.', opt: 1 },
     { go: 'lessons/{c}', el: ['#lesson-log'], t: '수업 기록', d: '배운 내용·다음 과제·공지를 적고 저장해요. 수업 리포트에 쓰여요.', try: '저장하지 않고 다른 화면으로 가면 한 번 물어봐요.' },
     { go: 'lessons/{c}', el: ['#lesson-body details', '#lesson-body section:last-child'], t: '학생별 피드백과 목표', d: '학생 이름을 눌러 펼치고 피드백·목표·목표 이행을 적어요. 학생마다 따로 저장돼요.', opt: true },
   ]},
