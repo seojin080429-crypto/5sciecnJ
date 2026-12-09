@@ -9,5 +9,6 @@
     "start": "node server.mjs",
     "test": "node --test test.mjs"
   },
+  "dependencies": { "pg": "^8.16.0" },
   "engines": { "node": ">=20" }
 }

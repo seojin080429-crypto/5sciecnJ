@@ -21,6 +21,7 @@
 import { createServer } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { TEMPLATES } from './alimtalk-templates.mjs';
+import { startClinicAuto } from './clinic-auto.mjs';
 
 const env = k => (process.env[k] || '').trim();
 const CFG = {
@@ -351,6 +352,9 @@ export const server = createServer(async (req, res) => {
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   server.listen(CFG.port, () => { console.log(`5CIENCE 발송 서버 v${VERSION} :${CFG.port}`); health().then(h => console.log("[상태]", JSON.stringify(h))); });
+  // 클리닉 투표 자동 문자: 반마다 수업 시각에 다음 클리닉 투표 링크를 보내요 (DB 043, clinic-auto.mjs)
+  startClinicAuto({ env, send: async body => { const r = await send(body); console.log(`[send] ${new Date().toISOString()} by=clinic-auto channel=${r.channel} total=${r.count.total} ok=${r.count.registered} group=${r.groupId}`); return r; },
+    ready: async () => { const h = await health(); return h.ready && !h.problem; } }).catch(e => console.warn('[클리닉 자동] 시작 실패:', e.message));
   // 시작할 때 솔라피 연결을 읽기만 해서 확인하고 로그에 남겨요 (키·허용 IP 점검용, 아무것도 안 보내요)
   if (CFG.key && CFG.secret && !process.env.SKIP_SELF_CHECK) setTimeout(async () => {
     try { const r = await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(5000) }); console.log(`[점검] 나가는 IP: ${await r.text()}`); } catch {}

@@ -256,7 +256,7 @@ span.chip{cursor:default}
 .f textarea{font:inherit;font-size:17px;font-weight:400;padding:10px 14px;border-radius:var(--r-md);border:1px solid var(--hair);background:var(--surface);color:var(--ink);width:100%;min-height:44px;resize:vertical}
 :root[data-theme=dark] .f textarea{background:var(--surface-2)}
 .f textarea:focus{outline:none;border-color:var(--primary-focus);box-shadow:0 0 0 3px var(--sel)}
-.row.two{grid-template-columns:2fr 1fr}
+.row.two{grid-template-columns:2fr 1fr}.row.half{grid-template-columns:1fr 1fr}
 .row.cf-when{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}.row.cf-more{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,.8fr)}
 @media (max-width:560px){.row.cf-when,.row.cf-more{grid-template-columns:1fr 1fr}.row.cf-when>:first-child,.row.cf-more>:first-child{grid-column:1/-1}}
 @media (max-width:640px){.row.two{grid-template-columns:1fr}}
@@ -6082,7 +6082,7 @@ async function clinicView(main) {
     const pane = modalBox('클리닉 투표', `<div class="stack">
       <label class="f">반<select name="cls" data-cls aria-label="클리닉 투표 반">${mine.map(c => `<option value="${esc(c.id)}"${c.id === first ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</select></label>
       <label class="f">클리닉 날짜<input type="date" name="day" value="${nextDay(first)}"></label>
-      <div class="bar">${isAdmin ? '<button class="btn solid" data-send>투표 링크 보내기</button>' : ''}<button class="btn" data-summary>시간대별 집계${isAdmin ? '·조교 문자' : ''}</button><button class="btn" data-create>학생별 링크 복사</button><button class="btn" data-x>닫기</button></div>
+      <div class="bar">${isAdmin ? '<button class="btn solid" data-send>투표 링크 보내기</button><button class="btn" data-auto>매 수업 자동 문자</button>' : ''}<button class="btn" data-summary>시간대별 집계${isAdmin ? '·조교 문자' : ''}</button><button class="btn" data-create>학생별 링크 복사</button><button class="btn" data-x>닫기</button></div>
       <div data-output class="stack" aria-live="polite"></div></div>`);
     const cls = pane.querySelector('[name=cls]'), day = pane.querySelector('[name=day]'), output = pane.querySelector('[data-output]');
     cls.onchange = () => { day.value = nextDay(cls.value); output.innerHTML = ''; };
@@ -6091,7 +6091,7 @@ async function clinicView(main) {
       try { await navigator.clipboard.writeText(value); toast(message); }
       catch { window.prompt('복사해 주세요.', value); }
     };
-    const controls = [...pane.querySelectorAll('[data-create], [data-summary], [data-send]')];
+    const controls = [...pane.querySelectorAll('[data-create], [data-summary], [data-send], [data-auto]')];
     const slotLine = s => `${hm(s.start_time)}${s.end_time ? '~' + hm(s.end_time) : ''} ${s.title || '클리닉'}${s.place ? ` (${s.place})` : ''}`;
     const daySlots = async (cid, date) => {
       const { data, error } = await sb.from('clinic_sessions').select('id,title,start_time,end_time,place,staff_name').or(`class_id.eq."${cid}",class_id.is.null`).eq('day', date).order('start_time').order('id');
@@ -6270,6 +6270,38 @@ async function clinicView(main) {
       output.querySelector('[data-add-slot]')?.addEventListener('click', () => form(null, { class_id: cid, day: date }, () => { if (pane.isConnected && cls.value === cid) { day.value = date; run(kind); } }));
     }
     const canAdd = cid => isAdmin || mine.some(c => c.id === cid);
+    /* 매 수업 자동 문자 (DB 043): 발송 서버가 5분마다 확인해서, 수업 요일·시각이 되면 이 반의 다음 클리닉(7일 안) 투표 링크를 문자로 보내요.
+       같은 수업에는 한 번만, 이미 투표한 학생은 빼요. */
+    async function autoPanel(cid, check) {
+      const [cur, runs] = await Promise.all([sb.from('clinic_vote_auto').select('*').eq('class_id', cid).maybeSingle(), sb.rpc('clinic_vote_auto_recent', { cid })]);
+      if (!check()) return;
+      if (cur.error) { output.innerHTML = `<p class="help">자동 문자 설정을 불러오지 못했어요. ${esc(cur.error.message)}</p>`; return; }
+      const c = CLASSES.find(x => x.id === cid), a = cur.data;
+      const startDow = c?.start_day ? new Date(c.start_day + 'T00:00:00').getDay() : null;
+      const days = a ? (a.weekdays || []).map(Number) : startDow != null ? [startDow] : [];
+      output.innerHTML = `<p class="help">켜 두면 매주 이 반 수업 시각에 서버가 다음 클리닉(7일 안) 투표 링크를 문자로 보내요. 같은 수업에는 한 번만 보내고, 이미 투표한 학생과 클리닉이 없는 주는 건너뛰어요.</p>
+        <label class="tog"><input type="checkbox" data-on${!a || a.enabled ? ' checked' : ''}> ${esc(clsName(cid))} 반 자동 문자 켜기</label>
+        <div class="stack"><b>수업 요일</b><div class="bar" style="flex-wrap:wrap">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="tog"><input type="checkbox" data-wd value="${d}"${days.includes(d) ? ' checked' : ''}> ${'일월화수목금토'[d]}</label>`).join('')}</div></div>
+        <div class="row half"><label class="f">보낼 시각 (수업 시작)<select data-time>${halfHours(a ? hm(a.send_time) : '18:30')}</select></label>
+        <label class="f">받는 사람<select data-target>${[['both', '학생·학부모'], ['parent', '학부모'], ['student', '학생']].map(([v, l]) => `<option value="${v}"${(a?.target || 'both') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <div class="bar" style="justify-content:flex-end">${a ? '<button type="button" class="btn" data-auto-del>설정 지우기</button>' : ''}<button type="button" class="btn solid" data-auto-save>저장</button></div><p class="msg" role="status" data-auto-res></p>
+        ${(runs.data || []).length ? `<div class="stack"><b>최근 자동 발송</b><ul>${runs.data.slice(0, 8).map(r => `<li>${esc(fmtDay(r.lesson_day))} 수업 → ${r.clinic_day ? esc(fmtDay(r.clinic_day)) + ' 클리닉 · ' : ''}${r.sent}건${r.failed ? ` · 실패 ${r.failed}건` : ''}${r.note ? ` · ${esc(r.note)}` : ''}</li>`).join('')}</ul></div>` : '<p class="help">아직 자동으로 보낸 기록이 없어요.</p>'}`;
+      const q = sel => output.querySelector(sel), res = q('[data-auto-res]');
+      q('[data-auto-save]').onclick = async () => {
+        const weekdays = [...output.querySelectorAll('[data-wd]:checked')].map(x => +x.value);
+        if (q('[data-on]').checked && !weekdays.length) { res.textContent = '수업 요일을 하나 이상 골라 주세요.'; res.className = 'msg bad'; return; }
+        const row = { class_id: cid, enabled: q('[data-on]').checked, weekdays, send_time: q('[data-time]').value, target: q('[data-target]').value, updated_at: new Date().toISOString() };
+        const r = await sb.from('clinic_vote_auto').upsert(row);
+        if (!check()) return;
+        if (r.error) { res.textContent = r.error.message; res.className = 'msg bad'; return; }
+        res.textContent = row.enabled ? `저장했어요. 매주 ${weekdays.sort((x, y) => (x || 7) - (y || 7)).map(d => '일월화수목금토'[d]).join('·')}요일 ${row.send_time}에 보내요.` : '저장했어요. 자동 문자는 꺼져 있어요.'; res.className = 'msg ok';
+      };
+      q('[data-auto-del]')?.addEventListener('click', async () => {
+        if (!await dialog({ title: '자동 문자 설정을 지울까요?', text: `${clsName(cid)} 반은 더 이상 자동으로 보내지 않아요.`, ok: '지우기', danger: true })) return;
+        const r = await sb.from('clinic_vote_auto').delete().eq('class_id', cid);
+        if (check()) { if (r.error) { res.textContent = r.error.message; res.className = 'msg bad'; } else run('auto'); }
+      });
+    }
     const run = async kind => {
       const cid = cls.value, date = day.value;
       if (!cid || !date) { output.textContent = '반과 날짜를 골라 주세요.'; return; }
@@ -6277,6 +6309,7 @@ async function clinicView(main) {
       controls.forEach(b => { b.disabled = true; });
       output.textContent = '불러오는 중…';
       try {
+        if (kind === 'auto') return await autoPanel(cid, () => pane.isConnected && cls.value === cid);
         if (!(await daySlots(cid, date)).length) { if (check()) noSlots(cid, date, kind); return; }
         if (kind === 'send') return await sendPanel(cid, date, check);
         if (kind === 'summary') return await summaryPanel(cid, date, check);
@@ -6291,6 +6324,7 @@ async function clinicView(main) {
     pane.querySelector('[data-create]').onclick = () => run('links');
     pane.querySelector('[data-summary]').onclick = () => run('summary');
     pane.querySelector('[data-send]')?.addEventListener('click', () => run('send'));
+    pane.querySelector('[data-auto]')?.addEventListener('click', () => run('auto'));
   };
   $('cnew').onclick = () => form(null);
   $('cpast').onchange = e => { st.past = e.target.checked; localStorage.setItem('cln-past', st.past ? '1' : '0'); load(); };

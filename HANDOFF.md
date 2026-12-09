@@ -154,3 +154,9 @@
 ## 클리닉이 '초기화'되던 문제 (Claude, 2026-12-09, v0.1.66)
 - 원인: 클리닉은 Railway DB(clinic_sessions)에 정상 저장돼 있었어요. 목록이 `day >= 오늘`만 불러와서, 자정(KST)이 지나면 그날 클리닉이 숨겨져 사라진 것처럼 보였어요. API HTTP 로그에 DELETE 없음, 15:16 UTC에도 행 존재 확인.
 - 수정: 기본으로 최근 14일 + 앞으로 일정을 불러오고, 지난 일정은 아래 '지난 클리닉'(최근 날짜부터)으로 보여요. 토글 '90일 전 일정까지 보기'는 localStorage 'cln-past'로 기억해요.
+
+## 클리닉 투표 매 수업 자동 문자 (Claude, 2026-12-10 KST, v0.1.68, DB 043)
+- 정서진: "매 수업시간마다 문자가 나가는 형식". 클리닉 > 학생 참여 투표 > '매 수업 자동 문자'(관리자): 반별 켜기·수업 요일(기본=개강일 요일)·보낼 시각(30분 단위)·받는 사람 → public.clinic_vote_auto(관리자 RLS).
+- 발송 서버(sms) sms-server/clinic-auto.mjs가 5분마다: 켜진 반의 요일·시각(+2시간 안)이면 ops.clinic_vote_auto_runs(class_id, lesson_day)로 한 번만 잡고, 오늘~7일 안 다음 클리닉(모든 반 포함) 투표 링크(ops.clinic_invites)를 아직 투표 안 한 학생에게 문자. message_log template '클리닉 투표(자동)'. 결과는 clinic_vote_auto_recent(cid).
+- sms 서비스에 DATABASE_URL=${{Postgres.DATABASE_URL}} 필요(없으면 꺼짐), package.json에 pg. CLINIC_AUTO=0이면 끔. 발송 서버 health가 ready·problem 없을 때만 보냄.
+- 검증: PGlite로 043+029+034와 clinic-auto tick(요일·시각 창, 한 번만, 클리닉 없음, 실패 기록), Playwright 가짜 API로 설정 창. 실제 문자는 안 보냄. 문자(SMS)는 솔라피 발신번호 등록 전이면 실패해요(12-09 로그 1062).
