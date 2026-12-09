@@ -3293,13 +3293,18 @@ async function clinicVotePage() {
     app.innerHTML = '<main class="rp-in"><p class="empty">투표 링크를 열 수 없어요. 날짜가 지났거나 링크가 바뀌었는지 확인해 주세요.</p></main>';
     return;
   }
-  const options = data.slots.map(slot => `<label class="tog"><input name="slot" type="radio" value="${esc(slot.id)}"${slot.id === data.session ? ' checked' : ''}> ${esc([slot.start + (slot.end ? ' ~ ' + slot.end : ''), slot.name, slot.place].filter(Boolean).join(' · '))}</label>`).join('');
-  app.innerHTML = `<main class="rp-in"><form class="card stack" id="clinic-vote">
-    <h1>클리닉 참여 투표</h1><p>${esc(data.class_name)} · ${esc(fmtDay(data.day))}</p>
-    <fieldset class="stack"><legend>참여할 시간대를 하나 골라 주세요</legend>${options}
-    <label class="tog"><input name="slot" type="radio" value="none"${data.answered && !data.session ? ' checked' : ''}> 참여하지 않아요</label></fieldset>
+  const options = data.slots.map(slot => `<label class="cv-opt"><input name="slot" type="radio" value="${esc(slot.id)}"${slot.id === data.session ? ' checked' : ''}><span><b class="num">${esc(slot.start + (slot.end ? ' ~ ' + slot.end : ''))}</b><small>${esc([slot.name, slot.place].filter(Boolean).join(' · '))}</small></span></label>`).join('');
+  const [, vm, vd] = String(data.day).split('-');
+  app.innerHTML = `<style>#clinic-vote fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}#clinic-vote legend{font-weight:600;margin-bottom:8px}
+    .cv-opt{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line,#c9dff0);border-radius:7px;cursor:pointer}
+    .cv-opt:has(input:checked){border-color:var(--accent,#006ddd);box-shadow:0 0 0 1px var(--accent,#006ddd)}.cv-opt span{display:grid;gap:2px}.cv-opt small{opacity:.75}
+    #clinic-vote .btn.solid{justify-content:center}</style>
+    <div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<form class="card stack" id="clinic-vote" style="margin-top:16px">
+    <h1>클리닉 참여 투표</h1><p>${esc(data.class_name)} · ${+vm}월 ${+vd}일(${wdOf(data.day)})</p>
+    <fieldset><legend>참여할 시간대를 하나 골라 주세요</legend>${options}
+    <label class="cv-opt"><input name="slot" type="radio" value="none"${data.answered && !data.session ? ' checked' : ''}><span><b>참여하지 않아요</b></span></label></fieldset>
     <button class="btn solid">응답 저장</button><p class="msg" role="status">${data.answered ? '이미 응답했어요. 여기서 바꿀 수 있어요.' : ''}</p>
-    </form></main>`;
+    </form></div></div>`;
   const form = app.querySelector('form');
   form.onsubmit = async event => {
     event.preventDefault();
@@ -4798,52 +4803,183 @@ async function clinicView(main) {
   }
   $('cvotes').onclick = () => {
     if (!mine.length) return toast('담당 반이 없어요.');
+    /* 반을 고르면 그 반의 가장 가까운 클리닉 날짜를 채워요 */
+    const nextDay = cid => st.sessions.filter(s => s.class_id === cid && s.day >= today()).map(s => s.day).sort()[0] || today();
     const pane = modalBox('클리닉 투표', `<div class="stack">
       <label class="f">반<select name="cls" data-cls aria-label="클리닉 투표 반">${mine.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select></label>
-      <label class="f">클리닉 날짜<input type="date" name="day" value="${today()}"></label>
-      <div class="bar"><button class="btn solid" data-create>학생별 링크 만들기</button><button class="btn" data-summary>시간대별 집계</button><button class="btn" data-x>닫기</button></div>
+      <label class="f">클리닉 날짜<input type="date" name="day" value="${nextDay(mine[0].id)}"></label>
+      <div class="bar">${isAdmin ? '<button class="btn solid" data-send>투표 링크 보내기</button>' : ''}<button class="btn" data-summary>시간대별 집계${isAdmin ? '·조교 문자' : ''}</button><button class="btn" data-create>학생별 링크 복사</button><button class="btn" data-x>닫기</button></div>
       <div data-output class="stack" aria-live="polite"></div></div>`);
     const cls = pane.querySelector('[name=cls]'), day = pane.querySelector('[name=day]'), output = pane.querySelector('[data-output]');
-    const changed = () => { output.innerHTML = ''; };
-    cls.onchange = day.onchange = changed;
+    cls.onchange = () => { day.value = nextDay(cls.value); output.innerHTML = ''; };
+    day.onchange = () => { output.innerHTML = ''; };
     const copyVoteText = async (value, message) => {
       try { await navigator.clipboard.writeText(value); toast(message); }
       catch { window.prompt('복사해 주세요.', value); }
     };
-    const controls = [...pane.querySelectorAll('[data-create], [data-summary]')];
-    const run = async links => {
+    const controls = [...pane.querySelectorAll('[data-create], [data-summary], [data-send]')];
+    const slotLine = s => `${hm(s.start_time)}${s.end_time ? '~' + hm(s.end_time) : ''} ${s.title || '클리닉'}${s.place ? ` (${s.place})` : ''}`;
+    const daySlots = async (cid, date) => {
+      const { data, error } = await sb.from('clinic_sessions').select('id,title,start_time,end_time,place,staff_name').eq('class_id', cid).eq('day', date).order('start_time').order('id');
+      if (error) throw error; return data || [];
+    };
+    const dayLabel = d => { const [, m, dd] = String(d).split('-'); return `${+m}월 ${+dd}일(${wdOf(d)})`; };
+    const head = cid => `[${[branchTag(cid), CLASSES.find(c => c.id === cid)?.name].filter(Boolean).join('] [')}]`;
+    /* 학생·학부모에게 보내는 투표 문자 (선생님 번호는 넣지 않아요) */
+    const voteText = (cid, date, slots, name, token) => [`${head(cid)} 클리닉 참여 투표`, '',
+      `${name} 학생, ${dayLabel(date)} 클리닉에 참여할 시간을 골라 주세요.`, ...slots.map(s => `- ${slotLine(s)}`), '',
+      '▶ 투표하기', clinicVoteUrl(token), '', '참여하지 않으면 링크에서 \'참여하지 않아요\'를 골라 주세요. 응답은 링크에서 다시 바꿀 수 있어요.'].join('\n');
+    const sendSms = async (msgs, extra = {}) => {   // msgs: [{ ref, to, text, subject }]
+      const mcfg = await loadMsgSettings().catch(() => ({ server: MSG_SERVER, tpl: {} }));
+      const h = await msgHealth(mcfg);
+      if (h.state !== 'ready' && h.state !== 'dry') throw new Error(h.problem || h.error || (h.missing ? '발송 서버 설정이 덜 됐어요' : '발송 서버에 연결하지 못했어요'));
+      const results = [], groups = [];
+      for (let i = 0; i < msgs.length; i += 500) {
+        const r = await msgFetch(mcfg, '/send', { channel: 'sms', messages: msgs.slice(i, i + 500), ...extra });
+        if (r.groupId) groups.push(r.groupId); (r.results || []).forEach(x => results.push({ ...x, gid: r.groupId }));
+      }
+      return { results, groups, dry: h.state === 'dry' };
+    };
+    const logSent = (rows, res, template, scheduled) => {
+      const by = Object.fromEntries(res.results.map(x => [x.ref, x]));
+      const ok = rows.filter(r => by[r.ref]?.ok);
+      if (!ok.length) return Promise.resolve();
+      const base = r => ({ class_id: r.class_id, student_id: r.student_id || null, template, target: r.target, phone: r.to, body: r.text });
+      const full = r => ({ ...base(r), channel: '문자', status: res.dry ? 'test' : scheduled ? 'scheduled' : 'accepted', provider_id: by[r.ref].messageId || null, group_id: by[r.ref].gid || null });
+      return sb.from('message_log').insert(ok.map(full)).then(r => r.error ? sb.from('message_log').insert(ok.map(base)) : r).then(() => {}, () => {});
+    };
+    const resultText = (res, n, scheduled) => {
+      const good = res.results.filter(x => x.ok).length, bad = res.results.length - good;
+      return `${good}건 ${scheduled ? '예약' : '접수'}${bad ? `, ${bad}건 실패` : ''}${res.dry ? ' (시험 모드라 실제로는 보내지 않았어요)' : ''}${n - res.results.length > 0 ? `, ${n - res.results.length}건 결과 없음` : ''}`;
+    };
+    const firstFail = res => res.results.find(x => !x.ok)?.statusMessage || '';
+    /* datetime-local(한국 시각) → ISO. 비우면 바로 보내요 */
+    const reserveIso = v => v ? new Date(v + ':00+09:00').toISOString() : null;
+    const kstLocal = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 16);
+
+    async function sendPanel(cid, date, check) {
+      const [links, slots, contacts] = await Promise.all([
+        sb.rpc('clinic_vote_links', { cid, vote_day: date }).then(r => { if (r.error) throw r.error; return r.data || []; }),
+        daySlots(cid, date),
+        sb.from('student_contacts').select('student_id,phone,parent_phone').then(r => { if (r.error) throw r.error; return r.data || []; })]);
+      if (!check()) return;
+      if (!links.length) { output.innerHTML = '<p class="empty">대상 학생이 없어요.</p>'; return; }
+      const con = Object.fromEntries(contacts.map(c => [c.student_id, c]));
+      const defAt = kstLocal(Math.max(Date.now() + 10 * 60e3, Date.parse(`${date}T00:00:00+09:00`) - 24 * 3600e3 + 18 * 3600e3));
+      output.innerHTML = `<div class="row" style="grid-template-columns:1fr 1fr"><label class="f">받는 사람<select data-to><option value="both">학생·학부모</option><option value="parent">학부모</option><option value="student">학생</option></select></label>
+        <label class="f">보낼 때<select data-when><option value="now">지금 바로</option><option value="at">예약</option></select></label></div>
+        <label class="f" data-atbox hidden>예약 시각 (한국 시각)<input type="datetime-local" data-at value="${defAt}"></label>
+        <p class="help" data-info></p><pre class="phone-msg cln-pv" data-pv></pre>
+        <div class="bar" style="justify-content:flex-end"><button class="btn solid" data-go>보내기</button></div><p class="msg" role="status" data-res></p>`;
+      const q = s => output.querySelector(s);
+      const rows = () => {
+        const want = q('[data-to]').value, out = [];
+        links.forEach(l => {
+          const c = con[l.student_id] || {}, text = voteText(cid, date, slots, l.name, l.token);
+          const add = (target, ph) => { const d = digits(ph); if (d) out.push({ ref: `${l.student_id}|${target}`, to: d, text, subject: `${head(cid)} 클리닉 참여 투표`.slice(0, 40), class_id: cid, student_id: l.student_id, target: target === 'parent' ? '학부모' : '학생', name: l.name }); };
+          if (want !== 'student') add('parent', c.parent_phone);
+          if (want !== 'parent') add('student', c.phone);
+        });
+        return out;
+      };
+      const draw = () => {
+        const r = rows(), names = new Set(r.map(x => x.student_id)), missing = links.filter(l => !names.has(l.student_id)).map(l => l.name);
+        q('[data-atbox]').hidden = q('[data-when]').value !== 'at';
+        q('[data-info]').textContent = `학생 ${links.length}명 · 보낼 문자 ${r.length}건${missing.length ? ` · 번호 없음: ${missing.join(', ')}` : ''}. 학생마다 자기 링크가 들어가요.`;
+        q('[data-pv]').textContent = voteText(cid, date, slots, links[0].name, links[0].token);
+        q('[data-go]').textContent = r.length ? `${r.length}건 ${q('[data-when]').value === 'at' ? '예약하기' : '보내기'}` : '보낼 번호가 없어요';
+        q('[data-go]').disabled = !r.length;
+      };
+      q('[data-to]').onchange = q('[data-when]').onchange = draw;
+      q('[data-go]').onclick = async () => {
+        const r = rows(), at = q('[data-when]').value === 'at' ? reserveIso(q('[data-at]').value) : null, res = q('[data-res]');
+        if (q('[data-when]').value === 'at' && (!at || Date.parse(at) < Date.now() + 60e3)) { res.textContent = '예약 시각을 지금보다 뒤로 골라 주세요.'; res.className = 'msg bad'; return; }
+        const yes = await dialog({ title: `${r.length}건을 ${at ? '예약할까요?' : '보낼까요?'}`, ok: at ? '예약하기' : '보내기',
+          text: `${clsName(cid)} · ${dayLabel(date)} 클리닉 투표 링크를 문자로 ${at ? `${q('[data-at]').value.replace('T', ' ')}에 보내요` : '지금 보내요'}. 보낸 뒤에는 앱에서 취소할 수 없어요.` });
+        if (!yes || !check()) return;
+        q('[data-go]').disabled = true; res.textContent = '보내는 중…'; res.className = 'msg';
+        try {
+          const out = await sendSms(r.map(({ ref, to, text, subject }) => ({ ref, to, text, subject })), at ? { scheduledDate: at } : {});
+          await logSent(r, out, '클리닉 투표', !!at);
+          if (!pane.isConnected) return;
+          res.textContent = resultText(out, r.length, !!at) + (firstFail(out) ? ` · ${firstFail(out)}` : ''); res.className = 'msg ' + (out.results.some(x => x.ok) ? 'ok' : 'bad');
+          toast(resultText(out, r.length, !!at), 5000);
+        } catch (e) { if (pane.isConnected) { res.textContent = '보내지 못했어요: ' + e.message; res.className = 'msg bad'; } }
+        finally { if (pane.isConnected) q('[data-go]').disabled = false; }
+      };
+      draw();
+    }
+
+    async function summaryPanel(cid, date, check) {
+      const slots = await daySlots(cid, date);
+      let roster = null, counts = null;
+      const rr = await sb.rpc('clinic_vote_roster', { cid, vote_day: date });
+      if (!rr.error) roster = rr.data || [];
+      else { const c = await sb.rpc('clinic_vote_counts', { cid, vote_day: date }); if (c.error) throw c.error; counts = c.data; }
+      if (!check()) return;
+      const by = new Map(slots.map(s => [s.id, []]));
+      let declined = [], none = [], invited = 0;
+      if (roster) {
+        invited = roster.length;
+        roster.forEach(r => { if (r.session_id && by.has(r.session_id)) by.get(r.session_id).push(r.name); else if (r.answered) declined.push(r.name); else none.push(r.name); });
+      } else {
+        invited = counts.invited; for (const id of counts.slots) by.get(id)?.push('');
+        declined = Array(counts.declined).fill(''); none = Array(counts.invited - counts.answered).fill('');
+      }
+      const names = a => roster && a.length ? ` (${a.join(', ')})` : '';
+      const summary = [`${head(cid)} ${dayLabel(date)} 클리닉 참여 예상`, ...slots.map(s => `- ${slotLine(s)}: ${by.get(s.id).length}명${names(by.get(s.id))}`),
+        `불참 ${declined.length}명${names(declined)}`, `미응답 ${none.length}명${names(none)}`].join('\n');
+      output.innerHTML = invited ? `<pre class="phone-msg cln-pv">${esc(summary)}</pre><div class="bar"><button class="btn sm" data-copy-summary>조교 공유용 문구 복사</button></div><div data-ta class="stack"></div>`
+        : '<p class="empty">아직 투표 링크를 만들거나 보내지 않았어요.</p>';
+      if (!invited) return;
+      output.querySelector('[data-copy-summary]').onclick = () => copyVoteText(summary, '집계를 복사했어요.');
+      if (!isAdmin) return;
+      /* 조교에게 집계 문자: 이 반 담당 조교와 그날 클리닉 담당자를 먼저 골라 둬요 */
+      const [pr, cs] = await Promise.all([sb.from('profiles').select('id,name,role,active,phone').order('name'), sb.from('class_staff').select('user_id').eq('class_id', cid)]);
+      if (!check()) return;
+      const box = output.querySelector('[data-ta]');
+      if (pr.error) { box.innerHTML = `<p class="help">조교 명단을 불러오지 못했어요. ${esc(pr.error.message)}</p>`; return; }
+      const staffIds = new Set((cs.data || []).map(x => x.user_id)), staffNames = new Set(slots.map(s => (s.staff_name || '').trim()).filter(Boolean));
+      const tas = (pr.data || []).filter(p => p.active !== false && p.role === 'ta' && digits(p.phone));
+      if (!tas.length) { box.innerHTML = '<p class="help">번호가 등록된 조교가 없어요. 위 문구를 복사해서 보내 주세요.</p>'; return; }
+      box.innerHTML = `<p class="help">집계를 문자로 받을 조교를 골라 주세요. 이 반 담당 조교와 클리닉 담당자는 미리 골라 뒀어요.</p>
+        <div class="bar" style="flex-wrap:wrap">${tas.map(p => `<label class="tog"><input type="checkbox" value="${esc(p.id)}"${staffIds.has(p.id) || staffNames.has(p.name) ? ' checked' : ''}> ${esc(p.name || fmtPhone(digits(p.phone)))}</label>`).join('')}</div>
+        <div class="bar" style="justify-content:flex-end"><button class="btn solid" data-ta-send>조교에게 문자 보내기</button></div><p class="msg" role="status" data-ta-res></p>`;
+      box.querySelector('[data-ta-send]').onclick = async () => {
+        const pick = [...box.querySelectorAll('input:checked')].map(i => tas.find(p => p.id === i.value)).filter(Boolean), res = box.querySelector('[data-ta-res]');
+        if (!pick.length) { res.textContent = '받을 조교를 골라 주세요.'; res.className = 'msg bad'; return; }
+        if (!await dialog({ title: `조교 ${pick.length}명에게 집계를 보낼까요?`, ok: '보내기', text: pick.map(p => p.name).join(', ') }) || !check()) return;
+        const rows = pick.map(p => ({ ref: 'ta|' + p.id, to: digits(p.phone), text: summary, subject: '클리닉 참여 집계', class_id: cid, target: '조교 ' + (p.name || '') }));
+        res.textContent = '보내는 중…'; res.className = 'msg';
+        try {
+          const out = await sendSms(rows.map(({ ref, to, text, subject }) => ({ ref, to, text, subject })));
+          await logSent(rows, out, '클리닉 집계', false);
+          if (!pane.isConnected) return;
+          res.textContent = resultText(out, rows.length, false) + (firstFail(out) ? ` · ${firstFail(out)}` : ''); res.className = 'msg ' + (out.results.some(x => x.ok) ? 'ok' : 'bad');
+        } catch (e) { if (pane.isConnected) { res.textContent = '보내지 못했어요: ' + e.message; res.className = 'msg bad'; } }
+      };
+    }
+
+    const run = async kind => {
       const cid = cls.value, date = day.value;
       if (!cid || !date) { output.textContent = '반과 날짜를 골라 주세요.'; return; }
       const check = () => pane.isConnected && cls.value === cid && day.value === date;
       controls.forEach(b => { b.disabled = true; });
       output.textContent = '불러오는 중…';
       try {
-        const { data, error } = await sb.rpc(links ? 'clinic_vote_links' : 'clinic_vote_counts', { cid, vote_day: date });
+        if (kind === 'send') return await sendPanel(cid, date, check);
+        if (kind === 'summary') return await summaryPanel(cid, date, check);
+        const { data, error } = await sb.rpc('clinic_vote_links', { cid, vote_day: date });
         if (error) throw error;
         if (!check()) return;
-        if (links) {
-          output.innerHTML = data.length ? '<p class="help">각 링크는 학생 한 명에게 보내 주세요.</p>' + data.map((row, index) => `<div class="bar"><b>${esc(row.name)}</b><button class="btn sm" data-link="${index}">링크 복사</button></div>`).join('') : '<p class="empty">대상 학생이 없어요.</p>';
-          output.querySelectorAll('[data-link]').forEach(btn => btn.onclick = async () => {
-            const row = data[Number(btn.dataset.link)];
-            await copyVoteText(clinicVoteUrl(row.token), '투표 링크를 복사했어요.');
-          });
-          return;
-        }
-        const { data: slots, error: slotError } = await sb.from('clinic_sessions').select('id,title,start_time,end_time')
-          .eq('class_id', cid).eq('day', date).order('start_time').order('id');
-        if (slotError) throw slotError;
-        if (!check()) return;
-        const counts = new Map();
-        for (const id of data.slots) counts.set(id, (counts.get(id) || 0) + 1);
-        const summary = [`${clsName(cid)} ${fmtDay(date)} 클리닉 참여 예상`, ...slots.map(slot => `${hm(slot.start_time)}${slot.end_time ? '~' + hm(slot.end_time) : ''} · ${slot.title} · ${counts.get(slot.id) || 0}명`),
-          `불참 ${data.declined}명 · 미응답 ${data.invited - data.answered}명`].join('\n');
-        output.innerHTML = `<ul>${summary.split('\n').map(line => `<li>${esc(line)}</li>`).join('')}</ul><button class="btn sm" data-copy-summary>조교 공유용 문구 복사</button>`;
-        output.querySelector('[data-copy-summary]').onclick = async () => { await copyVoteText(summary, '집계를 복사했어요.'); };
+        output.innerHTML = data.length ? '<p class="help">각 링크는 학생 한 명에게 보내 주세요.</p>' + data.map((row, index) => `<div class="bar"><b>${esc(row.name)}</b><button class="btn sm" data-link="${index}">링크 복사</button></div>`).join('') : '<p class="empty">대상 학생이 없어요.</p>';
+        output.querySelectorAll('[data-link]').forEach(btn => btn.onclick = () => copyVoteText(clinicVoteUrl(data[Number(btn.dataset.link)].token), '투표 링크를 복사했어요.'));
       } catch (error) { if (check()) output.textContent = '투표 정보를 불러오지 못했어요. ' + error.message; }
       finally { controls.forEach(b => { b.disabled = false; }); }
     };
-    controls[0].onclick = () => run(true);
-    controls[1].onclick = () => run(false);
+    pane.querySelector('[data-create]').onclick = () => run('links');
+    pane.querySelector('[data-summary]').onclick = () => run('summary');
+    pane.querySelector('[data-send]')?.addEventListener('click', () => run('send'));
   };
   $('cnew').onclick = () => form(null);
   $('cpast').onchange = e => { st.past = e.target.checked; load(); };
@@ -5589,7 +5725,7 @@ const TOURS = [
   { id: 'clinic', icon: 'cal', title: '클리닉·보강', desc: '일정 만들기, 학생 참여 투표, 참석 체크.', steps: [
     { go: 'clinic', el: [R('clinic')], t: '클리닉', d: '클리닉·보강 일정을 만들고 학생을 예약한 뒤 참석을 체크해요.' },
     { go: 'clinic', el: ['#cnew'], t: '새 클리닉', d: '날짜·시간·정원을 정해 일정을 만들어요.' },
-    { go: 'clinic', el: ['#cvotes'], t: '학생 참여 투표', d: '반과 날짜를 고르면 학생마다 투표 링크가 만들어져요. 학생은 시간대 하나 또는 불참을 골라요.', try: '시간대별 예상 인원·불참·미응답을 모아 복사해 조교에게 보낼 수 있어요.', opt: true },
+    { go: 'clinic', el: ['#cvotes'], t: '학생 참여 투표', d: '시간대를 만들고 반을 고르면 가장 가까운 클리닉 날짜가 채워져요. 학생·학부모에게 각자의 투표 링크를 문자로 바로 보내거나 원하는 시각에 예약해요.', try: '시간대별 집계(학생 이름 포함)는 담당 조교와 클리닉 담당자에게 문자로 보낼 수 있어요.', opt: true },
     { go: 'clinic', el: ['#clist'], t: '일정 목록', d: '일정마다 "학생 추가"로 예약하고, 끝나면 참석을 체크해요. "안내 문자"로 보낼 문구도 만들어요.' },
     { go: 'clinic', el: ['#cpast'], t: '지난 일정', d: '켜면 지난 클리닉 기록도 볼 수 있어요.' },
   ]},

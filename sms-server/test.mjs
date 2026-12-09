@@ -135,3 +135,15 @@ test('알림톡 템플릿 검수 신청: 없으면 만들고 검수 요청, 승�
   const st = await (await call('/templates/review')).json();
   assert.ok(st.templates.every(x => x.status === 'INSPECTING' || x.status === 'APPROVED'));
 });
+test('예약 발송: scheduledDate를 솔라피에 넘기고 잘못된 시각은 막아요', async () => {
+  seen.length = 0;
+  const at = new Date(Date.now() + 3600e3).toISOString();
+  const r = await (await call('/send', { body: { channel: 'sms', scheduledDate: at, messages: [{ ref: 'v', to: '01011112222', text: '클리닉 투표' }] } })).json();
+  assert.equal(r.scheduledDate, at);
+  assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.scheduledDate, at);
+  assert.equal((await call('/send', { body: { channel: 'sms', scheduledDate: '2000-01-01T00:00:00Z', messages: [{ to: '01011112222', text: 'x' }] } })).status, 400);
+  assert.equal((await call('/send', { body: { channel: 'sms', scheduledDate: 'abc', messages: [{ to: '01011112222', text: 'x' }] } })).status, 400);
+  seen.length = 0;
+  await call('/send', { body: { channel: 'sms', messages: [{ to: '01011112222', text: 'x' }] } });
+  assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.scheduledDate, undefined);
+});
