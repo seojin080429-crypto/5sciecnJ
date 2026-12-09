@@ -126,3 +126,9 @@
 - 새 비밀번호 규칙: 6자 이상(로그인 서버 최소), 1234·본인 번호·같은 숫자 반복·연속 숫자 금지, 지금 비밀번호와 같으면 서버가 거부. 관리자가 정하는 임시 비밀번호는 예전처럼 4자 이상.
 - 막는 곳은 앱 화면(boot에서 변경 전엔 shell을 안 그림). API 자체를 막지는 않아요.
 - 검증: PGlite로 037(기존 1234 계정, 초기화 후 표시, 본인 변경 후 해제, 관리자/조교/anon 권한, 재실행), Playwright로 변경 창 규칙·오류 문구(390px 라이트). 운영 Railway 적용 로그·실제 로그인 확인은 배포 후.
+
+## 할 일 → Google Tasks·노션 (Claude, 2026-12-09, v0.1.59, DB 038)
+- Google Tasks: desktop/src-tauri/src/gtasks.rs (Drive와 같은 OAuth 클라이언트, 범위 tasks만, 키링 서비스 kr.fivecience.desktop.google-tasks, 관리자·조교 모두). 명령 gtasks_status/connect/cancel/disconnect/call(경로는 /users/@me/lists, /lists/{id}/tasks[/{id}]만). 동기화 규칙은 index.html gtSync: '5CIENCE 할 일' 목록, 지난 7일~30일 뒤, 완료 양방향(todo_gtasks.synced_done 기준), 앱 삭제 → Google 삭제, Google에서 만든 항목은 앱으로 안 옴. 3분마다·할 일 변경 1.5초 뒤·창 열 때.
+- Google Cloud: Tasks API 켜기, 동의 화면에 tasks 범위, 테스트 모드면 연결할 조교 Google 계정을 시험 사용자로 추가해야 함.
+- 노션: railway/api/notion-todos.mjs, api 서버가 1분마다 ops.todo_notion 기준으로 바뀐 할 일만 보냄(todos.updated_at). 변수 NOTION_TOKEN·NOTION_TODO_PAGE(railway/README.md). 처음 한 번 페이지 안에 데이터베이스 생성.
+- 검증: cargo test 15개(가짜 Google), PGlite+가짜 노션으로 생성·수정·보관, Playwright 가짜 Tauri로 연결·양방향 완료·삭제. 실제 Google·노션 연결은 미확인.

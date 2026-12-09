@@ -1578,7 +1578,7 @@ window.addEventListener('hashchange', () => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && TODO.open && !document.querySelector('.modal-veil') && e.target.closest?.('#todo-pane')) todoToggle(false); });
 
-/* ===== 할 일 ↔ Google Tasks (설치형 앱, DB 036 todo_gtasks) =====
+/* ===== 할 일 ↔ Google Tasks (설치형 앱, DB 038 todo_gtasks) =====
    연결한 사람의 Google Tasks에 '5CIENCE 할 일' 목록을 만들고, 내가 볼 수 있는 반의 할 일(지난 7일~앞으로 30일)을 넣어요.
    완료 체크는 양쪽 어디서 해도 맞춰져요. 앱에서 지운 할 일은 Google에서도 지워요. Google에서 새로 만든 항목은 앱으로 오지 않아요.
    Google 토큰은 Rust(gtasks.rs)에만 있고, 여기서는 Tasks API 호출만 부탁해요. */

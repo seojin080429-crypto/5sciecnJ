@@ -1,4 +1,4 @@
--- 036 할 일 연동: 구글 Tasks(각자 연결) · 선생님 노션 데이터베이스 (정서진 요청 2026-12-09)
+-- 038 할 일 연동: 구글 Tasks(각자 연결) · 선생님 노션 데이터베이스 (정서진 요청 2026-12-09)
 
 -- 고친 시각: 노션 동기화가 바뀐 할 일만 다시 보내려고 써요
 alter table public.todos add column if not exists updated_at timestamptz not null default now();

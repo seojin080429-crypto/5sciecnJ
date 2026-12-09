@@ -98,3 +98,15 @@ cd railway/rehearsal && npm ci && ./rehearse.sh
 ```
 가짜 Supabase(실제 Supabase 이미지 + 실제 DB 에 있는 마이그레이션 + 가짜 학생 40명)를 만들고, 같은 구성으로 옮긴 뒤,
 화면과 같은 호출(supabase-js) 23가지를 확인해요: 학부모 링크, 관리자·조교 로그인(이관된 비밀번호), 반별 권한, 출결 입력, 관리자 함수, 입구 서버 보안.
+
+## 할 일 → 노션 (선택)
+
+`api` 서비스 변수에 둘 다 넣으면 켜져요. 없으면 꺼져 있어요(로그 `노션 할 일 동기화: 꺼짐`).
+```
+NOTION_TOKEN=<노션 내부 통합 비밀 키>
+NOTION_TODO_PAGE=<데이터베이스를 만들 노션 페이지 주소>
+```
+1. https://www.notion.so/profile/integrations 에서 새 통합(Internal) 만들기 → 비밀 키 복사 → Railway `api` 변수 `NOTION_TOKEN` 에만 넣기
+2. 노션에서 할 일을 둘 페이지 → 오른쪽 위 `…` → 연결(Connections) → 방금 만든 통합 추가 → 그 페이지 주소를 `NOTION_TODO_PAGE` 에 넣기
+3. api 가 다시 켜지면 그 페이지 안에 `5CIENCE 할 일` 데이터베이스를 만들고(ID 는 `ops.notion_state`), 1분마다 새로 생기거나 바뀐 할 일을 보내요. 앱에서 지운 할 일은 노션에서 보관(archive)돼요.
+한 방향이에요. 노션에서 고친 내용은 앱으로 돌아오지 않아요. 코드: `railway/api/notion-todos.mjs`.
