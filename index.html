@@ -1167,6 +1167,7 @@ function toggleNav(on) {
 function route() {
   if (pendingEditsGuard && !pendingEditsGuard()) return;
   ++VIEW_SEQ;
+  ROUTE_PREV = ROUTE_NOW; ROUTE_NOW = location.hash || '#home';
   const [k, ...sub] = decodeURIComponent((location.hash || '#home').slice(1)).split('/');
   document.querySelectorAll('.rail a[href^="#"]').forEach(a => a.getAttribute('href') === '#' + k ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const me = document.querySelector('.gnav-me'); if (me) k === 'profile' ? me.setAttribute('aria-current', 'page') : me.removeAttribute('aria-current');
@@ -1904,6 +1905,22 @@ async function adminView(main) {
    ========================================================= */
 let ACAD_OK = null;      // null = 아직 모름, true = 표 있음, false = DB 반영 전
 let VIEW_SEQ = 0;
+let ROUTE_PREV = '', ROUTE_NOW = '';
+/* 수업 관리 → 출결로 갔다가 돌아올 곳. { cid, hash: '#lessons/<반>/<날짜>' } */
+const LESSON_BACK_KEY = 'ops-lesson-back', LESSON_LAST_KEY = 'ops-lesson-last';
+const ssGet = k => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch { return null; } };
+const ssSet = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)); } catch {} };
+/* 돌아갈 화면이 바로 앞 기록이면 history.back()(앞으로 가기 기록이 꼬이지 않게), 아니면 그 주소로 이동 */
+function goBackTo(hash) {
+  if (ROUTE_PREV === hash && history.length > 1) history.back();
+  else location.hash = hash;
+}
+/* 마우스 뒤로/앞으로 버튼(4·5번 버튼): 앱(WebView2)에서도 브라우저처럼 화면 기록을 오가요 */
+window.addEventListener('mouseup', e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  e.button === 3 ? history.back() : history.forward();
+});
 async function acadGuard(main, k, fn) {
   const seq = ++VIEW_SEQ;
   if (ACAD_OK !== true) {
@@ -5100,7 +5117,11 @@ async function attClass(main, cid, day, wsub) {
     else wk = Number.isInteger(w2) && w2 >= 1 && w2 <= 60 ? w2 : weekOf(cid, day);
   } else day = isDay(day) ? day : today();
   const month = day.slice(0, 7), mStart = month + '-01', mEnd = new Date(+month.slice(0, 4), +month.slice(5, 7), 0), mEndS = `${month}-${String(mEnd.getDate()).padStart(2, '0')}`;
-  const back = `<a class="back" href="#attend">‹ 반 목록</a>`;
+  // 수업 관리에서 들어왔거나(바로 앞 화면) 그 뒤 같은 반 출결 안에서 주차·날짜만 옮긴 경우에만 '‹ 수업 관리'로 돌아가요
+  let lessonBack = ssGet(LESSON_BACK_KEY);
+  const sameAttend = ROUTE_PREV.startsWith('#attend/' + encodeURIComponent(cid) + '/') || ROUTE_PREV === '#attend/' + encodeURIComponent(cid);
+  if (!lessonBack || lessonBack.cid !== cid || !(ROUTE_PREV === lessonBack.hash || sameAttend)) { ssSet(LESSON_BACK_KEY, null); lessonBack = null; }
+  const back = lessonBack ? `<a class="back" href="${esc(lessonBack.hash)}" data-lesson-back>‹ 수업 관리</a>` : `<a class="back" href="#attend">‹ 반 목록</a>`;
   const head = `<header class="chap"><p class="eyebrow">출결</p><h1><span class="br-badge lg" style="--bc:${brColor(c.branch_id)}">${esc(brShort(c.branch_id))}</span>${esc(c.name)}</h1></header>`;
   main.innerHTML = back + head + '<p class="empty">불러오는 중…</p>';
   let en, recs;
@@ -5120,7 +5141,7 @@ async function attClass(main, cid, day, wsub) {
   const wkDay = ['일', '월', '화', '수', '목', '금', '토'][new Date(day + 'T00:00:00').getDay()];
   const nowWk = weekOf(cid, today()), nW = weekCount(cid, wk, ...recs.map(wkKey));
   const doneW = new Set(recs.map(wkKey).filter(Boolean));
-  const tools = `<span style="flex:1"></span><button class="btn sm" id="aall">모두 출석</button><button class="btn sm" id="aexceptions" aria-pressed="false">미출석 인원만 체크</button><button class="btn sm solid" id="asave" disabled>저장</button>${ME.role === 'admin' ? `<a class="btn sm" href="#export/${encodeURIComponent(cid)}">${ico('down')}엑셀</a>` : ''}`;
+  const tools = `<span style="flex:1"></span><button class="btn sm" id="aall">모두 출석</button><button class="btn sm" id="aexceptions" aria-pressed="false">미출석 인원만 체크</button><button class="btn sm solid" id="asave" disabled>저장</button>${lessonBack ? `<a class="btn sm" id="alesson" href="${esc(lessonBack.hash)}" data-lesson-back>수업 관리로 돌아가기</a>` : ''}${ME.role === 'admin' ? `<a class="btn sm" href="#export/${encodeURIComponent(cid)}">${ico('down')}엑셀</a>` : ''}`;
   const startEdit = ME.role === 'admin' && 'start_day' in c ? `<label class="f" style="margin:0;flex-direction:row;align-items:center;gap:6px"><span class="help" style="margin:0;white-space:nowrap">개강일(1주차)</span><input type="date" id="astart" value="${esc(c.start_day || '')}" aria-label="개강일"></label>` : '';
   const bar = hasWk
     ? `<div class="card" style="padding:0"><nav class="wk-bar" aria-label="주차">${Array.from({ length: nW }, (_, i) => i + 1).map(w => `<a class="wk${w === wk ? ' on' : ''}${w === nowWk ? ' now' : ''}" href="${href(weekDay(cid, w), w)}"${w === wk ? ' aria-current="page"' : ''}>${w}주차${doneW.has(w) ? ' ✓' : ''}</a>`).join('')}</nav>
@@ -5135,6 +5156,7 @@ async function attClass(main, cid, day, wsub) {
         <div class="att-seg" role="radiogroup" aria-label="${esc(s.name)} 출결">${ATT.map(([k, l]) => `<button type="button" class="as ${k}${cur[s.id]?.status === k ? ' on' : ''}" data-s="${k}" role="radio" aria-checked="${cur[s.id]?.status === k}">${l}</button>`).join('')}</div>
         <input class="att-memo" data-memo placeholder="메모" value="${esc(cur[s.id]?.memo || '')}" aria-label="${esc(s.name)} 메모"></div>`).join('')}</div>` : '<p class="empty">이 반에 학생이 없어요.</p>'}</div>
     <div class="card"><h2 class="h2">${hasWk ? '주차별 요약' : `${+month.slice(5)}월 요약`} <small id="acnt"></small></h2><div class="tbl-wrap" id="amon"></div></div></div>`;
+  main.querySelectorAll('[data-lesson-back]').forEach(a => a.onclick = e => { e.preventDefault(); goBackTo(lessonBack.hash); });
   document.getElementById('ad').addEventListener('change', e => { const v = e.target.value; if (!v) return;
     let w = null; if (hasWk) { const base = wk && weekDay(cid, wk); w = base && Math.abs(new Date(v) - new Date(base)) <= 6 * 864e5 ? wk : weekOf(cid, v); }
     location.hash = href(v, w); });
@@ -5223,7 +5245,7 @@ async function attClass(main, cid, day, wsub) {
       const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'class_id,student_id,day' });
       if (error) throw error;
       rows.forEach(row => { cur[row.student_id] = row; });
-      if (ok()) { drawSum(); drawDraft(`${rows.length}명의 출결을 저장했어요.`); }
+      if (ok()) { drawSum(); drawDraft(`${rows.length}명의 출결을 저장했어요.`); const r = main.querySelector('#alesson'); if (r) { r.classList.add('solid'); r.focus(); } }
     } catch (error) {
       if (ok()) drawDraft('저장하지 못했어요. ' + error.message);
     } finally {
@@ -5793,6 +5815,8 @@ async function lessonsView(main, requestedClass, requestedDay) {
   try { classes = await myClasses(); }
   catch { if (alive()) main.querySelector('.empty').textContent = '반 목록을 불러오지 못했어요.'; return; }
   if (!alive()) return;
+  const last = !requestedClass ? ssGet(LESSON_LAST_KEY) : null;
+  if (last && classes.some(c => c.id === last.cid)) { requestedClass = last.cid; requestedDay = requestedDay || last.day; }
   const selected = classes.find(c => c.id === requestedClass) || (!requestedClass ? classes[0] : null);
   const currentDay = today();
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay || '') ? new Date(requestedDay + 'T00:00:00Z') : null;
@@ -5800,6 +5824,11 @@ async function lessonsView(main, requestedClass, requestedDay) {
   const href = (id, date) => '#lessons/' + encodeURIComponent(id) + '/' + date;
   const cid = selected?.id;
   const week = cid ? weekOf(cid, day) : null;
+  if (cid) {
+    // 주소를 고른 반·날짜로 맞춰 둬요: 출결에서 뒤로가기 하면 이 반·날짜가 그대로 열려요
+    if (decodeURIComponent(location.hash) !== decodeURIComponent(href(cid, day))) { history.replaceState(history.state, '', href(cid, day)); ROUTE_NOW = location.hash; }
+    ssSet(LESSON_LAST_KEY, { cid, day });
+  }
   const pageHash = location.hash;
   main.innerHTML = head + `<section class="card stack">
     <div class="row two">
@@ -5835,6 +5864,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
   }
   if (!alive()) return;
   const classPath = encodeURIComponent(cid);
+  body.addEventListener('click', e => { if (e.target.closest('#lesson-attend')) ssSet(LESSON_BACK_KEY, { cid, day, hash: pageHash }); });
   const notesById = new Map(notes.map(n => [n.student_id, n]));
   const attendanceById = new Map(attend.map(a => [a.student_id, a.status]));
   const hwIds = new Set(homework.map(h => h.student_id));
@@ -5843,7 +5873,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
   const area = (label, name, value, max) => `<label class="f">${label}<textarea name="${name}" maxlength="${max}" rows="3">${esc(value || '')}</textarea></label>`;
   const save = '<div class="bar"><button class="btn sm solid">저장</button><span class="msg" role="status"></span></div>';
   body.innerHTML = `<section class="card stack"><h2>수업 진행</h2>
-    <div class="bar"><a class="btn" href="#attend/${classPath}/${day}">출결 ${attendanceCount}/${students.length}명</a><a class="btn" href="#reports">숙제 기록 ${homeworkCount}/${students.length}명</a><a class="btn" href="#grades/${classPath}">반별 성적</a><a class="btn" href="#scan/${classPath}">OMR 채점</a></div>
+    <div class="bar"><a class="btn" id="lesson-attend" href="#attend/${classPath}/${day}">출결 ${attendanceCount}/${students.length}명</a><a class="btn" href="#reports">숙제 기록 ${homeworkCount}/${students.length}명</a><a class="btn" href="#grades/${classPath}">반별 성적</a><a class="btn" href="#scan/${classPath}">OMR 채점</a></div>
     ${rounds.length ? rounds.map(r => `<div class="bar"><b>${esc(r.tests?.title || r.round_no + '회차')}</b><a class="btn sm" href="#grades/r/${encodeURIComponent(r.id)}">성적</a><a class="btn sm" href="#scan/r/${encodeURIComponent(r.id)}">OMR</a></div>`).join('') : '<p class="help">이 날짜에 연결된 시험이 없어요.</p>'}
     </section>
     <form class="card stack" id="lesson-log"><h2>수업 기록</h2>
@@ -6324,7 +6354,7 @@ const TOURS = [
     { go: 'lessons', el: [R('lessons')], t: '수업 관리', d: '반과 날짜를 고르면 그 수업에 관한 모든 것이 한 화면에 모여요.' },
     { go: 'lessons/{c}', el: ['#lesson-class'], t: '반 고르기', d: '담당 반 중에서 골라요. 지점별 색으로 구분돼요.' },
     { go: 'lessons/{c}', el: ['#lesson-day'], t: '수업 날짜', d: '달력에 "○○ 윈터스쿨 N주차"처럼 수업이 표시돼요. 그날을 눌러요.' },
-    { go: 'lessons/{c}', el: ['#lesson-body .card .bar', '#lesson-body'], t: '수업 진행 현황', d: '출결·숙제를 몇 명 기록했는지 보이고, 버튼으로 출결·반별 성적·OMR 채점 화면에 바로 가요.' },
+    { go: 'lessons/{c}', el: ['#lesson-body .card .bar', '#lesson-body'], t: '수업 진행 현황', d: '출결·숙제를 몇 명 기록했는지 보이고, 버튼으로 출결·반별 성적·OMR 채점 화면에 바로 가요.', try: '출결에서 저장한 뒤 \'수업 관리로 돌아가기\'나 뒤로가기를 누르면 이 반·날짜로 돌아와요.' },
     { go: 'lessons/{c}', el: ['#lesson-log'], t: '수업 기록', d: '배운 내용·다음 과제·공지를 적고 저장해요. 수업 리포트에 쓰여요.', try: '저장하지 않고 다른 화면으로 가면 한 번 물어봐요.' },
     { go: 'lessons/{c}', el: ['#lesson-body details', '#lesson-body section:last-child'], t: '학생별 피드백과 목표', d: '학생 이름을 눌러 펼치고 피드백·목표·목표 이행을 적어요. 학생마다 따로 저장돼요.', opt: true },
   ]},

@@ -98,3 +98,10 @@
 - 034: ops.clinic_invites from_time/to_time, submit_clinic_vote(t, slot, from_t, to_t)(시간대 안·30분 단위 또는 시간대 시작/끝 시각만), get_clinic_vote가 from/to 반환, clinic_vote_roster가 from_time/to_time 반환(재생성). 2인자 submit는 남겨 둠(034 전 화면 호환).
 - 앱 집계: 시간대마다 30분 칸별 인원 + 학생별 시간. 번호 충돌 주의: 033은 메모장(staff_memos)이 먼저 씀.
 - 검증: PGlite로 029~034(범위·30분·순서 검사, 재실행), Playwright 가짜 API로 투표 화면(390px)·집계·문자 미리보기.
+
+## 수업 관리 ↔ 출결 오가기 (Claude, 2026-12-09, v0.1.54)
+- 수업 관리의 '출결' 버튼(#lesson-attend)을 누르면 sessionStorage 'ops-lesson-back'에 {cid, day, hash}를 남겨요. 출결 반 화면(attClass)은 바로 앞 화면이 그 수업 관리이거나 같은 반 출결 안에서만 옮긴 경우에만 '‹ 수업 관리' 링크와 '수업 관리로 돌아가기' 버튼을 보여 주고, 아니면 기록을 지우고 원래 '‹ 반 목록'을 보여요.
+- 돌아가기는 goBackTo(hash): 바로 앞 기록이면 history.back(), 아니면 주소 이동. route()가 ROUTE_PREV/ROUTE_NOW를 기록해요.
+- lessonsView는 주소를 #lessons/<반>/<날짜>로 맞추고(replaceState) 'ops-lesson-last'에 기억해서, 메뉴로 #lessons만 열어도 마지막 반·날짜가 열려요.
+- 마우스 4·5번 버튼(mouseup)을 history.back/forward로 연결했어요(WebView2 기본 동작과 겹치지 않게 preventDefault).
+- 검증: JS 구문, 가짜 API Playwright로 위쪽 링크·돌아가기 버튼·브라우저 뒤로·마우스 뒤로·주차 이동 뒤 돌아가기·메뉴 재진입·출결 목록에서 들어오면 원래 링크. 실제 설치 앱의 마우스 버튼은 미확인.
