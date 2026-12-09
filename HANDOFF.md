@@ -71,7 +71,7 @@
 - `lessonRangeDays(cid, 기록일)` = 개강일(015 start_day)부터 매주 같은 요일(오늘·마지막 기록 + 8주까지) ∪ lesson_logs·attendance·rounds 기록일. `openLessonRange(btn,{cid,days,recorded,from,end,onPick})`가 기존 날짜 캘린더(dp-* CSS) 모양으로 그 반 수업만 보여 주고 나머지 날은 비활성. 첫 클릭 시작, 둘째 클릭 끝(순서 뒤집히면 자동 교환), 지난 수업·이번 달·전체 빠른 버튼. 기본값은 마지막 기록 수업 하나.
 - 휴대폰(640px 미만)은 아래 시트, 칸에 'N주차'가 작게 보여요.
 - 월말 종합 평가(#sms monthly, 달 단위)와 수업 종합 리포트(하루)는 그대로 둬요.
-- 검증: JS 구문, Playwright 가짜 API로 PC·다크·390px에서 반 선택→기간 고르기→리포트 다시 집계. 실제 운영 데이터·설치 앱 확인은 아직.
+- 검증: JS 구문, Playwright 가짜 API로 PC·다크·390px에서 반 선택→기간 고르기→리포트 다시 집계. Windows v0.1.49 릴리스(설치 파일·서명·latest.json) 게시 확인. 실제 운영 데이터·설치 앱 확인은 아직.
 
 ## 학부모 링크 주소 이전 (Claude, 2026-12-09, v0.1.50)
 - 학부모 링크(?r 수업 리포트, ?m 월간 리포트, ?clinic 클리닉 투표)는 `index.html`의 `PUBLIC_BASE` = https://5cience-report.up.railway.app/ 로 만들어요. 웹(github.io)·앱(tauri.localhost) 어디서 만들어도 같은 주소. `desktop/prepare.mjs`는 이제 주소를 바꾸지 않고 정의만 확인해요.
