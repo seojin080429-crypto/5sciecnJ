@@ -179,17 +179,27 @@ export async function fitTemplate(msgs, bad, getInfo = templateInfo) {
   }
   return ok;
 }
+/* 예약 발송: 솔라피 scheduledDate(ISO 8601). 지금부터 1분 이후 ~ 30일 이내만 받아요. 비우면 바로 보내요 */
+export function reserveAt(v, now = Date.now()) {
+  if (v == null || v === '') return null;
+  const t = Date.parse(String(v));
+  if (!Number.isFinite(t)) throw httpError(400, '예약 시각이 올바르지 않아요');
+  if (t < now + 60e3) throw httpError(400, '예약 시각은 지금보다 1분 이상 뒤여야 해요');
+  if (t > now + 30 * 864e5) throw httpError(400, '예약은 30일 안쪽으로만 할 수 있어요');
+  return new Date(t).toISOString();
+}
 async function send(body) {
   const channel = body?.channel === 'sms' ? 'sms' : 'ata';
   const built = buildMessages(channel, body?.messages), bad = built.bad;
   const out = channel === 'ata' ? await fitTemplate(built.out, bad) : built.out;
   if (!out.length) return { groupId: null, channel, results: bad, count: { total: bad.length, registered: 0, failed: bad.length } };
+  const scheduledDate = reserveAt(body?.scheduledDate);
   let data;
   if (CFG.dryRun) {
     data = { groupInfo: { _id: 'DRYRUN' + Date.now() }, failedMessageList: [],
       messageList: out.map((m, i) => ({ messageId: `DRY${i}`, statusCode: '2000', statusMessage: '정상 접수(시험 모드, 실제로 보내지 않음)', customFields: m.customFields })) };
   } else {
-    data = await solapi('POST', '/messages/v4/send-many/detail', { messages: out, showMessageList: true, allowDuplicates: true });
+    data = await solapi('POST', '/messages/v4/send-many/detail', { messages: out, showMessageList: true, allowDuplicates: true, ...(scheduledDate ? { scheduledDate } : {}) });
   }
   const results = [...bad];
   (data.messageList || []).forEach(m => results.push({ ref: m.customFields?.ref, ok: String(m.statusCode) === '2000', messageId: m.messageId, statusCode: String(m.statusCode || ''), statusMessage: m.statusMessage || '' }));
@@ -198,7 +208,7 @@ async function send(body) {
   out.forEach(m => { if (!seen.has(m.customFields.ref)) results.push({ ref: m.customFields.ref, ok: false, statusMessage: '솔라피 응답에 결과가 없어요. 솔라피 콘솔에서 확인해 주세요' }); });
   const gid = data.groupInfo?._id || data.groupInfo?.groupId || data.groupId || null;
   if (results.some(r => r.statusCode === '3040')) senderCache = { at: 0, v: null };
-  return { groupId: gid, channel, dryRun: CFG.dryRun, results, count: { total: results.length, registered: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length } };
+  return { groupId: gid, channel, dryRun: CFG.dryRun, scheduledDate, results, count: { total: results.length, registered: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length } };
 }
 const STATUS = { '2000': '접수됨', '3000': '보내는 중', '4000': '도착' };
 async function status(groupId) {
