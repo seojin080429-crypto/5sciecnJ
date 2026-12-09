@@ -105,3 +105,4 @@
 - lessonsView는 주소를 #lessons/<반>/<날짜>로 맞추고(replaceState) 'ops-lesson-last'에 기억해서, 메뉴로 #lessons만 열어도 마지막 반·날짜가 열려요.
 - 마우스 4·5번 버튼(mouseup)을 history.back/forward로 연결했어요(WebView2 기본 동작과 겹치지 않게 preventDefault).
 - 검증: JS 구문, 가짜 API Playwright로 위쪽 링크·돌아가기 버튼·브라우저 뒤로·마우스 뒤로·주차 이동 뒤 돌아가기·메뉴 재진입·출결 목록에서 들어오면 원래 링크. 실제 설치 앱의 마우스 버튼은 미확인.
+- 수업 관리 주차 표시(v0.1.54): #lesson-week에 lessonName(반, weekOf) 수업. 개강 전·개강일 없음 안내, 관리자는 #lesson-start로 classes.start_day 바로 수정. 개강일 계산이 안 되면 그날 lesson_logs.week나 attendance.week를 '기록된 주차'로 보여요. 날짜 입력에 data-cal-cls 추가. 015에서 영통 등 여러 반 개강일이 2027-01로 들어가 있어 12월 수업은 '개강 전'으로 나올 수 있음.
