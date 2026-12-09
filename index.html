@@ -320,8 +320,8 @@ label.btn{cursor:pointer}
 .omr-t tr.omr-need td:first-child{box-shadow:inset 3px 0 0 #ff8a00}
 #omr-print{display:none}
 @media print{body.omr-printing>*:not(#omr-print){display:none!important}body.omr-printing #omr-print{display:block}
-  @page{size:A5 landscape;margin:0}body.omr-printing{margin:0;background:#fff}
-  .omr-pg{width:210mm;height:148mm;page-break-after:always;break-after:page;overflow:hidden}.omr-pg svg{display:block;width:210mm;height:148mm}}
+  body.omr-printing{margin:0;padding:0;background:#fff}
+  .omr-pg{width:210mm;height:148mm;page-break-after:always;break-after:page;overflow:hidden}.omr-pg:last-child{page-break-after:auto;break-after:auto}.omr-pg svg{display:block;width:210mm;height:148mm}}
 .dash-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .dash-h a{font-size:14px;white-space:nowrap}
 .dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
@@ -2877,10 +2877,14 @@ function omrPrint(svgs) {
   document.getElementById('omr-print')?.remove();
   const box = document.createElement('div'); box.id = 'omr-print';
   box.innerHTML = svgs.map(s => `<div class="omr-pg">${s}</div>`).join('');
+  const pg = document.createElement('style'); pg.id = 'omr-page';   // 인쇄하는 동안만: A5 가로, 여백 0 (여백이 없으면 머리글·바닥글도 안 나와요)
+  pg.textContent = '@page{size:210mm 148mm;margin:0}@media print{html,body{margin:0!important;padding:0!important;width:210mm}}';
+  document.getElementById('omr-page')?.remove(); document.head.appendChild(pg);
   document.body.appendChild(box); document.body.classList.add('omr-printing');
-  const done = () => { document.body.classList.remove('omr-printing'); box.remove(); window.removeEventListener('afterprint', done); };
+  const done = () => { document.body.classList.remove('omr-printing'); box.remove(); pg.remove(); window.removeEventListener('afterprint', done); window.removeEventListener('hashchange', done); };
   window.addEventListener('afterprint', done);
-  (document.fonts?.ready || Promise.resolve()).then(() => setTimeout(() => { window.print(); setTimeout(() => { if (box.isConnected && !matchMedia('print').matches) done(); }, 1500); }, 60));
+  window.addEventListener('hashchange', done, { once: true });   // 앱 인쇄 창은 afterprint가 늦거나 안 올 수 있어서, 미리보기 도중에 지우지 않고 화면을 옮길 때 정리
+  (document.fonts?.ready || Promise.resolve()).then(() => setTimeout(() => window.print(), 60));
 }
 
 let PDFJS_P;
@@ -2955,11 +2959,11 @@ async function scanRound(main, rid) {
   main.innerHTML = back + head + `<div class="stack">
     <div class="card"><h2 class="h2">1. 답안지 인쇄 <small>${n}문항 · ${ch}지선다 · A5 가로${L.np > 1 ? ` · 학생마다 ${L.np}장` : ''}</small></h2>
       ${L.np > 1 ? `<p class="help">문항이 많아서 한 학생 답안지가 ${L.np}장(${L.pages.map(p => `${p.start + 1}~${p.start + p.count}번`).join(', ')})으로 나뉘어요. 올릴 때는 순서 상관없이 올리면 쪽을 알아서 합쳐요.</p>` : ''}
-      <p class="help">이름을 넣어 뽑은 답안지는 맨 아래 인식 코드로, 이름 없는 답안지는 학생이 성명란에 칠한 이름으로 학생을 자동으로 찾아요.</p>
-      <div class="row" style="margin-top:14px"><label class="f">이름 없는 답안지 (장)<input id="op-blank" type="number" min="0" max="200" value="${studs.length ? 0 : 5}"></label>
+      <p class="help">학생이 성명란에 칠한 이름으로 반 명단에서 학생을 자동으로 찾아요.</p>
+      <div class="row" style="margin-top:14px"><label class="f">답안지 수 (명)<input id="op-blank" type="number" min="1" max="200" value="${studs.length || 5}"></label>
         <label class="f">뒷면 서술형 칸<select id="op-back">${[0, 2, 3, 4, 6].map(k => `<option value="${k}"${k === 4 ? ' selected' : ''}>${k ? `${k}문항 (양면)` : '없음 (단면)'}</option>`).join('')}</select></label>
-        <label class="omr-chk" style="grid-column:span 2"><input type="checkbox" id="op-use" ${studs.length ? 'checked' : 'disabled'}> 반 학생 ${studs.length}명 이름 넣은 답안지</label></div>
-      <p class="help" style="margin-top:10px">인쇄 창에서 용지를 A5로 고르세요. 뒷면이 있으면 '양면 인쇄'를 켜면 돼요.</p>
+</div>
+      <p class="help" style="margin-top:10px">A5 가로 용지에 여백 없이 답안지만 인쇄돼요. 뒷면이 있으면 인쇄 창에서 '양면 인쇄'를 켜 주세요. 머리글·바닥글이 보이면 인쇄 창 '설정 더보기'에서 끄면 돼요.</p>
       ${odd.length ? `<p class="help" style="margin-top:10px">${odd.join(', ')}번은 정답이 1~${ch} 보기 번호가 아니라서 올린 뒤 직접 넣어야 해요.</p>` : ''}
       <div class="bar" style="margin-top:14px"><button class="btn" id="op-go">${ico('print')}답안지 인쇄</button><p class="msg" id="op-msg"></p></div></div>
     <div class="card"><h2 class="h2">2. 답안지 올리기 <small>사진·스캔 그림이나 PDF · 여러 개를 한 번에</small></h2>
@@ -2975,14 +2979,13 @@ async function scanRound(main, rid) {
 
   /* 인쇄 */
   $('op-go').onclick = () => {
-    const blank = Math.max(0, Math.min(200, +$('op-blank').value || 0)), use = $('op-use').checked;
-    const list = [...(use ? studs : []), ...Array(blank).fill(null)];
+    const list = Array(Math.max(0, Math.min(200, +$('op-blank').value || 0))).fill(null);
     if (!list.length) { $('op-msg').textContent = '인쇄할 답안지가 없어요.'; $('op-msg').className = 'msg bad'; return; }
     const sub = `${clsName(r.class_id)} · ${fmtDay(r.held_on)}`;
     const k = +$('op-back').value;
     omrPrint(list.flatMap(s => L.pages.flatMap((Lp, i) => [OMR.sheetSVG(Lp, { title: t.title, sub, name: s?.name || '', school: s?.school || '', grade: s?.grade || '', subject: t.subject || t.title, bits: OMR.idBits(rid, s?.id) }),   // 양면이면 앞쪽 장 뒤는 비우고 마지막 장 뒤에 서술형
       ...(k ? [i === L.np - 1 ? OMR.backSVG({ name: s?.name || '', k }) : ''] : [])])));
-    $('op-msg').textContent = `${list.length * L.np}장${L.np > 1 ? `(${list.length}명 × ${L.np}장)` : ''}${k ? ' · 뒷면 서술형 포함' : ''}을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
+    $('op-msg').textContent = `${list.length * L.np}장${L.np > 1 ? `(${list.length}명분 × ${L.np}장)` : ''}${k ? ' · 뒷면 서술형 포함' : ''}을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
   };
 
   /* 올리기 · 인식 */
