@@ -1843,7 +1843,8 @@ const stripExt = n => String(n || '').replace(/\.(hwp|hwpx|pdf|docx?|xlsx?|pptx?
 
 /* ===== 자료실 (구글 드라이브 링크) ===== */
 const MAT_CATS = ['주간지', '숙제', '수업 자료', '시험지', '해설', '양식', '기타'];
-const MAT_WEEKLY = '주간지'; /* 이 종류는 과목·단원 대신 수업(반)·주차로 나눠요 */
+const MAT_WEEKLY = '주간지';
+const MAT_ETC = '기타';   /* 이 종류는 과목·단원을 적지 않아요 */ /* 이 종류는 과목·단원 대신 수업(반)·주차로 나눠요 */
 const clsIdx = id => { const i = CLASSES.findIndex(c => c.id === id); return i < 0 ? 999 : i; };
 /* 공유 링크 → 바로 내려받는 주소 (폴더처럼 못 바꾸는 링크는 null) */
 function driveInfo(raw) {
@@ -1930,11 +1931,11 @@ async function filesView(main) {
     if (!list.length) { ul.innerHTML = `<p class="empty">${items.length ? '찾는 자료가 없어요.' : (isT ? "아직 등록한 자료가 없어요. '자료 등록'에서 올려 보세요." : '아직 올라온 자료가 없어요.')}</p>`; return; }
     const groups = new Map();
     list.forEach(x => { const k = JSON.stringify(W ? [x.class_id, x.week] : [x.subject, unit || x.unit]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
-    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${W ? `${esc(lessonName(g[0].class_id, g[0].week))} 주간지${g[0].week ? '' : ' <span> · </span> 주차 없음'}` : `${esc(g[0].subject)} <span> / </span> ${esc(unit || g[0].unit)}`} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
+    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${W ? `${esc(lessonName(g[0].class_id, g[0].week))} 주간지${g[0].week ? '' : ' <span> · </span> 주차 없음'}` : (g[0].category === MAT_ETC && g[0].subject === MAT_ETC ? esc(MAT_ETC) : `${esc(g[0].subject)} <span> / </span> ${esc(unit || g[0].unit)}`)} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
       const d = driveInfo(x.url); if (!d) return '';
       const size = x.file_size == null ? '' : (Number(x.file_size) / 1048576).toFixed(2) + ' MB';
       const preview = d.kind === 'file' ? d.open.replace(/\/view(?=\?|$)/, '/preview') : d.open;
-      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? (x.week ? `<span class="pill">${x.week}주차</span>` : '') : `<span class="pill">${esc(x.subject)}</span>${matUnits(x).map(u => `<span class="pill">${esc(u)}</span>`).join('')}${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}<div class="library-meta"><span>${esc(x.class_id ? matCname(x.class_id) : '모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener">미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
+      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? (x.week ? `<span class="pill">${x.week}주차</span>` : '') : (x.category === MAT_ETC && x.subject === MAT_ETC ? '' : `<span class="pill">${esc(x.subject)}</span>`) + `${(x.category === MAT_ETC && x.subject === MAT_ETC ? [] : matUnits(x)).map(u => `<span class="pill">${esc(u)}</span>`).join('')}${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}<div class="library-meta"><span>${esc(x.class_id ? matCname(x.class_id) : '모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener">미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
     }).join('')}</div></section>`).join('');
   }
   function akPill(x) {
@@ -2003,13 +2004,14 @@ async function filesNewView(main, editId) {
       <label class="f">단원 직접 추가 (Enter)<input name="unit" list="mat-units" placeholder="목록에 없는 단원 이름" autocomplete="off"><datalist id="mat-units"></datalist></label>
       <div class="f" style="grid-column:1/-1"><span>단원 (여러 개 고를 수 있어요)</span><div class="chips" id="mf-ulist" role="group" aria-label="단원"></div></div></div>
     <p class="help" id="mf-uhelp" style="margin-top:-6px"></p>
-    <div class="row two"><label class="f" id="mf-cl">보여 줄 반<select name="class_id" data-cls>${clsOpts(editing?.class_id || '')}</select></label>
+    <div class="row two"><label class="f" id="mf-cl">수업<select name="class_id" data-cls>${clsOpts(editing?.class_id || '')}</select></label>
       <label class="f" id="mf-wk"><span id="mf-wk-l">주차 (선택)</span><select name="week"><option value="">주차 없음</option>${Array.from({ length: 30 }, (_, i) => i + 1).map(w => `<option value="${w}"${editing?.week === w ? ' selected' : ''}>${w}주차</option>`).join('')}</select></label></div>
     <label class="f">메모 (선택)<input name="note" autocomplete="off" placeholder="예: 3단원 개념 정리, 인쇄용" value="${esc(editing?.note || '')}"></label>
     ${editing ? '' : `<p class="help" id="gd-share" hidden>3. 공유 권한: 등록하면 Google Drive에서 '링크가 있는 모든 사용자 · 보기'로 공유돼요.</p>`}
     <div class="bar"><button class="btn solid" id="mf-go">${editing ? '저장' : '등록'}</button><a class="btn" href="#files">자료 목록으로</a><p class="msg" id="mf-msg" role="status"></p></div></form>`;
   const f = main.querySelector('#mf'), msg = (t, k) => { const el = main.querySelector('#mf-msg'); el.textContent = t; el.className = 'msg ' + (k || ''); };
   const isWeekly = () => f.elements.category.value === MAT_WEEKLY;
+  const isEtc = () => f.elements.category.value === MAT_ETC;   /* 기타는 과목·단원 없이 등록 */
   const multi = () => !editing && isWeekly();
   const mcSel = new Set();
   let selUnits = editing ? matUnits(editing).filter(Boolean) : [];
@@ -2020,8 +2022,9 @@ async function filesNewView(main, editId) {
   const base = (cid = f.class_id.value || null) => {
     const w = wkVal(), wkField = w != null || (editing && 'week' in editing) ? { week: w } : {};
     if (isWeekly()) { const c = CLASSES.find(x => x.id === cid); return { subject: c?.subject || MAT_WEEKLY, unit: `${w}주차`, units: [`${w}주차`], unit_order: w, category: MAT_WEEKLY, note: f.note.value.trim() || null, class_id: cid, week: w }; }
+    if (isEtc()) return { subject: MAT_ETC, unit: MAT_ETC, units: [MAT_ETC], unit_order: 999, category: MAT_ETC, note: f.note.value.trim() || null, class_id: null, week: null };
     const us = sortedUnits();
-    return { subject: f.subject.value.trim(), unit: us[0], units: us, unit_order: firstOrder(us), category: f.elements.category.value || '기타', note: f.note.value.trim() || null, class_id: cid, ...wkField };
+    return { subject: f.subject.value.trim(), unit: us[0], units: us, unit_order: firstOrder(us), category: f.elements.category.value || '기타', note: f.note.value.trim() || null, class_id: null, ...wkField };
   };
   const valid = () => {
     if (isWeekly()) {
@@ -2029,13 +2032,15 @@ async function filesNewView(main, editId) {
       if (!wkVal()) { msg('몇 주차 주간지인지 골라 주세요.', 'bad'); return false; }
       return true;
     }
+    if (isEtc()) return true;
     if (f.unit.value.trim()) addUnit();
     if (!f.subject.value.trim() || !selUnits.length) { msg('과목과 단원을 골라 주세요.', 'bad'); return false; } return true; };
   const suggestWeek = cid => { if (!wkVal() && cid) { const w = weekOf(cid, today()); if (w && w <= 30) f.elements.week.value = String(w); } };
   const layout = () => {
     const W = isWeekly();
-    main.querySelector('#mf-su').hidden = W;
-    main.querySelector('#mf-mc').hidden = !multi(); main.querySelector('#mf-cl').hidden = multi();
+    main.querySelector('#mf-su').hidden = W || isEtc(); main.querySelector('#mf-uhelp').hidden = W || isEtc();
+    main.querySelector('#mf-mc').hidden = !multi(); main.querySelector('#mf-cl').hidden = !(W && !multi());   /* '보여 줄 반'은 없앴어요(정서진 2026-12-09). 주간지 수정 때만 수업 고르기로 써요 */
+    main.querySelector('#mf-wk').hidden = isEtc();
     main.querySelector('#mf-wk-l').textContent = W ? '주차' : '주차 (선택)';
     f.elements.week.options[0].textContent = W ? '주차 선택' : '주차 없음';
   };
@@ -2153,7 +2158,7 @@ async function filesNewView(main, editId) {
     toast(`${rows.length}개 자료를 등록했어요`);
     /* PC에서 올린 파일은 Drive '5CIENCE 자료/종류/과목'(주간지는 '주간지/N주차') 폴더로 옮겨 둬요. 실패해도 등록은 그대로예요 */
     const ups = list.filter(x => x.up).map(x => x.id);
-    if (ups.length) { const b = base(cids[0]); deskDrive('drive_organize', { fileIds: ups, path: isWeekly() ? [MAT_WEEKLY, `${b.week}주차`] : [b.category, b.subject] }).catch(() => {}); }
+    if (ups.length) { const b = base(cids[0]); deskDrive('drive_organize', { fileIds: ups, path: isWeekly() ? [MAT_WEEKLY, `${b.week}주차`] : isEtc() ? [MAT_ETC] : [b.category, b.subject] }).catch(() => {}); }
     /* 시험지·해설이면 바로 답지를 읽어 정답을 찾아 둬요 (시험지·정답에서 확인 후 저장) */
     const toRead = (saved || []).filter(x => ANSWER_CATS.includes(x.category));
     if (toRead.length && DESK) {
@@ -7103,7 +7108,6 @@ const TOURS = [
     { go: 'files-new', el: ['#gd-pick', '#gd-state'], t: '1. 파일 고르기', d: "내 Drive 폴더를 열어 보며 여러 파일을 한 번에 골라요. PC에만 있는 파일은 'PC에서 파일 올리기'로 바로 올려요.", try: '처음이면 내 프로필에서 Google Drive를 먼저 연결해 주세요.' },
     { go: 'files-new', el: ['#mf-cat'], t: '2. 자료 종류', d: '주간지·숙제·답지 같은 종류를 골라요. 답지로 올리면 시험지 정답을 불러올 때 쓰여요.' },
     { go: 'files-new', el: ['#mf-su', '#mf-uo'], t: '과목·단원', d: '과목·단원은 "과목·단원" 메뉴에 정한 순서대로 나와요.', opt: true },
-    { go: 'files-new', el: ['#mf-cl'], t: '보여 줄 반', d: '반을 정하면 그 반 조교만 볼 수 있어요. 비워 두면 모두에게 보여요.' },
     { go: 'files-new', el: ['#mf-wk'], t: '주차', d: '주간지처럼 주차가 있는 자료는 몇 주차인지 정해 두면 찾기 쉬워요.', opt: true },
     { go: 'files-new', el: ['#mf-go'], t: '등록', d: '누르면 공유 방식을 확인한 뒤 등록돼요. 잘못 올린 건 자료 목록에서 고치거나 지워요.' },
   ]},
