@@ -31,7 +31,6 @@ pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 /// 한 번에 고를 수 있는 파일 수
 pub const MAX_PICKED: usize = 50;
 /// 한 번에 공유할 Google 계정 수
-pub const MAX_SHARE_EMAILS: usize = 20;
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const KEYRING_SERVICE: &str = "kr.fivecience.desktop.google-drive";
@@ -222,15 +221,6 @@ pub struct FileText {
 
 /// 정답 찾기로 내려받을 파일 최대 크기
 pub const MAX_TEXT_FILE: u64 = 60 * 1024 * 1024;
-
-#[derive(Deserialize, Clone, Copy, Debug)]
-#[serde(rename_all = "lowercase")]
-pub enum ShareMode {
-    /// 링크가 있는 모든 사람이 보기 (외부에서도 열려요)
-    Anyone,
-    /// 지정한 Google 계정만 보기
-    Users,
-}
 
 #[derive(Serialize, Clone, Debug)]
 pub struct ShareOutcome {
@@ -906,8 +896,8 @@ impl Drive {
         Ok(PickResult { files, skipped })
     }
 
-    /// 고른 파일에 보기 권한을 줘요. 이번 실행에서 Google 선택 창으로 고른 파일만 받아요.
-    pub async fn share(&self, jwt: &str, file_ids: Vec<String>, mode: ShareMode, emails: Vec<String>) -> R<Vec<ShareOutcome>> {
+    /// 고른 파일을 '링크가 있는 모든 사용자 · 보기'로 공유해요(항상 이 방식). 이번 실행에서 고른 파일만 받아요.
+    pub async fn share(&self, jwt: &str, file_ids: Vec<String>) -> R<Vec<ShareOutcome>> {
         self.client()?;
         let uid = self.verify_teacher(jwt).await?;
         if file_ids.is_empty() || file_ids.len() > MAX_PICKED {
@@ -920,62 +910,28 @@ impl Drive {
                 return Err(DriveError::new("input", "Google 선택 창에서 고른 파일만 공유할 수 있어요."));
             }
         }
-        let emails: Vec<String> = match mode {
-            ShareMode::Anyone => vec![],
-            ShareMode::Users => {
-                let mut list: Vec<String> = Vec::new();
-                for e in emails.iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()) {
-                    if !valid_email(&e) {
-                        return Err(DriveError::new("input", format!("Google 계정 주소를 확인해 주세요: {e}")));
-                    }
-                    if !list.contains(&e) {
-                        list.push(e);
-                    }
-                }
-                if list.is_empty() || list.len() > MAX_SHARE_EMAILS {
-                    return Err(DriveError::new("input", format!("공유할 Google 계정을 1~{MAX_SHARE_EMAILS}개 적어 주세요.")));
-                }
-                list
-            }
-        };
         let tok = self.access_token(&uid).await?;
         let mut out = Vec::new();
         for id in file_ids {
-            let bodies: Vec<serde_json::Value> = match mode {
-                ShareMode::Anyone => vec![serde_json::json!({"role":"reader","type":"anyone"})],
-                ShareMode::Users => emails.iter().map(|e| serde_json::json!({"role":"reader","type":"user","emailAddress":e})).collect(),
+            let r = self
+                .http
+                .post(format!("{}/files/{}/permissions", self.ep.drive, id))
+                .query(&[("supportsAllDrives", "true")])
+                .bearer_auth(&tok)
+                .json(&serde_json::json!({"role":"reader","type":"anyone"}))
+                .send()
+                .await;
+            let fail = match r {
+                Ok(r) if r.status().is_success() => None,
+                Ok(r) => Some(
+                    r.json::<serde_json::Value>()
+                        .await
+                        .ok()
+                        .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(|m| m.chars().take(200).collect::<String>()))
+                        .unwrap_or_else(|| "Google이 공유를 거절했어요".into()),
+                ),
+                Err(_) => Some("Google에 연결하지 못했어요".into()),
             };
-            let mut fail: Option<String> = None;
-            for body in bodies {
-                let mut q = vec![("supportsAllDrives", "true")];
-                if matches!(mode, ShareMode::Users) {
-                    q.push(("sendNotificationEmail", "false"));
-                }
-                let r = self
-                    .http
-                    .post(format!("{}/files/{}/permissions", self.ep.drive, id))
-                    .query(&q)
-                    .bearer_auth(&tok)
-                    .json(&body)
-                    .send()
-                    .await;
-                match r {
-                    Ok(r) if r.status().is_success() => {}
-                    Ok(r) => {
-                        let msg = r
-                            .json::<serde_json::Value>()
-                            .await
-                            .ok()
-                            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(|m| m.chars().take(200).collect::<String>()));
-                        fail = Some(msg.unwrap_or_else(|| "Google이 공유를 거절했어요".into()));
-                        break;
-                    }
-                    Err(_) => {
-                        fail = Some("Google에 연결하지 못했어요".into());
-                        break;
-                    }
-                }
-            }
             out.push(ShareOutcome { id, ok: fail.is_none(), message: fail });
         }
         Ok(out)

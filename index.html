@@ -702,6 +702,10 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .cp-opt.on{border-color:var(--bc);background:var(--bc);color:#fff}
 .cp-opt.on small{color:rgba(255,255,255,.8)}
 .cp-opt.on::before{background:rgba(255,255,255,.5)}
+/* 자료 등록의 수업 고르기: 고른 반은 항상 파란(강조)색으로. 앱에서는 반 색(--bc)이 빠질 수 있어요 */
+#mf-mc .cp-opt.on{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+#mf-mc .cp-opt.on small{color:var(--on-accent);opacity:.8}
+#mf-mc .cp-opt.on::before{background:color-mix(in srgb,var(--on-accent) 35%,transparent)}
 .cp-none{margin:0;color:var(--ink-3);font-size:14px}
 .cp-veil.sheet{background:var(--veil);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .cp-veil.sheet .cp-pop{left:0;right:0;bottom:0;max-height:80vh;border-radius:18px 18px 0 0;animation:cpUp .18s ease-out}
@@ -1223,7 +1227,8 @@ if (DESK) document.addEventListener('click', e => {
   DESK.invoke('open_external', { url: u.href }).catch(err => toast(String(err?.message || err), 4000));
 }, true);
 function deskDriveCancel() { if (DESK) DESK.invoke('drive_cancel').catch(() => {}); }
-const SHARE_EMAILS_KEY = () => '5cience-drive-share-emails:' + (ME?.id || '');
+/* 자료의 단원들 (units가 없던 예전 자료는 unit 하나) */
+const matUnits = x => (Array.isArray(x?.units) && x.units.length ? x.units : [x?.unit]).filter(Boolean);
 const stripExt = n => String(n || '').replace(/\.(hwp|hwpx|pdf|docx?|xlsx?|pptx?|zip|png|jpe?g)$/i, '');
 
 /* ===== 자료실 (구글 드라이브 링크) ===== */
@@ -1299,7 +1304,7 @@ async function filesView(main) {
   const options = (el, values, label) => { el.innerHTML = '<option value="">' + label + '</option>' + [...new Set(values)].map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join(''); };
   const inCat = () => items.filter(x => !cat || x.category === cat);
   const refreshSubs = () => { options(subSel, inCat().map(x => x.subject).sort((a, b) => a.localeCompare(b, 'ko')), '전체 과목'); subSel.value = subject; if (subSel.value !== subject) subject = ''; };
-  const refreshUnits = () => { options(unitSel, inCat().filter(x => !subject || x.subject === subject).sort((a, b) => a.unit_order - b.unit_order || a.unit.localeCompare(b.unit, 'ko')).map(x => x.unit), '전체 단원'); unitSel.value = unit; if (unitSel.value !== unit) unit = ''; };
+  const refreshUnits = () => { options(unitSel, inCat().filter(x => !subject || x.subject === subject).sort((a, b) => a.unit_order - b.unit_order || a.unit.localeCompare(b.unit, 'ko')).flatMap(matUnits), '전체 단원'); unitSel.value = unit; if (unitSel.value !== unit) unit = ''; };
   refreshSubs(); refreshUnits();
   subSel.onchange = () => { subject = subSel.value; unit = ''; refreshUnits(); draw(); };
   unitSel.onchange = () => { unit = unitSel.value; draw(); };
@@ -1307,19 +1312,19 @@ async function filesView(main) {
   main.querySelector('#mat-q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); draw(); });
   function draw() {
     const W = weekly();
-    const list = inCat().filter(x => (W ? (!mcls || (x.class_id || '') === mcls) && (!mwk || String(x.week) === mwk) : (!subject || x.subject === subject) && (!unit || x.unit === unit)) && (!q || [x.title, x.note, x.subject, x.unit, x.file_name, x.week ? x.week + '주차' : '', x.class_id ? matCname(x.class_id) : ''].join(' ').toLowerCase().includes(q)))
+    const list = inCat().filter(x => (W ? (!mcls || (x.class_id || '') === mcls) && (!mwk || String(x.week) === mwk) : (!subject || x.subject === subject) && (!unit || matUnits(x).includes(unit))) && (!q || [x.title, x.note, x.subject, matUnits(x).join(' '), x.file_name, x.week ? x.week + '주차' : '', x.class_id ? matCname(x.class_id) : ''].join(' ').toLowerCase().includes(q)))
       .sort(W ? (a, b) => clsIdx(a.class_id) - clsIdx(b.class_id) || (a.week || 99) - (b.week || 99) || b.created_at.localeCompare(a.created_at)
         : (a, b) => a.subject.localeCompare(b.subject, 'ko') || a.unit_order - b.unit_order || a.unit.localeCompare(b.unit, 'ko') || b.created_at.localeCompare(a.created_at));
     main.querySelector('#mat-n').textContent = `${list.length}개`;
     const ul = main.querySelector('#mat-list');
     if (!list.length) { ul.innerHTML = `<p class="empty">${items.length ? '찾는 자료가 없어요.' : (isT ? "아직 등록한 자료가 없어요. '자료 등록'에서 올려 보세요." : '아직 올라온 자료가 없어요.')}</p>`; return; }
     const groups = new Map();
-    list.forEach(x => { const k = JSON.stringify(W ? [x.class_id, x.week] : [x.subject, x.unit]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
-    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${W ? `${esc(lessonName(g[0].class_id, g[0].week))} 주간지${g[0].week ? '' : ' <span> · </span> 주차 없음'}` : `${esc(g[0].subject)} <span> / </span> ${esc(g[0].unit)}`} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
+    list.forEach(x => { const k = JSON.stringify(W ? [x.class_id, x.week] : [x.subject, unit || x.unit]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
+    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${W ? `${esc(lessonName(g[0].class_id, g[0].week))} 주간지${g[0].week ? '' : ' <span> · </span> 주차 없음'}` : `${esc(g[0].subject)} <span> / </span> ${esc(unit || g[0].unit)}`} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
       const d = driveInfo(x.url); if (!d) return '';
       const size = x.file_size == null ? '' : (Number(x.file_size) / 1048576).toFixed(2) + ' MB';
       const preview = d.kind === 'file' ? d.open.replace(/\/view(?=\?|$)/, '/preview') : d.open;
-      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? (x.week ? `<span class="pill">${x.week}주차</span>` : '') : `<span class="pill">${esc(x.subject)}</span><span class="pill">${esc(x.unit)}</span>${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}<div class="library-meta"><span>${esc(x.class_id ? matCname(x.class_id) : '모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener">미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
+      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? (x.week ? `<span class="pill">${x.week}주차</span>` : '') : `<span class="pill">${esc(x.subject)}</span>${matUnits(x).map(u => `<span class="pill">${esc(u)}</span>`).join('')}${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}<div class="library-meta"><span>${esc(x.class_id ? matCname(x.class_id) : '모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener">미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
     }).join('')}</div></section>`).join('');
   }
   function akPill(x) {
@@ -1384,27 +1389,28 @@ async function filesNewView(main, editId) {
     <div class="f"><span>자료 종류</span><div class="chips" id="mf-cat" role="radiogroup" aria-label="자료 종류">${cats.map(c => `<label class="chip"><input type="radio" name="category" value="${esc(c)}"${c === curCat ? ' checked' : ''}>${esc(c)}</label>`).join('')}</div></div>
     <div class="f" id="mf-mc" hidden><span>수업 (여러 반을 고르면 반마다 등록돼요)</span><div class="mc-grid">${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<section class="cp-g" style="--bc:${brColor(b.id)}"><h4><i></i>${esc(b.name)}</h4><div class="cp-grid">${cs.map(c => `<button type="button" class="cp-opt" data-mc="${esc(c.id)}" aria-pressed="false"><b>${esc(c.name)}</b>${c.start_day ? `<small>${esc(fmtDay(c.start_day))} 개강</small>` : (c.subject ? `<small>${esc(c.subject)}</small>` : '')}</button>`).join('')}</div></section>` : ''; }).join('')}</div></div>
     <div class="row two" id="mf-su"><label class="f">과목<input name="subject" list="mat-subjects" required placeholder="예: 화학" value="${esc(editing?.subject || '')}"><datalist id="mat-subjects">${subjList(items.map(x => x.subject)).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
-      <label class="f">단원<input name="unit" list="mat-units" required placeholder="예: 화학 결합" value="${esc(editing?.unit || '')}"><datalist id="mat-units"></datalist></label></div>
+      <label class="f">단원 직접 추가 (Enter)<input name="unit" list="mat-units" placeholder="목록에 없는 단원 이름" autocomplete="off"><datalist id="mat-units"></datalist></label>
+      <div class="f" style="grid-column:1/-1"><span>단원 (여러 개 고를 수 있어요)</span><div class="chips" id="mf-ulist" role="group" aria-label="단원"></div></div></div>
     <p class="help" id="mf-uhelp" style="margin-top:-6px"></p>
-    <div class="row"><label class="f" id="mf-uo">단원 순서<input name="unit_order" type="number" min="0" max="9999" value="${esc(String(editing?.unit_order ?? 999))}" required></label>
-      <label class="f" id="mf-cl" style="grid-column:span 2">보여 줄 반<select name="class_id" data-cls>${clsOpts(editing?.class_id || '')}</select></label>
+    <div class="row two"><label class="f" id="mf-cl">보여 줄 반<select name="class_id" data-cls>${clsOpts(editing?.class_id || '')}</select></label>
       <label class="f" id="mf-wk"><span id="mf-wk-l">주차 (선택)</span><select name="week"><option value="">주차 없음</option>${Array.from({ length: 30 }, (_, i) => i + 1).map(w => `<option value="${w}"${editing?.week === w ? ' selected' : ''}>${w}주차</option>`).join('')}</select></label></div>
     <label class="f">메모 (선택)<input name="note" autocomplete="off" placeholder="예: 3단원 개념 정리, 인쇄용" value="${esc(editing?.note || '')}"></label>
-    ${editing ? '' : `<fieldset class="stack" id="gd-share" hidden style="border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;gap:8px"><legend class="help" style="padding:0 6px">3. 공유 권한 (등록할 때 한 번 더 확인해요)</legend>
-      <label class="chip"><input type="radio" name="gd_mode" value="users" checked> 지정한 Google 계정만 보기 (권장)</label>
-      <label class="f" id="gd-emails-f">조교 Google 계정 (쉼표나 줄바꿈으로 구분)<textarea name="gd_emails" rows="2" autocomplete="off" placeholder="ta1@gmail.com, ta2@gmail.com"></textarea></label>
-      <label class="chip"><input type="radio" name="gd_mode" value="anyone"> 링크가 있는 모든 사용자 보기 (운영실 밖에서도 링크만 있으면 열려요)</label>
-      <label class="chip"><input type="radio" name="gd_mode" value="none"> 공유 설정을 바꾸지 않기 (이미 공유해 둔 파일)</label></fieldset>`}
+    ${editing ? '' : `<p class="help" id="gd-share" hidden>3. 공유 권한: 등록하면 Google Drive에서 '링크가 있는 모든 사용자 · 보기'로 공유돼요.</p>`}
     <div class="bar"><button class="btn solid" id="mf-go">${editing ? '저장' : '등록'}</button><a class="btn" href="#files">자료 목록으로</a><p class="msg" id="mf-msg" role="status"></p></div></form>`;
   const f = main.querySelector('#mf'), msg = (t, k) => { const el = main.querySelector('#mf-msg'); el.textContent = t; el.className = 'msg ' + (k || ''); };
   const isWeekly = () => f.elements.category.value === MAT_WEEKLY;
   const multi = () => !editing && isWeekly();
   const mcSel = new Set();
+  let selUnits = editing ? matUnits(editing).filter(Boolean) : [];
+  /* 고른 단원은 선생님 과목 단원 순서대로 저장해요. 단원 순서 칸은 없앴고, 첫 단원의 순서를 자동으로 넣어요 */
+  const sortedUnits = () => { const cu = curUnits(f.subject.value.trim()), ord = u => cu.find(x => curNorm(x.name) === curNorm(u))?.order; return selUnits.map((u, i) => [u, ord(u) ?? 10000 + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]); };
+  const firstOrder = us => curUnits(f.subject.value.trim()).find(x => curNorm(x.name) === curNorm(us[0]))?.order ?? (editing && editing.unit === us[0] ? editing.unit_order : 999);
   const wkVal = () => f.elements.week.value ? Number(f.elements.week.value) : null;
   const base = (cid = f.class_id.value || null) => {
     const w = wkVal(), wkField = w != null || (editing && 'week' in editing) ? { week: w } : {};
-    if (isWeekly()) { const c = CLASSES.find(x => x.id === cid); return { subject: c?.subject || MAT_WEEKLY, unit: `${w}주차`, unit_order: w, category: MAT_WEEKLY, note: f.note.value.trim() || null, class_id: cid, week: w }; }
-    return { subject: f.subject.value.trim(), unit: f.unit.value.trim(), unit_order: Number(f.unit_order.value), category: f.elements.category.value || '기타', note: f.note.value.trim() || null, class_id: cid, ...wkField };
+    if (isWeekly()) { const c = CLASSES.find(x => x.id === cid); return { subject: c?.subject || MAT_WEEKLY, unit: `${w}주차`, units: [`${w}주차`], unit_order: w, category: MAT_WEEKLY, note: f.note.value.trim() || null, class_id: cid, week: w }; }
+    const us = sortedUnits();
+    return { subject: f.subject.value.trim(), unit: us[0], units: us, unit_order: firstOrder(us), category: f.elements.category.value || '기타', note: f.note.value.trim() || null, class_id: cid, ...wkField };
   };
   const valid = () => {
     if (isWeekly()) {
@@ -1412,11 +1418,12 @@ async function filesNewView(main, editId) {
       if (!wkVal()) { msg('몇 주차 주간지인지 골라 주세요.', 'bad'); return false; }
       return true;
     }
-    if (!f.subject.value.trim() || !f.unit.value.trim() || !f.unit_order.value || !Number.isInteger(Number(f.unit_order.value)) || Number(f.unit_order.value) < 0 || Number(f.unit_order.value) > 9999) { msg('과목, 단원, 단원 순서를 입력해 주세요.', 'bad'); return false; } return true; };
+    if (f.unit.value.trim()) addUnit();
+    if (!f.subject.value.trim() || !selUnits.length) { msg('과목과 단원을 골라 주세요.', 'bad'); return false; } return true; };
   const suggestWeek = cid => { if (!wkVal() && cid) { const w = weekOf(cid, today()); if (w && w <= 30) f.elements.week.value = String(w); } };
   const layout = () => {
     const W = isWeekly();
-    main.querySelector('#mf-su').hidden = W; main.querySelector('#mf-uo').hidden = W;
+    main.querySelector('#mf-su').hidden = W;
     main.querySelector('#mf-mc').hidden = !multi(); main.querySelector('#mf-cl').hidden = multi();
     main.querySelector('#mf-wk-l').textContent = W ? '주차' : '주차 (선택)';
     f.elements.week.options[0].textContent = W ? '주차 선택' : '주차 없음';
@@ -1425,15 +1432,21 @@ async function filesNewView(main, editId) {
   main.querySelector('#mf-mc').addEventListener('click', e => { const b = e.target.closest('[data-mc]'); if (!b) return;
     const id = b.dataset.mc, on = !mcSel.has(id); on ? mcSel.add(id) : mcSel.delete(id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (on) suggestWeek(id); });
   f.class_id.addEventListener('change', () => { if (isWeekly()) suggestWeek(f.class_id.value); });
-  /* 과목을 정하면 미리 등록한 단원이 단원 칸 추천에 뜨고, 그 단원을 고르면 단원 순서가 자동으로 채워져요 */
+  /* 과목을 정하면 미리 등록한 단원이 단원 목록에 떠요. 여러 개를 눌러 고르고, 없는 단원은 직접 적어 Enter */
   const unitHints = () => {
     const sub = f.subject.value.trim(), cu = curUnits(sub);
-    main.querySelector('#mat-units').innerHTML = [...new Set([...cu.map(u => u.name), ...items.filter(x => !sub || x.subject === sub).map(x => x.unit)])].map(x => `<option value="${esc(x)}">`).join('');
-    main.querySelector('#mf-uhelp').innerHTML = cu.length ? `${esc(sub)} 단원 ${cu.length}개가 등록돼 있어요. 단원 칸에서 고르면 단원 순서가 자동으로 채워져요.` : '';
+    const names = [...new Set([...cu.map(u => u.name), ...items.filter(x => !sub || x.subject === sub).flatMap(matUnits), ...selUnits].filter(Boolean))];
+    const known = new Set(cu.map(u => curNorm(u.name)));
+    const ordered = [...names.filter(n => known.has(curNorm(n))).sort((a, b) => cu.find(x => curNorm(x.name) === curNorm(a)).order - cu.find(x => curNorm(x.name) === curNorm(b)).order), ...names.filter(n => !known.has(curNorm(n)))];
+    main.querySelector('#mat-units').innerHTML = ordered.map(x => `<option value="${esc(x)}">`).join('');
+    main.querySelector('#mf-ulist').innerHTML = ordered.length ? ordered.map(x => `<label class="chip"><input type="checkbox" value="${esc(x)}"${selUnits.includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') : '<p class="help">과목을 정하면 단원이 여기 떠요. 없으면 위 칸에 적고 Enter.</p>';
+    main.querySelector('#mf-uhelp').textContent = selUnits.length ? `고른 단원 ${selUnits.length}개: ${sortedUnits().join(', ')}` : '';
   };
-  const unitOrder = () => { const u = curUnits(f.subject.value.trim()).find(x => curNorm(x.name) === curNorm(f.unit.value)); if (u) f.unit_order.value = String(u.order); };
-  f.subject.addEventListener('input', () => { unitHints(); unitOrder(); });
-  f.unit.addEventListener('input', unitOrder); f.unit.addEventListener('change', unitOrder);
+  const addUnit = () => { const v = f.unit.value.trim(); if (!v) return; const hit = selUnits.find(u => curNorm(u) === curNorm(v)) || curUnits(f.subject.value.trim()).find(u => curNorm(u.name) === curNorm(v))?.name || v; if (!selUnits.includes(hit)) selUnits.push(hit); f.unit.value = ''; unitHints(); };
+  main.querySelector('#mf-ulist').addEventListener('change', e => { const v = e.target.value; if (e.target.checked) { if (!selUnits.includes(v)) selUnits.push(v); } else selUnits = selUnits.filter(u => u !== v); unitHints(); });
+  f.subject.addEventListener('input', unitHints);
+  f.unit.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addUnit(); } });
+  f.unit.addEventListener('change', () => { if (curUnits(f.subject.value.trim()).some(u => curNorm(u.name) === curNorm(f.unit.value)) || items.some(x => matUnits(x).includes(f.unit.value.trim()))) addUnit(); });
   unitHints();
   layout();
 
@@ -1455,7 +1468,6 @@ async function filesNewView(main, editId) {
   const drawPicked = () => {
     const ul = main.querySelector('#gd-list'); ul.hidden = !picked.length;
     main.querySelector('#gd-share').hidden = !picked.length;
-    main.querySelector('#gd-emails-f').hidden = f.elements.gd_mode.value !== 'users';
     ul.innerHTML = picked.map((x, i) => `<li class="mat"><span class="mat-ico">${ico('note')}</span>
       <div class="mat-body"><label class="f">제목<input data-i="${i}" value="${esc(x.title)}" autocomplete="off"></label><div class="mat-meta"><span>${esc(x.name)}</span>${x.size != null ? `<span>${esc((x.size / 1048576).toFixed(2))} MB</span>` : ''}${x.can_share ? '' : '<span class="bad">공유 권한 없음</span>'}</div></div>
       <div class="mat-acts"><button type="button" class="btn sm" data-rm="${i}">빼기</button></div></li>`).join('');
@@ -1464,8 +1476,6 @@ async function filesNewView(main, editId) {
   const gl = main.querySelector('#gd-list');
   gl.addEventListener('input', e => { const i = e.target.dataset.i; if (i != null) picked[i].title = e.target.value; });
   gl.addEventListener('click', e => { const i = e.target.dataset.rm; if (i != null) { picked.splice(i, 1); drawPicked(); } });
-  const em = f.elements.gd_emails; try { em.value = em.defaultValue = localStorage.getItem(SHARE_EMAILS_KEY()) || ''; } catch {}
-  f.querySelectorAll('input[name=gd_mode]').forEach(r => r.addEventListener('change', drawPicked));
   const stateEl = main.querySelector('#gd-state');
   deskDrive('drive_status').then(st => {
     if (!ok()) return;
@@ -1476,7 +1486,7 @@ async function filesNewView(main, editId) {
     const docs = r.files.filter(d => d.id && driveInfo(d.url) && ['drive.google.com', 'docs.google.com'].includes(new URL(d.url).hostname));
     for (const d of docs) if (!picked.some(p => p.id === d.id)) picked.push({ id: d.id, name: d.name, url: d.url, mime: d.mime_type, size: d.size ?? null, can_share: d.can_share, title: stripExt(d.name) });
     drawPicked();
-    msg(`${docs.length}개를 골랐어요. ${isWeekly() ? '수업과 주차' : '종류·과목·단원·반'}, 공유 방식을 정하고 등록해 주세요.` + (r.skipped.length ? ' 뺀 항목: ' + r.skipped.join(' / ') : ''), r.skipped.length ? 'bad' : 'ok');
+    msg(`${docs.length}개를 골랐어요. ${isWeekly() ? '수업과 주차' : '종류·과목·단원·반'}을 정하고 등록해 주세요.` + (r.skipped.length ? ' 뺀 항목: ' + r.skipped.join(' / ') : ''), r.skipped.length ? 'bad' : 'ok');
   };
   main.querySelector('#gd-pick').onclick = async () => {
     const r = await driveBrowser(); if (!ok() || !r) return;
@@ -1486,17 +1496,12 @@ async function filesNewView(main, editId) {
   f.addEventListener('submit', async e => {
     e.preventDefault(); if (!valid()) return;
     if (!picked.length) return msg('Google Drive에서 등록할 파일을 먼저 골라 주세요.', 'bad');
-    const mode = f.elements.gd_mode.value;
-    const emails = mode === 'users' ? f.elements.gd_emails.value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean) : [];
-    if (mode === 'users' && !emails.length) return msg('공유할 조교 Google 계정을 적어 주세요.', 'bad');
     const go = main.querySelector('#mf-go');
     let list = picked;
-    if (mode !== 'none') {
-      const who = mode === 'users' ? `다음 Google 계정에 '보기' 권한을 줘요: ${emails.join(', ')}` : "'링크가 있는 모든 사용자 · 보기'로 바꿔요. 링크가 밖으로 퍼지면 운영실 밖에서도 열 수 있어요.";
-      if (!await dialog({ title: `${picked.length}개 파일 공유 확인`, text: `${who}\n학생 개인정보나 외부 공유가 금지된 자료는 빼 주세요.`, ok: '공유하고 등록' })) return;
+    {
       go.disabled = true; msg('Google Drive 공유 권한을 설정하는 중…');
-      let res; try { res = await deskDrive('drive_share', { fileIds: picked.map(x => x.id), mode, emails }); } catch (x) { go.disabled = false; return msg(x.message, 'bad'); }
-      if (mode === 'users') try { localStorage.setItem(SHARE_EMAILS_KEY(), emails.join(', ')); } catch {}
+      /* 공유는 항상 '링크가 있는 모든 사용자 · 보기' (mode·emails는 예전 앱 버전 호환용) */
+      let res; try { res = await deskDrive('drive_share', { fileIds: picked.map(x => x.id), mode: 'anyone', emails: [] }); } catch (x) { go.disabled = false; return msg(x.message, 'bad'); }
       const bad = res.filter(x => !x.ok);
       if (bad.length) {
         const names = bad.map(x => `${picked.find(p => p.id === x.id)?.name || x.id}: ${x.message || '실패'}`).join(' / ');
@@ -5006,7 +5011,7 @@ const TOURS = [
     { go: 'files-new', el: ['#mf-cat'], t: '2. 자료 종류', d: '주간지·숙제 같은 종류를 골라요. 자료 목록에서 이 종류로 나뉘어 보여요.' },
     { go: 'files-new', el: ['#mf-cl'], t: '보여 줄 반', d: '반을 정하면 그 반 조교만 볼 수 있어요. 비워 두면 모두에게 보여요.' },
     { go: 'files-new', el: ['#mf-wk'], t: '주차', d: '주간지처럼 주차가 있는 자료는 몇 주차인지 정해 두면 찾기 쉬워요.', opt: true },
-    { go: 'files-new', el: ['#mf-go'], t: '등록', d: '누르면 공유 방식을 확인한 뒤 등록돼요. 잘못 올린 건 자료 목록에서 고치거나 지울 수 있어요.' },
+    { go: 'files-new', el: ['#mf-go'], t: '등록', d: '누르면 링크 공개로 공유한 뒤 등록돼요. 잘못 올린 건 자료 목록에서 고치거나 지울 수 있어요.' },
   ]},
   { id: 'students', icon: 'users', title: '학생 명부', desc: '학생 등록, 반 배정, 엑셀로 한 번에 올리기.', steps: [
     { go: 'students', el: [R('students')], t: '학생 명부', d: '학원 학생 전체 목록이에요.' },

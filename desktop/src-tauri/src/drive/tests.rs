@@ -183,13 +183,16 @@ async fn connect_list_choose_share_disconnect() {
     assert_eq!(r.skipped.len(), 1);
 
     // 고르지 않은 파일은 공유하지 않아요
-    assert_eq!(d.share(JWT, vec!["OTHER_FILE_99".into()], ShareMode::Anyone, vec![]).await.unwrap_err().code, "input");
-    assert_eq!(d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Users, vec!["not-an-email".into()]).await.unwrap_err().code, "input");
-    let ok = d.share(JWT, vec!["FILE_ID_1234".into()], ShareMode::Users, vec!["TA@Example.com".into(), "ta@example.com".into()]).await.unwrap();
+    assert_eq!(d.share(JWT, vec!["OTHER_FILE_99".into()]).await.unwrap_err().code, "input");
+    // 공유는 항상 '링크가 있는 모든 사용자 · 보기'
+    let ok = d.share(JWT, vec!["FILE_ID_1234".into()]).await.unwrap();
     assert!(ok[0].ok);
-    let perms: Vec<String> = seen.lock().unwrap().lines.iter().filter(|l| l.contains("/permissions")).cloned().collect();
-    assert_eq!(perms.len(), 1, "중복 주소는 한 번만");
-    assert!(perms[0].contains("sendNotificationEmail=false"));
+    let seen_now = seen.lock().unwrap();
+    let perms: Vec<&String> = seen_now.lines.iter().filter(|l| l.contains("/permissions")).collect();
+    assert_eq!(perms.len(), 1);
+    assert!(!perms[0].contains("sendNotificationEmail"));
+    assert!(seen_now.bodies.iter().any(|b| b.contains("\"type\":\"anyone\"")), "{:?}", seen_now.bodies);
+    drop(seen_now);
 
     d.disconnect(JWT).await.unwrap();
     assert!(seen.lock().unwrap().lines.iter().any(|l| l.starts_with("POST /revoke")));
