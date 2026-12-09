@@ -13,7 +13,8 @@
 - [x] Windows v0.1.42 버전/변경로그, GitHub Actions #44 성공, 설치 파일과 서명된 업데이트 매니페스트 게시 확인. [릴리스](https://github.com/seojin080429-crypto/5sciecnJ/releases/tag/v0.1.42)
 - [ ] 운영 Windows PC에서 앱 설치 또는 자동 업데이트와 로그인 점검.
 - [x] 첫 로그인·비밀번호 초기화 뒤 새 비밀번호로 바꾸기 전에는 운영실 사용 막기 (v0.1.58, DB 037). 011이 DB에 없었던 것이 원인.
-- [ ] 037 Railway 적용 로그와 실제 1234 계정 로그인 시 변경 창 확인.
+- [x] 037 Railway 적용 완료 로그 확인(2026-12-09 22:50 KST), Windows v0.1.58 릴리스(설치 파일·서명·latest.json) 게시 확인. [릴리스](https://github.com/seojin080429-crypto/5sciecnJ/releases/tag/v0.1.58)
+- [ ] 실제 1234 계정으로 앱 로그인 시 변경 창이 뜨는지 확인.
 - [ ] 012(급여) 등 기준점으로 '적용됨' 처리된 다른 파일도 실제 DB에 있는지 확인.
 ## 이후
 - [ ] 매 수업 개인 리포트 및 반 전체 PDF/인쇄.
