@@ -42,7 +42,9 @@ const hwLabel = h => HW[h.status] || (h.completed ? '완료' : '미완료');
 const hwDone = h => (h.status ? h.status === 'good' : !!h.completed);
 const unitsText = u => {
   if (!Array.isArray(u)) return '';
-  return u.map(x => (typeof x === 'string' ? x : x && (x.name || x.unit || x.title)) || '').filter(Boolean).join(', ');
+  // 문항 하나에 단원이 여러 개면 배열(044). 같은 단원은 한 번만 적어요
+  const one = x => (typeof x === 'string' ? x : x && (x.name || x.unit || x.title)) || '';
+  return [...new Set(u.flatMap(x => (Array.isArray(x) ? x : [x]).map(one).map(s => String(s).trim())).filter(Boolean))].join(', ');
 };
 
 // ---------- 데이터베이스 모양 ----------

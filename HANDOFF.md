@@ -160,3 +160,10 @@
 - 발송 서버(sms) sms-server/clinic-auto.mjs가 5분마다: 켜진 반의 요일·시각(+2시간 안)이면 ops.clinic_vote_auto_runs(class_id, lesson_day)로 한 번만 잡고, 오늘~7일 안 다음 클리닉(모든 반 포함) 투표 링크(ops.clinic_invites)를 아직 투표 안 한 학생에게 문자. message_log template '클리닉 투표(자동)'. 결과는 clinic_vote_auto_recent(cid).
 - sms 서비스에 DATABASE_URL=${{Postgres.DATABASE_URL}} 필요(없으면 꺼짐), package.json에 pg. CLINIC_AUTO=0이면 끔. 발송 서버 health가 ready·problem 없을 때만 보냄.
 - 검증: PGlite로 043+029+034와 clinic-auto tick(요일·시각 창, 한 번만, 클리닉 없음, 실패 기록), Playwright 가짜 API로 설정 창. 실제 문자는 안 보냄. 문자(SMS)는 솔라피 발신번호 등록 전이면 실패해요(12-09 로그 1062).
+
+## 문항별 복수 단원 · AI 분석 결과 가져오기 (Claude, 2026-12-10, v0.1.71, DB 044)
+- DB 044_test_question_units.sql: tests.unit_meta(jsonb, 문항별 {src,concepts,reason,review}), N:M 표 test_question_units(test_id,q_no,unit,ord; PK로 중복 방지, tests.units 변경 시 트리거가 다시 채움, 직원 읽기만, anon 차단). 기존 시험지 백필. migrate.mjs가 마이그레이션 NOTICE를 배포 로그에 찍어요(044는 DB 단원표를 로그에 남김).
+- 화면(시험지·정답 편집기): 문항 카드에 단원 태그(×로 빼기, 이름/번호 입력+Enter로 더하기, 중복 막음), 미분류 빨간 점선·'미분류만 보기', 검수 필요 주황 표시, 단원 칩·'단원 한 번에 넣기'는 덧붙이기. 'AI 분석 결과 가져오기' 창: 붙여넣기 → aiUnitsCheck(과목·문항 수·번호 중복/누락·단원 번호 범위·필드 형식·units_version) → 미리보기 표에서 고치기 → 기존 시험지는 units·unit_meta만 저장, 새 시험지는 편집기에 넣고 저장. 단원만 바뀌면 다시 채점하지 않아요.
+- 과목·단원: '단원 JSON 받기'(전체)·과목별 'JSON'. 형식은 index.html curExportJson/curSubjectJson.
+- 통계 반영: qUnitsOf/unitTally/isWeakUnit 공용 함수. 성적표(?r) 문항 단원·자주 틀리는 단원, 사진 카드 3종, 월간 리포트(?m)·월간 사진, 직원 리포트 단원 통계(판단 열)·오답률 TOP5, 노션 동기화 단원 글자.
+- 테스트: node로 aiUnitsCheck·집계 단위 테스트, PGlite로 044 적용·재실행·트리거·삭제 cascade, Playwright(가짜 Supabase)로 편집기 태그·AI 가져오기 오류/미리보기/저장 내용(정답 안 바뀜)·단원 JSON 다운로드, 라이트/다크, ?r 성적표 복수 단원 표시. 운영 로그인 계정 실사용·390px·월간 리포트 화면은 미확인.

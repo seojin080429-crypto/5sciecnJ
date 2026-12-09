@@ -75,6 +75,8 @@ export async function migrate(client, { log = console.log } = {}) {
     }
     const sql = await readFile(path.join(DIR, f), 'utf8');
     log(`적용 중: ${f}`);
+    const onNotice = n => log(`  알림(${f}): ${n.message}`);
+    client.on('notice', onNotice);
     try {
       await client.query('begin');
       await client.query(sql);
@@ -83,6 +85,8 @@ export async function migrate(client, { log = console.log } = {}) {
     } catch (e) {
       await client.query('rollback').catch(() => {});
       throw new Error(`${f} 실패: ${e.message}`);
+    } finally {
+      client.off('notice', onNotice);
     }
     applied.push(f);
   }

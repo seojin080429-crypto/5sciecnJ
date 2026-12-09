@@ -296,7 +296,7 @@ label.btn{cursor:pointer}
 .kpi b small{font-size:21px;color:var(--ink-3);font-weight:400}
 .akey{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:16px}
 .ak{display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2)}
-.ak span{width:22px;font-size:12px;color:var(--ink-3);text-align:right;flex:none}
+.ak>span{width:22px;font-size:12px;color:var(--ink-3);text-align:right;flex:none}
 .ak input{width:100%;min-width:0;height:32px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);text-align:center;font-size:17px;font-weight:600;padding:0 4px}
 .ak input.pt{font-size:13px;font-weight:400;color:var(--ink-2);width:46px;flex:none}
 .ak input:focus{outline:none;border-color:var(--primary-focus);box-shadow:0 0 0 3px var(--sel)}
@@ -626,6 +626,32 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .ak-st{font-size:12.5px;color:var(--accent,#006ddd);margin:4px 0 0}.ak-st.ok{color:var(--ok,#1a7f37)}.ak-st.bad{color:var(--danger)}
 .akey.units .ak{flex-wrap:wrap}
 .ak input.un{flex:1 0 100%;height:28px;font-size:12.5px;font-weight:300;text-align:left;padding:0 8px;font-family:var(--font);letter-spacing:-.01em}
+.akey.units{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.ak-us{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
+.ak-us input.un{flex:1 1 90px;min-width:80px}
+.utag{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 4px 2px 8px;border:1px solid var(--hair);border-radius:var(--pill);background:var(--surface);color:var(--ink);font-size:12px;line-height:1.5;font-family:var(--font);letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.utag b.num{font-size:11px;color:var(--link);font-weight:600}
+.utag button{border:0;background:none;color:var(--ink-3);font-size:14px;line-height:1;padding:0 4px;cursor:pointer;border-radius:50%}
+.utag button:hover{color:var(--danger)}
+.utag.off{border-style:dashed}.utag.dim{color:var(--ink-2);padding-right:8px}
+.utag.rev{border-color:#e0912b;color:#b8690f;background:color-mix(in srgb,#e0912b 12%,var(--surface));padding-right:8px;cursor:pointer;font:inherit;font-size:12px}
+:root[data-theme=dark] .utag.rev{color:#f2b766}
+.akey.units .ak.nou{border-color:color-mix(in srgb,var(--danger) 45%,var(--line));border-style:dashed}
+.akey.units .ak.rev{border-color:#e0912b}
+.akey.only-nou .ak:not(.nou){display:none}
+.ak-nou-t{color:var(--danger);font-weight:600}.ak-rev-t{color:#b8690f;font-weight:600}:root[data-theme=dark] .ak-rev-t{color:#f2b766}
+.ak-sum .btn.sm{padding:2px 10px;font-size:12px;margin-left:4px}
+.modal.ai-imp{width:min(980px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.ai-imp textarea{width:100%;min-height:150px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2);color:var(--ink);font-size:12.5px;resize:vertical}
+.ai-err,.ai-warn{padding:10px 14px;border-radius:var(--r-md);font-size:13.5px}
+.ai-err{border:1px solid var(--danger);background:color-mix(in srgb,var(--danger) 8%,transparent)}
+.ai-warn{border:1px solid #e0912b;background:color-mix(in srgb,#e0912b 8%,transparent);margin-top:8px}
+.ai-err ul,.ai-warn ul{margin:6px 0 0;padding-left:18px;display:grid;gap:3px}.ai-err p{color:var(--danger)}
+.ai-sum{margin-top:10px !important;color:var(--ink) !important}
+.ai-tbl{max-height:46vh;overflow:auto}.ai-tbl td{vertical-align:top;font-size:13px}
+.ai-tbl select{height:26px;font-size:12px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);max-width:180px}
+.ai-tbl tr.chg td:first-child{box-shadow:inset 3px 0 var(--link)}.ai-tbl tr.rev{background:color-mix(in srgb,#e0912b 7%,transparent)}
+.ai-why span{display:block;font-size:12.5px}.ai-why small{display:block;color:var(--ink-3);font-size:12px;margin-top:2px}
 
 /* ---------- 성적표 v2 ---------- */
 .rp-hero{padding:24px}
@@ -2892,10 +2918,13 @@ async function testsView(main, editId, extra) {
     <div class="card"><div class="mat-tools"><input type="search" id="tq" placeholder="시험지 이름 검색" aria-label="시험지 검색"><span style="flex:1"></span><button class="btn sm solid" id="tadd">+ 시험지 추가</button></div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>시험지</th><th>과목</th><th>문항</th><th>만점</th><th>쓴 회차</th><th>등록일</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div></div>`;
   const tb = document.getElementById('tb');
+  /* 문항 단원 상태: 미분류·검수 필요 문항 수 */
+  const unitBadge = x => { if (!Array.isArray(x.units)) return ''; const n = (x.answers || []).length, nou = Array.from({ length: n }, (_, i) => qUnitsOf(x.units, i).length ? 0 : 1).reduce((a, b) => a + b, 0), rv = Array.isArray(x.unit_meta) ? x.unit_meta.filter(m => m?.review).length : 0;
+    return (nou ? ` <small class="ak-nou-t" title="단원이 없는 문항">미분류 ${nou}</small>` : '') + (rv ? ` <small class="ak-rev-t" title="AI가 검수 필요로 표시한 문항">검수 ${rv}</small>` : ''); };
   const draw = () => {
     const rows = tests.filter(x => matchQ(q, x.title, x.subject));
     tb.innerHTML = rows.length ? rows.map(x => `<tr data-id="${x.id}"><td><b>${esc(x.title)}</b></td><td>${esc(x.subject || '') || '<span class="dim">-</span>'}</td>
-      <td class="num">${(x.answers || []).length}</td><td class="num">${fmtScore(testPoints(x).reduce((a, b) => a + b, 0))}</td><td class="num">${used[x.id] || 0}</td><td class="num dim">${fmtDay(x.created_at)}</td>
+      <td class="num">${(x.answers || []).length}${unitBadge(x)}</td><td class="num">${fmtScore(testPoints(x).reduce((a, b) => a + b, 0))}</td><td class="num">${used[x.id] || 0}</td><td class="num dim">${fmtDay(x.created_at)}</td>
       <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="copy">복사</button><button class="btn sm danger" data-a="del">삭제</button></div></td></tr>`).join('')
       : `<tr><td colspan="7"><p class="empty">${tests.length ? '찾는 시험지가 없어요.' : "아직 시험지가 없어요. '시험지 추가'로 정답을 등록하세요."}</p></td></tr>`;
   };
@@ -2958,7 +2987,11 @@ async function testsView(main, editId, extra) {
   }
   function editor(x, src = null) {
     const box = document.getElementById('te');
-    const st = { n: (x?.answers || []).length || 20, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5, units: Array.isArray(x?.units) ? [...x.units] : null, material_id: x?.material_id || null };
+    const redrawList = () => draw();   // 시험지 목록 (아래 aiImport 안의 draw와 이름이 겹쳐서)
+    const n0 = (x?.answers || []).length || 20;
+    const st = { n: n0, ans: [...(x?.answers || [])], pts: Array.isArray(x?.points) ? [...x.points] : null, choices: x?.choices || 5,
+      units: Array.isArray(x?.units) ? x.units.map(qUnitList) : null, meta: Array.isArray(x?.unit_meta) ? x.unit_meta.map(m => m && typeof m === 'object' ? { ...m } : null) : null,
+      material_id: x?.material_id || null, onlyNou: false };
     const auto = new Set(src ? st.ans.map((a, i) => a ? i : -1).filter(i => i >= 0) : []);
     const cands = src ? akCands(src.m) : [];
     box.innerHTML = `<form class="card" id="tf" novalidate><h2 class="h2">${x?.id ? '시험지 수정' : '시험지 추가'}${x?.id && used[x.id] ? ` <small>이미 ${used[x.id]}개 회차에서 쓰고 있어요. 정답을 고치면 저장할 때 그 회차들을 다시 채점해요.</small>` : ''}</h2>
@@ -2967,35 +3000,51 @@ async function testsView(main, editId, extra) {
         <label class="f">문항 수<input name="n" type="number" min="1" max="100" value="${st.n}"></label></div>
       <div class="row" style="margin-top:14px"><label class="f" style="grid-column:span 3">정답 한 번에 넣기 <input name="quick" class="mono" data-ans5 placeholder="예: 31425 24135 … (띄어쓰기는 무시해요. 두 자리 답이 있으면 쉼표로, 복수 정답은 2|4)" autocomplete="off"></label>
         <label class="f">객관식 선지<select name="choices">${[4, 5].map(c => `<option${c === st.choices ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
-      <div class="bar" style="margin-top:10px"><button type="button" class="btn sm" id="tf-mat">${ico('down')}자료(답지)에서 정답 불러오기</button><span class="help">자료 목록에 올린 시험지·해설 파일에서 찾은 정답을 채워요.</span></div>
+      <div class="bar" style="margin-top:10px"><button type="button" class="btn sm" id="tf-mat">${ico('down')}자료(답지)에서 정답 불러오기</button><button type="button" class="btn sm" id="tf-ai">AI 분석 결과 가져오기</button><span class="help">외부 AI(GPT·Claude·Gemini)가 만든 문항별 단원 JSON을 붙여 넣어요. 정답·배점은 바뀌지 않아요.</span></div>
       ${src ? `<div class="ak-src" role="status"><p><b>'${esc(src.m.title)}'</b>에서 정답 ${auto.size}문항을 찾아 채웠어요${cands[src.idx]?.how ? ` (${esc(cands[src.idx].how)})` : ''}. 파란 칸이 자동으로 넣은 답이에요. 원본과 한 번 비교하고, 빈 칸(서술형 등)은 직접 넣은 뒤 저장해 주세요.</p>
         ${cands.length > 1 ? `<div class="chips" style="margin-top:8px">${cands.map((c, i) => `<button type="button" class="chip${i === src.idx ? ' on' : ''}" data-cand="${i}">${i + 1}번째 후보 · ${c.answers.length}문항 (${esc(c.how)}) ${esc(c.answers.slice(0, 5).map(a => a || '·').join(' '))}…</button>`).join('')}</div><p class="help">한 파일에 정답이 여러 묶음(예: 1회·2회) 있으면 후보가 여러 개예요. 맞는 걸 골라 주세요.</p>` : ''}</div>` : ''}
       <div class="bar" style="margin-top:14px;gap:20px"><label class="tog"><input type="checkbox" name="usepts"${st.pts ? ' checked' : ''}> 문항마다 배점 따로 (끄면 100점 만점에 똑같이 나눠요)</label>
-        <label class="tog"><input type="checkbox" name="useunits"${st.units ? ' checked' : ''}> 문항마다 단원 입력 (성적표의 '자주 틀리는 단원'에 쓰여요)</label></div>
-      <div id="unit-quick"${st.units ? '' : ' hidden'} style="margin-top:12px"><label class="f">단원 한 번에 넣기<input name="uquick" placeholder="예: 1-5 화학 반응식, 6-12 몰 · 단원 번호로 1-5 1, 6-12 2도 돼요" autocomplete="off"></label><div id="unit-ref"></div></div>
+        <label class="tog"><input type="checkbox" name="useunits"${st.units ? ' checked' : ''}> 문항마다 단원 입력 (한 문항에 여러 단원 가능 · 성적표의 '자주 틀리는 단원'에 쓰여요)</label></div>
+      <div id="unit-quick"${st.units ? '' : ' hidden'} style="margin-top:12px"><label class="f">단원 한 번에 넣기<input name="uquick" placeholder="예: 1-5 화학 반응식, 6-12 몰 · 단원 번호로 1-5 1, 6-12 2도 돼요 (이미 있는 단원 옆에 더해져요)" autocomplete="off"></label><div id="unit-ref"></div></div>
       <datalist id="unit-dl"></datalist>
       <div class="akey${st.units ? ' units' : ''}" id="akey"></div>
       <div class="bar"><button class="btn solid" id="tf-go">저장</button><button type="button" class="btn" id="tf-x">닫기</button><p class="msg" id="tf-msg" role="status"></p></div></form>`;
     const tf = document.getElementById('tf'), ak = document.getElementById('akey');
     subjPicker(tf.subject, tests.map(t => t.subject));
     const msg = (t, k) => { const m = document.getElementById('tf-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
-    const sync = () => { st.ans = [...ak.querySelectorAll('input[data-k]')].map(i => i.value.trim()); if (st.units) st.units = [...ak.querySelectorAll('input[data-u]')].map(i => i.value.trim()); if (st.pts) st.pts = [...ak.querySelectorAll('input[data-p]')].map(i => Number(i.value) || 0); };
+    const sync = () => { st.ans = [...ak.querySelectorAll('input[data-k]')].map(i => i.value.trim()); if (st.pts) st.pts = [...ak.querySelectorAll('input[data-p]')].map(i => Number(i.value) || 0); };
     const total = () => st.pts ? st.pts.reduce((a, b) => a + (Number(b) || 0), 0) : 100;
+    const rev = i => !!st.meta?.[i]?.review;
+    const nou = () => st.units ? st.units.map((l, i) => l.length ? 0 : i + 1).filter(Boolean) : [];
+    const sumHtml = () => { const no = nou(), rv = st.units && st.meta ? st.meta.map((m, i) => m?.review ? i + 1 : 0).filter(Boolean) : [];
+      return `입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num" id="ak-tot">${fmtScore(total())}</b>점`
+        + (st.units ? ` · ${no.length ? `<b class="ak-nou-t">미분류 ${no.length}문항</b> (${no.slice(0, 12).join(', ')}${no.length > 12 ? ' …' : ''}번) <button type="button" class="btn sm" data-onlynou>${st.onlyNou ? '전체 보기' : '미분류만 보기'}</button>` : '모든 문항에 단원이 있어요'}` : '')
+        + (rv.length ? ` · <b class="ak-rev-t">검수 필요 ${rv.length}문항</b> (${rv.join(', ')}번)` : ''); };
+    const fit = (arr, fill) => { while (arr.length < st.n) arr.push(fill()); arr.length = st.n; };
     const paint = () => {
-      while (st.ans.length < st.n) st.ans.push(''); st.ans.length = st.n;
+      fit(st.ans, () => '');
       if (st.pts) { while (st.pts.length < st.n) st.pts.push(st.pts.at(-1) ?? 4); st.pts.length = st.n; }
-      if (st.units) { while (st.units.length < st.n) st.units.push(st.units.at(-1) ?? ''); st.units.length = st.n; }
-      ak.classList.toggle('units', !!st.units);
+      if (st.units) fit(st.units, () => []);
+      if (st.meta) fit(st.meta, () => null);
+      if (!st.units || !nou().length) st.onlyNou = false;
+      ak.classList.toggle('units', !!st.units); ak.classList.toggle('only-nou', st.onlyNou);
       const cu = curUnits(tf.subject.value);
-      document.getElementById('unit-dl').innerHTML = [...new Set([...cu.map(u => u.name), ...(st.units || []).filter(Boolean)])].map(u => `<option value="${esc(u)}">`).join('');
-      document.getElementById('unit-ref').innerHTML = cu.length ? `<p class="help" style="margin:8px 0 6px">${esc(tf.subject.value)} 단원 순서 · 단원을 누르면 넣을 문항 번호를 물어봐요</p><div class="unit-chips">${cu.map(u => `<button type="button" class="chip" data-un="${u.no}" title="${esc(u.big)}"><b class="num">${u.no}</b> ${esc(u.name)}</button>`).join('')}</div>`
+      document.getElementById('unit-dl').innerHTML = [...new Set([...cu.map(u => u.name), ...(st.units || []).flat()])].map(u => `<option value="${esc(u)}">`).join('');
+      document.getElementById('unit-ref').innerHTML = cu.length ? `<p class="help" style="margin:8px 0 6px">${esc(tf.subject.value)} 단원 순서 · 단원을 누르면 넣을 문항 번호를 물어봐요 (여러 문항에 한 번에)</p><div class="unit-chips">${cu.map(u => `<button type="button" class="chip" data-un="${u.no}" title="${esc(u.big)}"><b class="num">${u.no}</b> ${esc(u.name)}</button>`).join('')}</div>`
         : (tf.subject.value ? `<p class="help" style="margin-top:8px">'${esc(tf.subject.value)}' 과목은 단원 순서가 등록돼 있지 않아요. <a href="#units">과목·단원</a>에서 추가할 수 있어요.</p>` : '<p class="help" style="margin-top:8px">과목을 고르면 그 과목의 단원 순서가 여기 떠요.</p>');
-      ak.innerHTML = st.ans.map((a, i) => `<label class="ak${auto.has(i) ? ' auto' : ''}"><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}${st.units ? `<input data-u="${i}" class="un" list="unit-dl" value="${esc(st.units[i] || '')}" placeholder="단원" aria-label="${i + 1}번 단원">` : ''}</label>`).join('')
-        + `<p class="help ak-sum">입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num" id="ak-tot">${fmtScore(total())}</b>점</p>`;
+      const unitNo = name => cu.find(u => curNorm(u.name) === curNorm(name))?.no;
+      const tip = i => { const m = st.meta?.[i]; if (!m) return ''; return [m.concepts?.length ? '개념: ' + m.concepts.join(', ') : '', m.reason ? '근거: ' + m.reason : ''].filter(Boolean).join('\n'); };
+      ak.innerHTML = st.ans.map((a, i) => `<div class="ak${auto.has(i) ? ' auto' : ''}${st.units && !st.units[i].length ? ' nou' : ''}${st.units && rev(i) ? ' rev' : ''}" data-q="${i}"${st.units && tip(i) ? ` title="${esc(tip(i))}"` : ''}><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}${st.units ? `<div class="ak-us">${st.units[i].map((u, j) => `<span class="utag${unitNo(u) ? '' : ' off'}" title="${esc(u)}${unitNo(u) ? '' : ' (단원표에 없는 이름)'}">${unitNo(u) ? `<b class="num">${unitNo(u)}</b>` : ''}${esc(u)}<button type="button" data-rm="${i}:${j}" aria-label="${i + 1}번 문항에서 ${esc(u)} 빼기">×</button></span>`).join('')}${rev(i) ? `<button type="button" class="utag rev" data-rv="${i}" title="AI가 검수가 필요하다고 표시했어요. 확인했으면 눌러서 표시를 지워요.">검수 필요</button>` : ''}<input data-u="${i}" class="un" list="unit-dl" placeholder="${st.units[i].length ? '+ 단원' : '미분류 · 단원 이름이나 번호'}" aria-label="${i + 1}번 단원 추가" autocomplete="off"></div>` : ''}</div>`).join('')
+        + `<p class="help ak-sum">${sumHtml()}</p>`;
     };
     paint();
-    const keepNow = () => { sync(); return { id: x?.id || null, title: tf.title.value, subject: tf.subject.value, choices: +tf.choices.value, points: st.pts, units: st.units && st.units.some(Boolean) ? st.units : null }; };
+    /* 단원 넣기: 이름 또는 단원 번호. 같은 문항에 같은 단원은 한 번만 */
+    const resolveUnit = v => { v = String(v || '').trim(); if (!v) return ''; const cu = curUnits(tf.subject.value);
+      if (/^\d+$/.test(v)) return cu[+v - 1]?.name || ''; return cu.find(u => curNorm(u.name) === curNorm(v))?.name || v; };
+    const addUnit = (i, name) => { if (!st.units || !name) return false; if (st.units[i].some(u => curNorm(u) === curNorm(name))) return false; st.units[i].push(name); return true; };
+    const keepNow = () => { sync(); return { id: x?.id || null, title: tf.title.value, subject: tf.subject.value, choices: +tf.choices.value, points: st.pts, units: st.units && st.units.some(l => l.length) ? st.units : null, unit_meta: st.meta }; };
     document.getElementById('tf-mat').onclick = () => { const k = keepNow(); pickMaterial(x?.id ? { ...x, ...k } : { ...k, id: undefined }); };
+    document.getElementById('tf-ai').onclick = () => { sync(); aiImport(); };
     tf.querySelectorAll('[data-cand]').forEach(b => b.onclick = () => { const k = keepNow(); const c = cands[+b.dataset.cand]; fromMaterial(src.m, +b.dataset.cand, { ...k, units: k.units && k.units.length === c.answers.length ? k.units : null }); });
     tf.n.addEventListener('change', () => { sync(); st.n = Math.max(1, Math.min(100, +tf.n.value || 1)); tf.n.value = st.n; paint(); });
     tf.quick.addEventListener('input', () => {
@@ -3003,27 +3052,49 @@ async function testsView(main, editId, extra) {
       if (filled.length > st.n) { st.n = filled.length; tf.n.value = st.n; }
       st.ans = filled.concat(st.ans.slice(filled.length)); paint();
     });
-    tf.useunits.addEventListener('change', () => { sync(); st.units = tf.useunits.checked ? Array(st.n).fill('') : null; document.getElementById('unit-quick').hidden = !st.units; paint(); });
+    tf.useunits.addEventListener('change', async () => { sync();
+      if (!tf.useunits.checked && st.units?.some(l => l.length) && !await dialog({ title: '문항 단원 끄기', text: '넣어 둔 문항별 단원이 저장할 때 지워져요. 끌까요?', ok: '끄기', danger: true })) { tf.useunits.checked = true; return; }
+      st.units = tf.useunits.checked ? Array.from({ length: st.n }, () => []) : null; if (!st.units) st.meta = null; document.getElementById('unit-quick').hidden = !st.units; paint(); });
     tf.uquick.addEventListener('change', () => { sync(); if (!st.units) return;
-      const cu = curUnits(tf.subject.value);
       tf.uquick.value.split(',').forEach(part => { const m = part.trim().match(/^(\d+)\s*(?:[-~]\s*(\d+))?\s+(.+)$/); if (!m) return; const a = +m[1], b = +(m[2] || m[1]);
-        let u = m[3].trim(); if (/^\d+$/.test(u) && cu[+u - 1]) u = cu[+u - 1].name;   // 단원 번호로 넣기
-        for (let i = Math.max(1, a); i <= Math.min(st.n, b); i++) st.units[i - 1] = u; });
+        const u = resolveUnit(m[3]); if (!u) return;   // 단원 번호로 넣기도 돼요
+        for (let i = Math.max(1, a); i <= Math.min(st.n, b); i++) addUnit(i - 1, u); });
       paint(); });
     tf.subject.addEventListener('change', () => { sync(); paint(); });
     document.getElementById('unit-ref').addEventListener('click', async e => {
       const b = e.target.closest('[data-un]'); if (!b || !st.units) return; sync();
       const u = curUnits(tf.subject.value)[+b.dataset.un - 1]; if (!u) return;
-      const first = st.units.findIndex(x => !x) + 1 || 1;
-      const v = await dialog({ title: `'${u.name}' 넣을 문항`, text: '예: 1-5 또는 7 (여러 범위는 쉼표로)', input: { label: '문항 번호', value: `${first}-${st.n}` }, ok: '넣기' });
+      const first = st.units.findIndex(l => !l.length) + 1 || 1;
+      const v = await dialog({ title: `'${u.name}' 넣을 문항`, text: '예: 1-5 또는 4, 7, 9 (여러 범위는 쉼표로). 이미 다른 단원이 있는 문항에는 단원이 하나 더 붙어요.', input: { label: '문항 번호', value: `${first}-${st.n}` }, ok: '넣기' });
       if (!v) return;
       String(v).split(',').forEach(part => { const m = part.trim().match(/^(\d+)\s*(?:[-~]\s*(\d+))?$/); if (!m) return; const a = +m[1], c = +(m[2] || m[1]);
-        for (let i = Math.max(1, a); i <= Math.min(st.n, c); i++) st.units[i - 1] = u.name; });
+        for (let i = Math.max(1, a); i <= Math.min(st.n, c); i++) addUnit(i - 1, u.name); });
       paint();
     });
     tf.usepts.addEventListener('change', () => { sync(); st.pts = tf.usepts.checked ? Array(st.n).fill(Math.round(100 / st.n * 10) / 10) : null; paint(); });
-    ak.addEventListener('input', e => { const k = e.target.dataset?.k; if (k != null && auto.delete(+k)) e.target.closest('.ak').classList.remove('auto'); sync(); const p = ak.querySelector('.ak-sum'); if (p) p.innerHTML = `입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num">${fmtScore(total())}</b>점`; });
+    ak.addEventListener('input', e => { const k = e.target.dataset?.k; if (k != null && auto.delete(+k)) e.target.closest('.ak').classList.remove('auto'); if (e.target.dataset?.u != null) return; sync(); const p = ak.querySelector('.ak-sum'); if (p) p.innerHTML = sumHtml(); });
+    const takeUnit = inp => { const i = +inp.dataset.u, raw = inp.value.trim(); if (!raw || !inp.isConnected) return; inp.value = '';   // Enter와 change가 둘 다 와도 한 번만
+      const name = resolveUnit(raw);
+      if (!name) { inp.value = raw; toast(`${raw}번 단원은 '${tf.subject.value || '과목 없음'}' 단원표에 없어요.`); return; }
+      if (!addUnit(i, name)) { toast(`${i + 1}번 문항에 이미 '${name}' 단원이 있어요.`); return; }
+      sync(); paint(); ak.querySelector(`input[data-u="${i}"]`)?.focus(); };
+    ak.addEventListener('change', e => { if (e.target.dataset?.u != null) takeUnit(e.target); });
+    ak.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.u != null) { e.preventDefault(); takeUnit(e.target); }
+      if (e.key === 'Backspace' && e.target.dataset?.u != null && !e.target.value) { const i = +e.target.dataset.u; if (st.units?.[i]?.length) { e.preventDefault(); sync(); st.units[i].pop(); paint(); ak.querySelector(`input[data-u="${i}"]`)?.focus(); } } });
+    ak.addEventListener('click', e => {
+      const rm = e.target.closest('[data-rm]'); if (rm) { e.preventDefault(); sync(); const [i, j] = rm.dataset.rm.split(':').map(Number); st.units[i].splice(j, 1); paint(); return; }
+      const rv = e.target.closest('[data-rv]'); if (rv) { e.preventDefault(); sync(); const i = +rv.dataset.rv; if (st.meta?.[i]) st.meta[i] = { ...st.meta[i], review: false }; paint(); return; }
+      if (e.target.closest('[data-onlynou]')) { e.preventDefault(); sync(); st.onlyNou = !st.onlyNou; paint(); }
+    });
     document.getElementById('tf-x').onclick = () => { box.innerHTML = ''; };
+    const unitsRow = () => { const has = st.units && st.units.some(l => l.length);
+      return { units: has ? st.units.map(qUnitStore) : null, unit_meta: has && st.meta && st.meta.some(Boolean) ? st.meta.map(m => m || null) : null }; };
+    /* 단원만 저장 (정답·배점·학생 답안·채점 결과는 건드리지 않아요). unit_meta 칸(044)이 아직 없으면 단원만 */
+    const saveUnitsOnly = async () => { const u = unitsRow();
+      let r = await sb.from('tests').update(u).eq('id', x.id);
+      if (r.error && /unit_meta/.test(r.error.message)) { r = await sb.from('tests').update({ units: u.units }).eq('id', x.id); if (!r.error) toast('검수 표시·개념 메모는 DB 반영 후에 저장돼요. 단원은 저장했어요.', 4000); }
+      if (!r.error) Object.assign(x, u);
+      return r; };
     tf.addEventListener('submit', async e => {
       e.preventDefault(); sync();
       const title = tf.title.value.trim(); if (!title) return msg('시험지 이름을 넣어 주세요.', 'bad');
@@ -3031,15 +3102,87 @@ async function testsView(main, editId, extra) {
       if (miss.length && !await dialog({ title: '정답이 비어 있어요', text: `${miss.slice(0, 10).join(', ')}${miss.length > 10 ? ' …' : ''}번 정답이 비어 있어요. 빈 문항은 아무도 맞히지 못한 걸로 채점돼요. 그대로 저장할까요?`, ok: '저장' })) return;
       const row = { title, subject: tf.subject.value.trim() || null, choices: +tf.choices.value, answers: st.ans, points: st.pts };
       if (st.material_id) row.material_id = st.material_id;
-      if (st.units || x?.units) row.units = st.units && st.units.some(Boolean) ? st.units : null;
+      if (st.units || x?.units) Object.assign(row, unitsRow());
+      if (!row.unit_meta && !x?.unit_meta) delete row.unit_meta;
       const go = document.getElementById('tf-go'); go.disabled = true; msg('저장하는 중…');
       const put = rw => x?.id ? sb.from('tests').update(rw).eq('id', x.id) : sb.from('tests').insert(rw);
       let r = await put(row);
       if (r.error && row.material_id && /material_id/.test(r.error.message)) { delete row.material_id; r = await put(row); }   // 024 반영 전
+      if (r.error && 'unit_meta' in row && /unit_meta/.test(r.error.message)) { delete row.unit_meta; r = await put(row); }   // 044 반영 전
       if (r.error) { msg(r.error.message, 'bad'); go.disabled = false; return; }
-      if (x?.id && used[x.id]) { msg('회차 다시 채점하는 중…'); await regradeTest({ id: x.id, ...row }); }
+      /* 정답·배점·선지가 바뀐 경우에만 다시 채점 (단원만 바꾸면 점수는 그대로) */
+      const graded = t => JSON.stringify([t?.answers || [], t?.points || null, t?.choices || 5]);
+      if (x?.id && used[x.id] && graded(x) !== graded(row)) { msg('회차 다시 채점하는 중…'); await regradeTest({ id: x.id, ...row }); }
       toast('시험지를 저장했어요'); testsView(main);
     });
+    /* ---------- AI 분석 결과 가져오기: 붙여넣기 → 검사 → 미리보기·수정 → 적용(저장) ---------- */
+    function aiImport() {
+      const v = document.createElement('div'); v.className = 'modal-veil';
+      v.innerHTML = `<div class="modal ai-imp" role="dialog" aria-modal="true" aria-label="AI 분석 결과 가져오기"><h3>AI 분석 결과 가져오기</h3>
+        <p class="help">외부 AI가 만든 JSON을 그대로 붙여 넣으세요. 앞뒤 설명 글이나 \`\`\`json 표시는 알아서 빼요. 단원 번호(unit_ids)는 <a href="#units">과목·단원</a>의 번호예요.</p>
+        <textarea class="mono ai-src" rows="9" spellcheck="false" placeholder='{"schema_version":"1.0","subject":"통합과학1","total_questions":20,"questions":[{"number":1,"unit_ids":[2]}, …]}'></textarea>
+        <div class="bar"><button type="button" class="btn solid" data-chk>검사하기</button><span class="help">시험지: ${esc(tf.subject.value || '과목 없음')} · ${st.n}문항</span></div>
+        <div class="ai-out"></div>
+        <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>닫기</button><button type="button" class="btn solid" data-apply hidden>${x?.id ? '적용하고 단원 저장' : '편집기에 넣기'}</button></div></div>`;
+      document.body.appendChild(v);
+      const ta = v.querySelector('.ai-src'), out = v.querySelector('.ai-out'), ap = v.querySelector('[data-apply]');
+      let res = null, pv = null;   // pv: 미리보기에서 고친 문항별 단원 [[이름…]…], 검수 [bool…]
+      const close = () => { v.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = e => { if (e.key === 'Escape') close(); };
+      document.addEventListener('keydown', onKey);
+      const draw = () => {
+        if (!res) { out.innerHTML = ''; ap.hidden = true; return; }
+        const errs = res.errors.map(e => `<li><b>${esc(e.where)}</b> ${esc(e.msg)}</li>`).join(''), warns = res.warns.map(e => `<li><b>${esc(e.where)}</b> ${esc(e.msg)}</li>`).join('');
+        if (res.errors.length) { ap.hidden = true;
+          out.innerHTML = `<div class="ai-err" role="alert"><p><b>오류 ${res.errors.length}개</b> · 고칠 때까지 저장하지 않아요.</p><ul>${errs}</ul></div>${warns ? `<div class="ai-warn"><ul>${warns}</ul></div>` : ''}`; return; }
+        const cu = res.units, no = name => cu.find(u => u.name === name)?.no;
+        const links = pv.units.reduce((a, l) => a + l.length, 0), nouN = pv.units.filter(l => !l.length).length, rvN = pv.review.filter(Boolean).length;
+        const changed = i => JSON.stringify(st.units?.[i] || []) !== JSON.stringify(pv.units[i]);
+        out.innerHTML = `${warns ? `<div class="ai-warn"><ul>${warns}</ul></div>` : ''}
+          <p class="ai-sum"><b>${esc(res.subject)}</b> · ${res.total}문항 · 단원 연결 ${links}개 · 바뀌는 문항 ${pv.units.filter((_, i) => changed(i)).length}개${rvN ? ` · <b class="ak-rev-t">검수 필요 ${rvN}</b>` : ''}${nouN ? ` · <b class="ak-nou-t">미분류 ${nouN}</b>` : ''}</p>
+          <p class="help">적용 전에 문항별 단원을 고칠 수 있어요. 태그의 ×로 빼고, 오른쪽 칸에서 더해요. 정답·배점·학생 답안·채점 결과는 바뀌지 않아요.</p>
+          <div class="tbl-wrap ai-tbl"><table class="tbl"><thead><tr><th>문항</th><th>정답</th><th>지금 단원</th><th>적용할 단원</th><th>검수</th><th>개념 · 근거</th></tr></thead><tbody>
+          ${pv.units.map((l, i) => { const m = res.qs[i] || {};
+            return `<tr class="${changed(i) ? 'chg' : ''}${pv.review[i] ? ' rev' : ''}${l.length ? '' : ' nou'}" data-i="${i}"><td class="num">${i + 1}번</td><td class="num">${esc(String(st.ans[i] || '-').replace(/\|/g, ', '))}</td>
+              <td>${(st.units?.[i] || []).map(u => `<span class="utag dim">${esc(u)}</span>`).join('') || '<span class="dim">-</span>'}</td>
+              <td><div class="ak-us">${l.map((u, j) => `<span class="utag">${no(u) ? `<b class="num">${no(u)}</b>` : ''}${esc(u)}<button type="button" data-prm="${i}:${j}" aria-label="${i + 1}번에서 ${esc(u)} 빼기">×</button></span>`).join('') || '<span class="ak-nou-t">미분류</span>'}
+                <select data-padd="${i}" aria-label="${i + 1}번 단원 더하기"><option value="">+ 단원</option>${cu.filter(u => !l.includes(u.name)).map(u => `<option value="${esc(u.name)}">${u.no}. ${esc(u.name)}</option>`).join('')}</select></div></td>
+              <td><label class="tog"><input type="checkbox" data-prv="${i}"${pv.review[i] ? ' checked' : ''}> 검수</label></td>
+              <td class="ai-why">${m.concepts?.length ? `<span>${esc(m.concepts.join(', '))}</span>` : ''}${m.reason ? `<small>${esc(m.reason)}</small>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
+        ap.hidden = false;
+      };
+      const check = () => {
+        const answersEmpty = !st.ans.some(Boolean);
+        res = aiUnitsCheck(ta.value, { subject: tf.subject.value, n: st.n, answersEmpty });
+        pv = res.errors.length ? null : { units: Array.from({ length: res.total }, (_, i) => [...(res.qs[i]?.names || [])]), review: Array.from({ length: res.total }, (_, i) => !!res.qs[i]?.review) };
+        draw(); out.querySelector('.ai-err,.ai-sum')?.scrollIntoView({ block: 'nearest' });
+      };
+      v.addEventListener('click', async e => {
+        if (e.target === v || e.target.closest('[data-x]')) return close();
+        if (e.target.closest('[data-chk]')) return check();
+        const rm = e.target.closest('[data-prm]'); if (rm && pv) { const [i, j] = rm.dataset.prm.split(':').map(Number); pv.units[i].splice(j, 1); draw(); return; }
+        if (e.target.closest('[data-apply]') && pv && !res.errors.length) {
+          /* 과목이 비어 있었으면 분석 결과 과목으로, 정답이 하나도 없으면 문항 수도 맞춰요 */
+          if (!tf.subject.value && res.subject) { tf.subject.value = res.subject; const t = tf.subject.nextElementSibling; if (t?.classList.contains('cp-trig')) t.innerHTML = `<b>${esc(res.subject)}</b>` + CHEV; }
+          if (res.total !== st.n) { st.n = res.total; tf.n.value = st.n; fit(st.ans, () => ''); }
+          st.units = pv.units.map(l => [...l]);
+          st.meta = pv.units.map((_, i) => { const m = res.qs[i] || {}; return { src: 'ai', concepts: m.concepts || [], reason: m.reason || '', review: !!pv.review[i] }; });
+          tf.useunits.checked = true; document.getElementById('unit-quick').hidden = false; paint();
+          if (x?.id) { ap.disabled = true; ap.textContent = '저장하는 중…';
+            const r = await saveUnitsOnly(); ap.disabled = false; ap.textContent = '적용하고 단원 저장';
+            if (r.error) { out.insertAdjacentHTML('afterbegin', `<div class="ai-err" role="alert"><p>저장하지 못했어요: ${esc(r.error.message)}</p></div>`); return; }
+            toast('문항별 단원을 저장했어요'); redrawList(); }
+          else toast('편집기에 넣었어요. 정답을 확인하고 저장해 주세요.', 4000);
+          close(); ak.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+      v.addEventListener('change', e => {
+        const ad = e.target.closest('[data-padd]'); if (ad && pv && ad.value) { const i = +ad.dataset.padd; if (!pv.units[i].includes(ad.value)) pv.units[i].push(ad.value); draw(); return; }
+        const rv = e.target.closest('[data-prv]'); if (rv && pv) { pv.review[+rv.dataset.prv] = rv.checked; e.target.closest('tr').classList.toggle('rev', rv.checked); }
+      });
+      ta.addEventListener('input', () => { if (res) { res = null; pv = null; draw(); } });
+      ta.focus();
+    }
     box.scrollIntoView({ behavior: 'smooth', block: 'start' }); tf.title.focus({ preventScroll: true });
   }
   draw();
@@ -4102,10 +4245,10 @@ async function monthlyPage() {
 
   /* 이번 달 시험의 단원별 정답률 */
   const uni = {};
-  cur.forEach(t => { if (t.absent) return; const k = t.key || [], u = Array.isArray(t.units) ? t.units : [], a = t.answers || [];
-    k.forEach((kk, i) => { const name = (u[i] || '').trim(); if (!name) return; const x = uni[name] ||= { name, n: 0, ok: 0 }; x.n++; if (isRight(kk, a[i] || '')) x.ok++; }); });
-  const uList = Object.values(uni).sort((a, b) => a.ok / a.n - b.ok / b.n || b.n - a.n).slice(0, 10);
-  const weak = uList.filter(u => u.ok / u.n < .6).slice(0, 3);
+  cur.forEach(t => { if (t.absent) return; const k = t.key || [], a = t.answers || [];
+    k.forEach((kk, i) => unitTally(uni, qUnitsOf(t.units, i), isRight(kk, a[i] || ''))); });
+  const uList = Object.values(uni).sort((a, b) => a.ok / a.n - b.ok / b.n || unitWRate(a) - unitWRate(b) || b.n - a.n).slice(0, 10);
+  const weak = Object.values(uni).filter(u => isWeakUnit(u)).sort((a, b) => unitWRate(a) - unitWRate(b) || b.wn - a.wn).slice(0, 3);
   const pts = tests.filter(t => t.absent || t.score != null);
   const scoreChart = pts.length >= 2 ? lineChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) })), { label: v => fmtScore(v) }) : '';
   const rpts = tests.filter(t => t.rank && t.n);
@@ -4180,13 +4323,13 @@ async function reportPage() {
 
   /* 자주 틀리는 단원: 이 반에서 본 모든 회차의 문항을 단원별로 모아요 */
   const uni = {};
-  hist.forEach(h => { const k = h.key || [], u = Array.isArray(h.units) ? h.units : [], a = h.answers || []; if (h.absent) return;
-    k.forEach((kk, i) => { const name = (u[i] || '').trim(); if (!name) return; const x = uni[name] ||= { name, n: 0, wrong: 0 }; x.n++; if (!isRight(kk, a[i] || '')) x.wrong++; }); });
+  hist.forEach(h => { const k = h.key || [], a = h.answers || []; if (h.absent) return;
+    k.forEach((kk, i) => unitTally(uni, qUnitsOf(h.units, i), isRight(kk, a[i] || ''))); });
   const uList = Object.values(uni).filter(x => x.wrong).sort((a, b) => b.wrong / b.n - a.wrong / a.n || b.wrong - a.wrong).slice(0, 6);
 
   const qList = key.map((k, i) => { const a = mine[i] || '', ok = isRight(k, a);
     return `<div class="rq ${ok ? 'o' : 'x'}"><span class="num rq-no">${i + 1}</span><b>${ok ? '맞음' : '틀림'}</b>
-      <span class="rq-a">내 답 <b class="num">${esc(a || '-')}</b>${ok ? '' : ` · 정답 <b class="num">${esc(String(k).replace(/\|/g, ', '))}</b>`}${units[i] ? `<em>${esc(units[i])}</em>` : ''}</span>
+      <span class="rq-a">내 답 <b class="num">${esc(a || '-')}</b>${ok ? '' : ` · 정답 <b class="num">${esc(String(k).replace(/\|/g, ', '))}</b>`}${qUnitsOf(units, i).map(u => `<em>${esc(u)}</em>`).join('')}</span>
       <span class="rq-r num" title="반 정답률">반 ${Math.round(rate[i] * 100)}%</span></div>`; }).join('');
   const wrongBars = key.map((k, i) => { const w = Math.round((1 - rate[i]) * 100), ok = isRight(k, mine[i] || '');
     return `<div class="wb${ok ? '' : ' me-x'}"><span class="num wb-no">${i + 1}</span><span class="wb-bar"><i style="width:${w}%"></i></span><span class="num wb-v">${w}%</span><span class="wb-me">${ok ? '맞음' : '틀림'}</span></div>`; }).join('');
@@ -4433,15 +4576,15 @@ function reportShotData(d) {
   const all = d.class_answers || [], st = d.stats || {}, pts = testPoints(t);
   const full = Math.round(pts.reduce((a, b) => a + b, 0) * 10) / 10;
   const rate = key.map((k, i) => all.length ? all.filter(a => isRight(k, (a || [])[i] || '')).length / all.length : 0);
-  const qs = key.map((k, i) => ({ no: i + 1, ok: isRight(k, mine[i] || ''), mine: mine[i] || '', key: String(k).replace(/\|/g, ', '), unit: String(units[i] || '').trim(), rate: rate[i] }));
+  const qs = key.map((k, i) => ({ no: i + 1, ok: isRight(k, mine[i] || ''), mine: mine[i] || '', key: String(k).replace(/\|/g, ', '), units: qUnitsOf(units, i), unit: qUnitText(units, i), rate: rate[i] }));
   const wrong = d.absent ? [] : qs.filter(q => !q.ok);
   const hist = (d.history || []).filter(h => h.score != null || h.absent);
   const idx = hist.findIndex(h => h.round_no === d.round_no && String(h.held_on) === String(d.held_on));
   const before = (idx >= 0 ? hist.slice(0, idx) : hist.filter(h => String(h.held_on) < String(d.held_on))).filter(h => !h.absent && h.score != null);
   /* 반에서 본 시험 전체의 단원별 누적 정답률 */
   const uni = {};
-  hist.forEach(h => { if (h.absent) return; const k = h.key || [], u = Array.isArray(h.units) ? h.units : [], a = h.answers || [];
-    k.forEach((kk, i) => { const name = String(u[i] || '').trim(); if (!name) return; const x = uni[name] ||= { name, n: 0, ok: 0, miss: [] }; x.n++; if (isRight(kk, a[i] || '')) x.ok++; else x.miss.push(`${h.round_no}회 ${i + 1}번`); }); });
+  hist.forEach(h => { if (h.absent) return; const k = h.key || [], a = h.answers || [];
+    k.forEach((kk, i) => unitTally(uni, qUnitsOf(h.units, i), isRight(kk, a[i] || ''), `${h.round_no}회 ${i + 1}번`)); });
   return { t, n, full, st, qs, wrong, hist, before, uni, sub: [d.grade, d.school, d.class].filter(Boolean).join(' · ') };
 }
 function shotScoreCard(d, x, L) {
@@ -4459,7 +4602,7 @@ function shotScoreCard(d, x, L) {
   const wl = wrong.slice(0, 9);
   const wtab = shotCard('오답 문항 분석', `오답 ${wrong.length}개`, d.absent ? '<p class="shot-p">결시한 회차예요.</p>' : wrong.length ? `<table class="shot-tbl"><thead><tr><th>문항</th><th>관련 단원</th><th>내 답 → 정답</th><th>반 정답률</th></tr></thead><tbody>
       ${wl.map(q => `<tr class="${q.rate >= .6 ? 'hi' : ''}"><td>${q.no}번</td><td>${esc(q.unit || '-')}</td><td>${esc(q.mine || '-')} → ${esc(q.key)}</td><td>${Math.round(q.rate * 100)}%</td></tr>`).join('')}</tbody></table>${wrong.length > wl.length ? `<p class="shot-dim">외 ${wrong.length - wl.length}문항</p>` : ''}<p class="shot-dim">굵은 번호는 반 정답률 60% 이상 문항이에요.</p>` : '<p class="shot-p">틀린 문항이 없어요. 모두 맞혔어요!</p>');
-  const pri = [...wrong].sort((a, b) => b.rate - a.rate).slice(0, 2), pu = [...new Set(pri.map(q => q.unit).filter(Boolean))];
+  const pri = [...wrong].sort((a, b) => b.rate - a.rate).slice(0, 2), pu = [...new Set(pri.flatMap(q => q.units))];
   const tip = shotCard('우선 복습 안내', '', d.absent ? '<div class="shot-tip"><b>보충 일정 안내 예정</b>다음 수업 때 보충 일정을 안내해 드릴게요.</div>'
     : pri.length ? `<div class="shot-tip"><b>${pri.map(q => q.no + '번').join(' · ')} 먼저 복습</b>${pri[0].rate >= .6 ? '반 친구들 대부분이 맞힌 문항이에요. ' : ''}${pu.length ? `${esc(pu.join(', '))} 개념을 확인한 뒤 ` : '풀이 과정을 처음부터 다시 써 보며 '}다시 풀어 보세요.</div>`
     : '<div class="shot-tip"><b>모든 문항 정답</b>지금처럼 꾸준히 복습을 이어 가요.</div>');
@@ -4473,7 +4616,7 @@ function shotLearnCard(d, x, L) {
   const last = before[before.length - 1], diff = !d.absent && last ? +d.score - +last.score : null;
   const kpis = [['출결', L.attendance ? attLabel(L.attendance) : '-', ''], ['숙제 이행', hwWord, ''], ['복습 TEST', d.absent ? '결시' : fmtScore(d.score), d.absent ? '' : '점'], ['지난 시험 대비', diff == null ? '-' : sgn(diff), diff == null ? '' : '점']];
   /* 단원별: 이번 시험에서 다 맞힌 단원 / 틀린 단원 */
-  const byU = {}; qs.forEach(q => { if (!q.unit) return; const u = byU[q.unit] ||= { n: 0, ok: 0 }; u.n++; if (q.ok) u.ok++; });
+  const byU = {}; qs.forEach(q => q.units.forEach(name => { const u = byU[name] ||= { n: 0, ok: 0 }; u.n++; if (q.ok) u.ok++; }));
   const good = Object.entries(byU).filter(([, u]) => u.ok === u.n).map(([k]) => k), bad = Object.entries(byU).filter(([, u]) => u.ok < u.n).sort((a, b) => (a[1].ok / a[1].n) - (b[1].ok / b[1].n));
   const goodTxt = d.absent ? '이번 회차는 결시했어요.' : good.length ? `${good.slice(0, 3).join(', ')} 문항을 모두 맞혔어요.` : `${x.n}문항 중 ${x.n - wrong.length}문항을 맞혔어요.`;
   const badTxt = d.absent ? '다음 수업 때 보충 일정을 안내해 드릴게요.' : bad.length ? `${bad.slice(0, 2).map(([k, u]) => `${k}(${u.n - u.ok}문항)`).join(', ')}에서 오답이 나왔어요.` : wrong.length ? `${wrong.map(q => q.no + '번').slice(0, 4).join('·')} 문항을 다시 확인해요.` : '틀린 문항이 없어요.';
@@ -4493,9 +4636,12 @@ function shotLearnCard(d, x, L) {
 }
 function shotWeakCard(d, x, L) {
   const { wrong, uni } = x;
-  const units = Object.values(uni), wu = [...new Set(wrong.map(q => q.unit).filter(Boolean))];
-  const pick = (wu.length ? units.filter(u => wu.includes(u.name)) : units.filter(u => u.ok < u.n)).sort((a, b) => a.ok / a.n - b.ok / b.n)[0];
-  const focus = pick ? wrong.filter(q => q.unit === pick.name) : [];
+  const units = Object.values(uni), wu = [...new Set(wrong.flatMap(q => q.units))];
+  /* 이번에 틀린 문항의 단원 중 누적(가중) 정답률이 가장 낮은 단원. 복합 문항 하나만으로는 약점으로 정하지 않아요 */
+  const byW = (a, b) => unitWRate(a) - unitWRate(b) || b.wn - a.wn;
+  const cand = wu.length ? units.filter(u => wu.includes(u.name)) : units.filter(u => u.ok < u.n);
+  const pick = (cand.filter(u => isWeakUnit(u)).sort(byW)[0]) || cand.filter(u => u.wn >= 1).sort(byW)[0] || null;
+  const focus = pick ? wrong.filter(q => q.units.includes(pick.name)) : [];
   const list = [...focus, ...wrong.filter(q => !focus.includes(q)).sort((a, b) => b.rate - a.rate)].slice(0, 6);
   const tag = q => q.rate >= .6 ? '기본 확인' : q.rate >= .4 ? '유형 적용' : '심화 적용';
   const hint = q => q.rate >= .6 ? '반 대부분이 맞힌 문항이에요. 개념을 확인하고 가장 먼저 다시 풀어 보세요.' : q.rate >= .4 ? '조건을 다시 읽고 풀이 과정을 처음부터 써 보세요.' : '반 전체가 어려워한 문항이에요. 해설을 보며 풀이 흐름을 따라가 보세요.';
@@ -4507,7 +4653,7 @@ function shotWeakCard(d, x, L) {
       ${pick ? `<div class="shot-bars" style="margin:14px 0"><div class="shot-bar" style="grid-template-columns:110px 1fr 64px"><span>단원 정답률</span><i><i class="${pct < 60 ? 'bad' : ''}" style="width:${pct}%"></i></i><b>${pct}%</b></div></div>` : ''}
       <div class="shot-tip" style="margin-top:12px"><b>보완 목표</b>${pick ? `${esc(pick.name)} 개념을 다시 정리하고, 틀린 문항을 풀이 과정까지 다시 써 보기` : '틀린 문항을 풀이 과정까지 다시 써 보기'}</div>
       ${pick && pick.miss.length > focus.length ? `<p class="shot-dim">같은 단원 누적 오답: ${esc(pick.miss.slice(-6).join(', '))}</p>` : ''}`);
-  const ulist = units.filter(u => u.n).sort((a, b) => a.ok / a.n - b.ok / b.n).slice(0, 5);
+  const ulist = units.filter(u => u.n).sort((a, b) => a.ok / a.n - b.ok / b.n || byW(a, b)).slice(0, 5);
   const ucard = ulist.length ? shotCard('단원별 누적 정답률', `${x.hist.filter(h => !h.absent).length}회 기준`, shotBars(ulist)) : '';
   const check = shotCard('학습 점검', '', `<ul class="shot-chk"><li>틀린 이유를 한 줄로 적기</li><li>풀이 과정을 처음부터 다시 쓰기</li><li>채점 후 다시 틀린 문항 표시하기</li></ul><p class="shot-dim">다음 수업에서 풀이를 확인해요.</p>`);
   return shotFrame({ ac: d.academy, title: '개인별 약점 집중 복습', en: 'TARGETED PRACTICE', date: shotDate(d.held_on), student: d.student, sub: x.sub,
@@ -5327,6 +5473,115 @@ function curUnits(subject) {
   const out = []; curFor(subject).forEach(([sub, bigs]) => (bigs || []).forEach(([big, smalls], bi) => (smalls || []).forEach((name, si) => out.push({ name, big, subject: sub, order: (bi + 1) * 10 + si + 1, no: out.length + 1 }))));
   return out;
 }
+/* ---------- 문항별 단원 (복수 단원) ----------
+   tests.units[i] = 문항 i+1의 단원. 예전 값은 문자열 하나("몰"), 이제는 문자열 배열(["몰","화학 반응식"])도 돼요. 빈 값 = 미분류.
+   통계는 문항 하나가 여러 단원이면 그 단원들에 모두 넣고(n·ok), 취약 판단은 문항을 단원 수로 나눈 가중치(wn·wok)로 해요.
+   → 복합 문항 하나만 틀렸다고 관련 단원이 모두 '약한 단원'이 되지 않아요 (가중 문항 수 1 이상 쌓여야 판단). */
+const qUnitList = v => { const out = []; (Array.isArray(v) ? v : [v]).forEach(x => { const t = typeof x === 'string' || typeof x === 'number' ? String(x).trim() : ''; if (t && !out.some(o => curNorm(o) === curNorm(t))) out.push(t); }); return out; };
+const qUnitsOf = (units, i) => Array.isArray(units) ? qUnitList(units[i]) : [];
+const qUnitText = (units, i) => qUnitsOf(units, i).join(', ');
+/* 저장용: 0개 → '', 1개 → 문자열(예전 형식 그대로), 2개 이상 → 배열 */
+const qUnitStore = list => { const l = qUnitList(list); return l.length > 1 ? l : l[0] || ''; };
+function unitTally(acc, names, ok, tag) {
+  const w = names.length ? 1 / names.length : 0;
+  names.forEach(name => { const x = acc[name] ||= { name, n: 0, ok: 0, wrong: 0, wn: 0, wok: 0, miss: [] };
+    x.n++; x.wn += w; if (ok) { x.ok++; x.wok += w; } else { x.wrong++; if (tag) x.miss.push(tag); } });
+  return acc;
+}
+const unitWRate = u => u.wn ? u.wok / u.wn : u.n ? u.ok / u.n : 1;
+const isWeakUnit = (u, th = .6) => u.wn >= 1 && unitWRate(u) < th;
+/* 외부 AI 단원 분류용 단원 JSON. id = 화면의 단원 번호(과목 안 순번, 1부터) = AI가 unit_ids에 쓰는 값.
+   단원은 DB에서 따로 id 없이 이름으로 저장돼요(tests.units·materials.units). order = 대단원×10+중단원 (materials.unit_order에 쓰는 값). */
+const CUR_EDU = { '통합과학1': '2022 개정 교육과정', '통합과학2': '2022 개정 교육과정', '화학': '2022 개정 교육과정', '물질과 에너지': '2022 개정 교육과정', '화학 반응의 세계': '2022 개정 교육과정', '지구과학': '2022 개정 교육과정' };
+function curHash(str) { let h = 0x811c9dc5; for (const ch of String(str)) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); }
+function curSubjectJson(entry) {
+  const [subject, bigs] = entry; const units = [];
+  (bigs || []).forEach(([big, smalls], bi) => (smalls || []).forEach((name, si) => units.push({ id: units.length + 1, major_no: bi + 1, major_unit: big, minor_no: si + 1, name, order: (bi + 1) * 10 + si + 1 })));
+  return { subject, curriculum: CUR_EDU[subject] || null, units_version: curHash(subject + '\n' + units.map(u => u.major_unit + '\t' + u.name).join('\n')), unit_count: units.length, units };
+}
+const curExportJson = () => ({ schema_version: '1.0', kind: 'units', exported_at: new Date().toISOString(), source: '5CIENCE 운영실 과목·단원', id_rule: 'id = 과목 안의 단원 번호(1부터, 화면 번호와 같음). AI 분석 결과의 unit_ids에 이 id를 써요.', subjects: curList().map(curSubjectJson) });
+function downloadJson(obj, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2) + '\n'], { type: 'application/json' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+/* 외부 AI 단원 분석 JSON 검사 (LLM 호출 없이 일반 코드로).
+   입력 형식: { schema_version:"1.0", subject, total_questions, [units_version], questions:[{ number, unit_ids:[…], concepts?, reason?, review_required? }] }
+   ctx: { subject: 시험지 과목, n: 시험지 문항 수, answersEmpty: 정답이 아직 하나도 없으면 문항 수를 분석 결과에 맞춰도 돼요 }
+   돌려주는 값: { errors:[{where,msg}], warns:[…], subject, total, units(단원표), qs:[{ ids, names, concepts, reason, review }] (문항 번호-1 자리) } */
+function aiUnitsCheck(raw, ctx = {}) {
+  const errors = [], warns = [], E = (where, msg) => errors.push({ where, msg }), W = (where, msg) => warns.push({ where, msg });
+  const res = { errors, warns, subject: '', total: 0, units: [], qs: [] };
+  let txt = String(raw || '').trim();
+  if (!txt) { E('입력', 'JSON을 붙여 넣어 주세요.'); return res; }
+  txt = txt.replace(/^﻿/, '').replace(/```(?:json)?/gi, '').trim();
+  const a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+  if (a < 0 || b < a) { E('JSON', "'{'로 시작하는 JSON 객체를 찾지 못했어요."); return res; }
+  if (a > 0 || b < txt.length - 1) W('JSON', 'JSON 앞뒤의 설명 글은 빼고 읽었어요.');
+  txt = txt.slice(a, b + 1).replace(/[“”]/g, '"');
+  let d;
+  try { d = JSON.parse(txt); } catch (e) {
+    const m = String(e.message).match(/position (\d+)/), lc = String(e.message).match(/line (\d+) column (\d+)/);
+    let where = 'JSON';
+    if (lc) where = `JSON ${lc[1]}번째 줄 ${lc[2]}번째 글자`;
+    else if (m) { const pos = +m[1], before = txt.slice(0, pos).split('\n'); where = `JSON ${before.length}번째 줄 ${before.at(-1).length + 1}번째 글자`; }
+    E(where, `JSON 형식이 맞지 않아요 (${e.message}). 쉼표·따옴표·괄호를 확인해 주세요.`); return res;
+  }
+  if (!d || typeof d !== 'object' || Array.isArray(d)) { E('JSON', '맨 바깥이 { } 객체여야 해요.'); return res; }
+  /* schema_version */
+  if (d.schema_version == null) W('schema_version', '없어서 1.0으로 읽었어요.');
+  else if (!/^1(\.\d+)*$/.test(String(d.schema_version))) E('schema_version', `'${d.schema_version}'은 읽을 수 없는 버전이에요. 1.0 형식만 돼요.`);
+  /* subject: 과목·단원에 등록된 과목이어야 하고, 시험지 과목과 같아야 해요 */
+  const subj = typeof d.subject === 'string' ? d.subject.trim() : '';
+  if (!subj) { E('subject', '과목(subject)이 없어요.'); return res; }
+  const entry = curList().find(x => curNorm(x[0]) === curNorm(subj));
+  if (!entry) { E('subject', `'${subj}' 과목은 과목·단원에 등록돼 있지 않아요. 등록된 과목: ${curList().map(x => x[0]).join(', ')}`); return res; }
+  res.subject = entry[0];
+  if (ctx.subject && curNorm(ctx.subject) !== curNorm(entry[0])) E('subject', `시험지 과목은 '${ctx.subject}'인데 분석 결과는 '${subj}'예요.`);
+  else if (!ctx.subject) W('subject', `시험지 과목이 비어 있어서 '${entry[0]}'(으)로 넣어요.`);
+  const units = curUnits(entry[0]).filter(u => u.subject === entry[0]); res.units = units;
+  if (!units.length) { E('subject', `'${entry[0]}' 과목에 단원이 하나도 없어요.`); return res; }
+  if (d.units_version != null && String(d.units_version) !== curSubjectJson(entry).units_version)
+    E('units_version', `단원 목록이 분석할 때와 달라졌어요 (분석 ${d.units_version}, 지금 ${curSubjectJson(entry).units_version}). 과목·단원에서 최신 단원 JSON을 받아 다시 분석해 주세요.`);
+  /* total_questions */
+  const total = d.total_questions;
+  if (!Number.isInteger(total) || total < 1 || total > 100) { E('total_questions', `전체 문항 수는 1~100 사이 정수여야 해요 (지금: ${JSON.stringify(total)}).`); return res; }
+  res.total = total;
+  if (ctx.n && total !== ctx.n) {
+    if (ctx.answersEmpty) W('total_questions', `시험지 문항 수 ${ctx.n} → ${total}(으)로 맞춰요 (정답이 아직 비어 있어서).`);
+    else E('total_questions', `시험지는 ${ctx.n}문항인데 분석 결과는 ${total}문항이에요.`);
+  }
+  /* questions */
+  if (!Array.isArray(d.questions)) { E('questions', '문항 목록(questions)이 배열이 아니에요.'); return res; }
+  if (d.questions.length !== total) W('questions', `문항 목록은 ${d.questions.length}개, total_questions는 ${total}이에요.`);
+  const seen = new Map(), qs = res.qs;
+  d.questions.forEach((q, k) => {
+    const at = `questions[${k}]`;
+    if (!q || typeof q !== 'object' || Array.isArray(q)) return E(at, '문항이 { } 객체가 아니에요.');
+    const no = q.number, w = Number.isInteger(no) ? `${at} · ${no}번` : at;
+    if (!Number.isInteger(no)) return E(at, `문항 번호(number)가 정수가 아니에요 (${JSON.stringify(no)}).`);
+    if (no < 1 || no > total) return E(w, `문항 번호가 1~${total} 밖이에요.`);
+    if (seen.has(no)) return E(w, `${no}번 문항이 두 번 있어요 (questions[${seen.get(no)}]와 겹쳐요).`);
+    seen.set(no, k);
+    if (!Array.isArray(q.unit_ids)) return E(w, `unit_ids가 배열이 아니에요 (${JSON.stringify(q.unit_ids)}). 단원이 없으면 []로 적어요.`);
+    const ids = [];
+    let bad = false;
+    q.unit_ids.forEach(id => {
+      if (!Number.isInteger(id)) { bad = true; return E(w, `단원 번호 ${JSON.stringify(id)}가 정수가 아니에요.`); }
+      if (id < 1 || id > units.length) { bad = true; return E(w, `${id}번 단원은 없어요. ${entry[0]} 단원 번호는 1~${units.length}예요.`); }
+      if (ids.includes(id)) return W(w, `${id}번 단원이 두 번 적혀 있어서 한 번만 넣어요.`);
+      ids.push(id);
+    });
+    if (q.concepts != null && !(Array.isArray(q.concepts) && q.concepts.every(c => typeof c === 'string'))) { bad = true; E(w, 'concepts는 글자 배열이어야 해요.'); }
+    if (q.reason != null && typeof q.reason !== 'string') { bad = true; E(w, 'reason은 글자여야 해요.'); }
+    if (q.review_required != null && typeof q.review_required !== 'boolean') { bad = true; E(w, 'review_required는 true 또는 false여야 해요.'); }
+    if (bad) return;
+    if (!ids.length) W(w, '단원이 없어서 미분류로 넣어요.');
+    qs[no - 1] = { ids, names: ids.map(id => units[id - 1].name), concepts: (q.concepts || []).map(c => c.trim()).filter(Boolean), reason: (q.reason || '').trim(), review: q.review_required === true };
+  });
+  const miss = []; for (let i = 1; i <= total; i++) if (!seen.has(i)) miss.push(i);
+  if (miss.length) E('questions', `빠진 문항: ${miss.slice(0, 20).join(', ')}${miss.length > 20 ? ' …' : ''}번`);
+  return res;
+}
 /* ===== 과목·단원: 과목별 단원 순서 보기·고치기 (고치기는 관리자) ===== */
 async function unitsView(main) {
   const ok = live(), admin = ME.role === 'admin';
@@ -5344,12 +5599,13 @@ async function unitsView(main) {
   };
   main.innerHTML = head + '<div id="cu"></div>'; const box = main.querySelector('#cu');
   const draw = () => {
-    box.innerHTML = `<div class="stack">${admin ? `<div class="bar"><button class="btn sm solid" id="cu-add">+ 과목 추가</button><button class="btn sm" id="cu-reset">2022 개정 기본값으로 되돌리기</button><span class="help">단원 이름을 바꿔도 이미 저장한 시험지·자료의 단원은 그대로예요.</span></div>` : ''}
+    box.innerHTML = `<div class="stack"><div class="bar">${admin ? `<button class="btn sm solid" id="cu-add">+ 과목 추가</button><button class="btn sm" id="cu-reset">2022 개정 기본값으로 되돌리기</button>` : ''}<button class="btn sm" id="cu-json">${ico('down')}단원 JSON 받기 (AI 분석용)</button><span class="help">${admin ? '단원 이름을 바꿔도 이미 저장한 시험지·자료의 단원은 그대로예요. ' : ''}외부 AI 단원 분류 Skill에는 이 JSON을 넣어요. 단원을 고치면 다시 받아 주세요.</span></div>
       ${list.map(([sub, bigs], i) => { let n = 0; return `<section class="card" data-i="${i}"><h2 class="h2">${esc(sub)} <small>${bigs.reduce((a, b) => a + b[1].length, 0)}개 단원</small></h2>
         ${editing === i ? `<form class="stack cu-f" style="gap:10px"><label class="f">과목 이름<input name="sub" value="${esc(sub)}" required autocomplete="off"></label>
           <label class="f">단원 순서 (한 줄에 한 단원 · '#'으로 시작하면 대단원)<textarea name="body" rows="14" class="mono">${esc(toText(bigs))}</textarea></label>
           <div class="bar"><button class="btn solid">저장</button><button type="button" class="btn" data-a="cancel">취소</button><span style="flex:1"></span><button type="button" class="btn danger" data-a="del">과목 지우기</button></div></form>`
-        : bigs.map(([b, ss]) => `${b ? `<p class="cur-big">${esc(b)}</p>` : ''}<div class="unit-chips">${ss.map(x => `<span class="chip"><b class="num">${++n}</b>&nbsp;${esc(x)}</span>`).join('')}</div>`).join('') + (admin ? `<div class="bar" style="margin-top:12px"><button class="btn sm" data-a="edit">고치기</button>${i ? '<button class="btn sm" data-a="up">위로</button>' : ''}</div>` : '')}</section>`; }).join('')}</div>`;
+        : bigs.map(([b, ss]) => `${b ? `<p class="cur-big">${esc(b)}</p>` : ''}<div class="unit-chips">${ss.map(x => `<span class="chip"><b class="num">${++n}</b>&nbsp;${esc(x)}</span>`).join('')}</div>`).join('') + `<div class="bar" style="margin-top:12px">${admin ? `<button class="btn sm" data-a="edit">고치기</button>${i ? '<button class="btn sm" data-a="up">위로</button>' : ''}` : ''}<button class="btn sm" data-a="json">JSON</button></div>`}</section>`; }).join('')}</div>`;
+    box.querySelector('#cu-json').onclick = () => downloadJson(curExportJson(), `단원목록_전체_${today()}.json`);
     if (!admin) return;
     box.querySelector('#cu-add').onclick = async () => { const v = (await dialog({ title: '과목 추가', input: { label: '과목 이름', value: '' }, ok: '추가' }) || '').trim(); if (!v) return;
       if (list.some(x => curNorm(x[0]) === curNorm(v))) return toast('이미 있는 과목이에요');
@@ -5358,7 +5614,9 @@ async function unitsView(main) {
       if (await save(JSON.parse(JSON.stringify(CURRICULUM_BASE)), '기본값으로 되돌렸어요')) { editing = null; draw(); } };
   };
   box.addEventListener('click', async e => {
-    const b = e.target.closest('button[data-a]'); if (!b || !admin) return; const i = +b.closest('[data-i]').dataset.i;
+    const b = e.target.closest('button[data-a]'); if (!b) return; const i = +b.closest('[data-i]').dataset.i;
+    if (b.dataset.a === 'json') { const one = curSubjectJson(list[i]); return downloadJson({ schema_version: '1.0', kind: 'units', exported_at: new Date().toISOString(), ...one }, `단원목록_${list[i][0].replace(/\s/g, '')}_${today()}.json`); }
+    if (!admin) return;
     if (b.dataset.a === 'edit') { editing = i; draw(); box.querySelector('.cu-f textarea').focus(); }
     if (b.dataset.a === 'cancel') { if (!list[i][1].length && !CUR.some(x => x[0] === list[i][0])) list.splice(i, 1); editing = null; draw(); }
     if (b.dataset.a === 'up') { const next = list.slice(); [next[i - 1], next[i]] = [next[i], next[i - 1]]; if (await save(next, '순서를 바꿨어요')) draw(); }
@@ -6445,7 +6703,7 @@ async function monthlyReportView(main){
   const bounds=()=>{const days=Math.round((Date.parse(end)-Date.parse(from))/86400000)+1;return {from,to:shift(end,1),prev:shift(from,-days)};};
   const attendanceRate=a=>a.length?100*a.filter(x=>['present','late','early'].includes(x.status)).length/a.length:null;
   const attendanceSummary=a=>table(['출석','지각','조퇴','결석','사유 결석'],[['present','late','early','absent','excused'].map(k=>E(a.filter(x=>x.status===k).length))]);
-  const unitStats=(rounds,taken,id)=>{const groups=new Map();rounds.forEach(r=>{const key=r.tests?.answers||[],units=r.tests?.units||[];taken(r).filter(x=>!id||x.student_id===id).forEach(x=>key.forEach((k,i)=>{const u=String(units[i]||'').trim();if(!u)return;const g=groups.get(u)||{n:0,w:0};g.n++;if(!isRight(k,(x.answers||[])[i]||''))g.w++;groups.set(u,g);}));});return table(['단원','오답 / 전체','오답률'],[...groups].sort((a,b)=>b[1].w/b[1].n-a[1].w/a[1].n).map(([u,g])=>[E(u),E(g.w+'/'+g.n),E(pc(g.w/g.n*100))+progress(g.w/g.n*100,'var(--danger)')]));};
+  const unitStats=(rounds,taken,id)=>{const acc={};rounds.forEach(r=>{const key=r.tests?.answers||[],units=r.tests?.units;taken(r).filter(x=>!id||x.student_id===id).forEach(x=>key.forEach((k,i)=>unitTally(acc,qUnitsOf(units,i),isRight(k,(x.answers||[])[i]||''))));});const groups=Object.values(acc);return table(['단원','오답 / 전체','오답률','판단'],groups.sort((a,b)=>b.wrong/b.n-a.wrong/a.n||unitWRate(a)-unitWRate(b)).map(g=>[E(g.name),E(g.wrong+'/'+g.n),E(pc(g.wrong/g.n*100))+progress(g.wrong/g.n*100,'var(--danger)'),isWeakUnit(g)?'<b style="color:var(--danger)">취약</b>':g.wn<1&&g.wrong?'<span class="help">자료 부족</span>':'-']))+(groups.some(g=>Math.abs(g.n-g.wn)>1e-9)?'<p class="help" style="margin-top:6px">여러 단원이 걸린 문항은 그 단원들에 모두 세요. 취약 판단은 문항을 단원 수로 나눠 누적한 값으로 해요.</p>':'');};
   const full=t=>testPoints(t||{}).reduce((a,b)=>a+b,0);
   function show(){
     main.innerHTML=head+`<div class="stack"><section class="card"><div class="mat-tools"><button class="btn ${mode==='class'?'solid':''}" data-mode="class">반별 통계</button><button class="btn ${mode==='student'?'solid':''}" data-mode="student">개별 학생 통계</button></div>${mode?`<div class="row" style="margin-top:14px"><label class="f">반<select id="mr-class" data-cls><option value="">반을 선택해 주세요</option>${classes.map(c=>`<option value="${E(c.id)}"${c.id===cid?' selected':''}>${E(clsName(c.id))}</option>`).join('')}</select></label><label class="f">리포트 기간 (수업)<button type="button" class="cp-trig dp-trig lr-trig" id="mr-range" disabled aria-haspopup="dialog">${CAL_ICO}<span class="lr-txt"><span class="cp-ph">반을 먼저 선택해 주세요</span></span>${CHEV}</button></label>${mode==='student'?'<label class="f">학생<select id="mr-student"><option value="">학생 선택</option></select></label>':''}</div>`:'<p class="help" style="margin-top:12px">반 전체 통계 또는 개별 학생 통계를 선택해 주세요.</p>'}</section><div id="mr-body" class="stack"></div></div>`;
@@ -6528,7 +6786,7 @@ async function monthlyReportView(main){
     const hwForm=`<details class="card"><summary class="h2" style="cursor:pointer">숙제 이행 기록 입력</summary><form id="mr-hw"><div class="row"><label class="f">날짜<input name="day" type="date" value="${E(today()>=from&&today()<=end?today():end)}" required></label><label class="f">숙제 이름<input name="title" maxlength="200" required placeholder="예: 워크북 10~15쪽"></label></div><p class="help">완료 또는 미완료를 선택한 학생만 저장해요. 미기록은 통계에서 제외해요.</p><div class="bar"><button type="button" class="btn sm" data-all-hw="good">전원 양호</button><button type="button" class="btn sm" data-all-hw="missing">전원 미제출</button><button type="button" class="btn sm" data-all-hw="">선택 초기화</button></div>${table(['학생','숙제 여부'],students.filter(x=>x.active).map(x=>[E(x.name),`<select data-hw-id="${E(x.id)}"><option value="">미기록</option><option value="good">양호</option><option value="poor">미흡</option><option value="missing">미제출</option></select>`]))}<div class="bar"><button class="btn solid">저장</button><p class="msg" id="mr-hw-msg"></p></div></form></details>`;
     if(mode==='class'){
       const testRows=current.map(r=>{const a=taken(r);return [E(fmtDay(r.held_on)),E(r.round_no+'회 · '+(r.tests?.title||'')),E(fmt(avg(a.map(x=>normalized(r,x)).filter(x=>x!=null)))),E(a.length+'명')];});
-      const rankings=current.map(r=>{const a=taken(r),key=r.tests?.answers||[],units=r.tests?.units||[];const q=a.length?key.map((k,i)=>({i,wrong:a.filter(x=>!isRight(k,(x.answers||[])[i]||'')).length})).sort((a,b)=>b.wrong-a.wrong||a.i-b.i).slice(0,5):[];return section('오답률 TOP 5 · '+r.round_no+'회 · '+(r.tests?.title||''),table(['순위','문항','단원','오답률','오답 인원'],q.map((x,i)=>[E(i+1),E((x.i+1)+'번'),E(units[x.i]||'-'),E(pc(100*x.wrong/a.length))+progress(100*x.wrong/a.length,'var(--danger)'),E(x.wrong+'/'+a.length+'명')])));}).join('');
+      const rankings=current.map(r=>{const a=taken(r),key=r.tests?.answers||[],units=r.tests?.units||[];const q=a.length?key.map((k,i)=>({i,wrong:a.filter(x=>!isRight(k,(x.answers||[])[i]||'')).length})).sort((a,b)=>b.wrong-a.wrong||a.i-b.i).slice(0,5):[];return section('오답률 TOP 5 · '+r.round_no+'회 · '+(r.tests?.title||''),table(['순위','문항','단원','오답률','오답 인원'],q.map((x,i)=>[E(i+1),E((x.i+1)+'번'),E(qUnitText(units,x.i)||'-'),E(pc(100*x.wrong/a.length))+progress(100*x.wrong/a.length,'var(--danger)'),E(x.wrong+'/'+a.length+'명')])));}).join('');
       const dates={};hw.forEach(x=>(dates[x.day+' · '+x.title]||=[]).push(x));
       body.innerHTML=section(clsName(cid)+' · '+from+' ~ '+end,`<div class="kpis">${metric('숙제 이행률',pc(percent(hw)))}${metric('테스트 평균',fmt(avg(scores(current))))}${metric('시험 횟수',current.length+'회')}${metric('출석률',pc(attendanceRate(att)))}</div><p class="help">숙제 완료 ${hw.filter(x=>x.completed).length} / 기록 ${hw.length}건 · 미기록 제외</p>`)+section('출결 통계',attendanceSummary(att)+'<p class="help">출석률은 출석·지각·조퇴를 포함한 기록 기준이에요. 미기록 제외.</p>')+section('단원별 오답률',unitStats(current,taken))+section('숙제별 이행률',table(['날짜·숙제','완료','기록','이행률'],Object.entries(dates).map(([k,a])=>[E(k),E(a.filter(x=>x.completed).length),E(a.length),E(pc(percent(a)))+progress(percent(a))])))+section('테스트별 평균 점수',current.filter(r=>taken(r).length&&full(r.tests)>0).map(r=>{const v=avg(scores([r]));return `<div style="margin:12px 0"><div style="display:flex;justify-content:space-between;gap:12px"><span>${E(r.round_no+'회 · '+(r.tests?.title||''))}</span><b class="num">${E(fmt(v))}점</b></div>${progress(v)}</div>`;}).join('')+table(['날짜','시험','평균(100점 환산)','응시'],testRows)+notes)+(rankings||section('시험별 오답률 TOP 5','<p class="empty">시험 기록이 없어요.</p>'))+section('성적 향상 학생',moves(true))+section('성적 하락 학생',moves(false))+hwForm;
     }else{
@@ -7151,7 +7409,8 @@ const TOURS = [
     { go: 'tests', el: ['#tf [name=title]', '#tf'], open: '#tadd', t: '이름·과목·문항 수', d: '시험지 이름, 과목, 문항 수, 선지 수(4지·5지)를 정해요.' },
     { go: 'tests', el: ['#tf-mat'], open: '#tadd', t: '답지에서 정답 불러오기', d: '자료 목록에 "답지"로 올린 파일에서 정답을 찾아 한 번에 채워요. 채운 뒤 틀린 칸만 고치면 돼요.' },
     { go: 'tests', el: ['#akey'], open: '#tadd', t: '정답 칸', d: '문항마다 정답을 넣어요. 복수 정답은 2|4처럼, 서술형 답은 글자로 넣어도 돼요.', opt: true },
-    { go: 'tests', el: ['[name=useunits]', '#unit-quick'], open: '#tadd', t: '문항별 단원', d: '켜면 "1-5 화학 반응식, 6-12 몰"처럼 단원을 한 번에 넣어요. 성적표의 "자주 틀리는 단원"에 쓰여요.', opt: true },
+    { go: 'tests', el: ['[name=useunits]', '#unit-quick'], open: '#tadd', t: '문항별 단원', d: '켜면 "1-5 화학 반응식, 6-12 몰"처럼 단원을 한 번에 넣어요. 한 문항에 단원을 여러 개 붙일 수 있고(태그의 ×로 빼기), 미분류 문항은 빨간 점선으로 보여요. 성적표의 "자주 틀리는 단원"에 쓰여요.', opt: true },
+    { go: 'tests', el: ['#tf-ai'], open: '#tadd', t: 'AI 분석 결과 가져오기', d: '외부 AI가 시험지를 보고 만든 문항별 단원 JSON을 붙여 넣으면, 검사하고 미리보기에서 고친 뒤 적용해요. 정답·배점·채점 결과는 바뀌지 않아요. 단원 번호는 과목·단원 메뉴의 "단원 JSON 받기"와 같아요.', opt: true },
     { go: 'tests', el: ['#tf-go'], open: '#tadd', t: '저장', d: '저장을 눌러야 등록돼요. 그만두려면 "닫기"를 누르면 아무것도 바뀌지 않아요.' },
   ]},
   { id: 'units', icon: 'book', title: '과목·단원', desc: '과목별 단원 순서를 정해 시험지·자료·리포트에서 써요.', steps: [
