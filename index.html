@@ -3496,8 +3496,7 @@ const NOTICE_TPL = [
     /* 새 형식(정서진 2026-12-09): [지점] [수업 이름] 과정명 n주차 피드백 → 학생 → 주차별 공지 → 출결·복습 테스트·숙제 이행도 → 개별 특이사항 → 월간 리포트 */
     body: v => [`[${v.지점}] [${v.수업명}] ${v.course || ''} ${v.주차 ? v.주차 + '주차 ' : ''}피드백`.replace(/\s+/g, ' '), '',
       `${v.이름} 학생의 ${v.주차 ? v.주차 + '주차 ' : ''}학습 결과를 안내드립니다.`, '',
-      ...(String(v.content || '').trim() ? ['■ 오늘 배운 내용', String(v.content).trim(), ''] : []),
-      ...(String(v.notice || '').trim() ? ['■ 주차별 공지', String(v.notice).trim(), ''] : []),
+      '■ 오늘 배운 내용', _d(v.content), '', '■ 주차별 공지', _d(v.notice), '',
       `■ 출결: ${v.출결 || '기록 없음'}`, `■ 복습 테스트: ${comboScore(v)}`, `■ 숙제 이행도: ${v.과제이행 || '기록 없음'}`, '',
       '■ 개별 특이사항', String(v.memo || '').trim() || '없음', '',
       '■ 월간 리포트 보기', `성적표 확인하기: ${v.월간링크 || ''}`],
@@ -3505,7 +3504,8 @@ const NOTICE_TPL = [
   { id: 'notice', icon: 'chat', name: '공지사항', desc: '제목과 내용을 반 학생·학부모에게 알려요 (준비물·일정 안내 등)',
     fields: [['subject', '제목', 'text', '예: 다음 주 준비물 안내'], ['text', '내용', 'area', '예: 다음 수업에 계산기와 주기율표를 챙겨 와 주세요. {이름}은 학생 이름으로 바뀌어요.', 6]],
     title: v => v.subject || '공지사항',
-    body: v => [`[${v.지점}] [${v.수업명}] ${v.subject || '공지사항'}`.replace(/\[\]\s*/g, '').replace(/\s+/g, ' ').trim(), '', String(v.text || '').replace(/\{이름\}/g, v.이름 || '').replace(/\{반\}/g, v.반 || '').trim()],
+    /* 솔라피 '공지사항' 본문과 같게 (2026-12-09) */
+    body: v => [_head(v, '공지사항'), '', `${v.이름} 학생의 수업 관련 공지를 안내드립니다.`, '', `■ 제목: ${_d(v.subject)}`, '', '■ 공지 내용', _d(String(v.text || '').replace(/\{이름\}/g, v.이름 || '').replace(/\{반\}/g, v.반 || ''))],
     blocks: () => [], sections: () => [] },
   { id: 'monthly', icon: 'chart', name: '월말 종합 평가', desc: '한 달 출결·과제·시험·선생님 코멘트를 링크로 보내요',
     fields: [['month', '평가할 달', 'month'], ['note', '전달 사항', 'area', '예: 1월 수업은 1월 5일(월)부터예요']],
@@ -3519,18 +3519,22 @@ const NOTICE_TPL = [
     blocks: () => [], sections: () => [] },
   { id: 'lesson', icon: 'book', name: '수업 리포트', desc: '오늘 수업 내용과 과제를 알려요',
     fields: [['day', '수업 날짜', 'date'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['hw', '과제', 'area', '예: 워크북 p.32~35'], ['note', '전달 사항', 'area']],
-    title: v => `${v.이름} 학생 수업 리포트`, blocks: v => [['반', v.반], ['날짜', v.day && fmtDay(v.day)]], sections: v => [['오늘 배운 내용', v.content], ['과제', v.hw], ['전달 사항', v.note]] },
+    title: v => `${v.이름} 학생 수업 리포트`, blocks: () => [], sections: () => [],
+    body: v => [_head(v, '수업 리포트'), '', `${v.이름} 학생의 ${_day(v.day)} 수업 내용을 안내드립니다.`, '', '■ 오늘 배운 내용', _d(v.content), '', '■ 과제', _d(v.hw), '', '■ 전달 사항', _d(v.note), '', `성적표 확인하기: ${v.월간링크 || ''}`] },
   { id: 'hw', icon: 'note', name: '과제 안내', desc: '과제와 제출 기한을 알려요',
     fields: [['hw', '과제 내용', 'area', '예: 워크북 p.32~35, 오답 노트'], ['due', '제출 기한', 'date'], ['note', '참고', 'area']],
-    title: v => `${v.이름} 학생 과제 안내`, blocks: v => [['반', v.반], ['기한', v.due && fmtDay(v.due)]], sections: v => [['과제', v.hw], ['참고', v.note]] },
+    title: v => `${v.이름} 학생 과제 안내`, blocks: () => [], sections: () => [],
+    body: v => [_head(v, '과제 안내'), '', `${v.이름} 학생의 과제를 안내드립니다.`, '', '■ 과제', _d(v.hw), '', `■ 제출 기한: ${_day(v.due)}`, '', '■ 참고', _d(v.note)] },
   { id: 'clinic', icon: 'clock', name: '클리닉·보강 안내', desc: '클리닉이나 보강 날짜를 알려요',
     fields: [['when', '일시', 'text', '예: 12월 9일(화) 오후 6시'], ['where', '장소', 'text', '예: 부천관 3강의실'], ['content', '내용', 'area', '예: 3회차 오답 클리닉'], ['note', '참고', 'area']],
-    title: v => `${v.이름} 학생 클리닉·보강 안내`, blocks: v => [['반', v.반], ['일시', v.when], ['장소', v.where]], sections: v => [['내용', v.content], ['참고', v.note]] },
+    title: v => `${v.이름} 학생 클리닉·보강 안내`, blocks: () => [], sections: () => [],
+    body: v => [_head(v, '클리닉·보강 안내'), '', `${v.이름} 학생의 클리닉·보강 일정을 안내드립니다.`, '', `■ 일시: ${_d(v.when)}`, `■ 장소: ${_d(v.where)}`, '', '■ 내용', _d(v.content), '', '■ 참고', _d(v.note)] },
   { id: 'test', icon: 'chart', name: '시험 결과 안내', desc: '점수와 성적표 링크를 학생마다 보내요',
     fields: [['round', '회차', 'round'], ['summary', '결과 요약', 'area', '예: 반 전체가 산화수 문항에서 많이 틀렸어요'], ['note', '안내 사항', 'area']],
     title: v => `${v.이름} 학생 시험 결과 안내`, blocks: v => [['반', v.반], ['시험', v.시험], ['점수', v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '']],
     sections: v => [['결과 요약', v.summary], ['안내 사항', v.note], ['성적표 자세히 보기', v.링크]] },
 ];
+const _d = x => String(x ?? '').trim() || '-', _day = x => x ? fmtDay(x) : '-', _head = (v, t) => `[${v.지점}] [${v.수업명}] ${t}`;
 const comboScore = v => (!v.시험 ? '없음' : v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '없음') + (v.시험 && v.난이도 ? ` · 난이도 ${v.난이도}` : '');
 /* 복습 테스트 난이도: 선생님이 고른 값, 없으면 반 평균(100점 환산)으로 자동 판정 */
 const LEVEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
@@ -3562,11 +3566,11 @@ const MSG_SERVER = 'https://sms-production-5a4a6c4a.up.railway.app';
 const ALIM_TPL = {
   /* 아래 6개는 2026-12-09 검수 신청안(/mnt/project-files/alimtalk/알림톡_전체_검수신청.md). 솔라피 템플릿 이름이 똑같아야 자동 연결돼요 */
   '월말 종합 평가': { app: 'monthly', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 평가월: '월이름', 출석률: '출석률', 과제율: '과제율', 테스트평균: '테스트평균', 전달사항: 'note', 리포트링크: '링크' } },
-  '수업 리포트': { app: 'lesson', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 수업날짜: 'day', 배운내용: 'content', 과제: 'hw', 전달사항: 'note' } },
+  '수업 리포트': { app: 'lesson', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 수업날짜: 'day', 배운내용: 'content', 과제: 'hw', 전달사항: 'note', 리포트링크: '월간링크' } },
   '과제 안내': { app: 'hw', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 과제: 'hw', 기한: 'due', 참고: 'note' } },
   '클리닉 보강 안내': { app: 'clinic', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 일시: 'when', 장소: 'where', 내용: 'content', 참고: 'note' } },
   '시험 결과 안내': { app: 'test', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 시험명: '시험', 점수: '점수표기', 반평균: '평균표기', 결과요약: 'summary', 안내사항: 'note', 리포트링크: '링크' } },
-  '공지사항': { app: 'notice', map: { 지점: '지점', 수업명: '수업명', 반: '반', 학생명: '이름', 제목: 'subject', 공지제목: 'subject', 내용: 'noticeText', 공지내용: 'noticeText', 안내내용: 'noticeText' } },
+  '공지사항': { app: 'notice', map: { 지점: '지점', 수업명: '수업명', 반: '반', 학생명: '이름', 제목: 'subject', 공지내용: 'noticeText' } },
   '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '월간링크' } },
   '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '월간코드', 리포트링크: '월간링크' } },
 };
@@ -3781,6 +3785,7 @@ async function smsView(main, rid) {
   const rd = () => st.rounds.find(r => r.id === curRound());
   const hwText = l => !l?.length ? '' : l.length === 1 ? `${HW_ST[hwSt(l[0])][0]} (${l[0].title})` : ['good', 'poor', 'missing'].map(k => [k, l.filter(x => hwSt(x) === k).length]).filter(x => x[1]).map(([k, n]) => `${HW_ST[k][0]} ${n}`).join(' · ');
   const extraVals = s => {
+    if (st.tpl === 'lesson') return { 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
     if (st.tpl === 'combo') return { 주차: st.cls && st.v.day ? weekOf(st.cls, st.v.day) : null,
       출결: s ? attLabel(st.day.att[s.id]) : '출석', 과제이행: s ? hwText(st.day.hw[s.id]) : '완료 (워크북 p.20~25)',
       지점: branchTag(st.cls), 수업명: CLASSES.find(c => c.id === st.cls)?.name || '', 과정: st.v.course || (st.cls ? termOf(st.cls) : ''),
@@ -3925,6 +3930,7 @@ async function smsView(main, rid) {
         (res || []).forEach(x => st.res[x.student_id] = x); st.test = t;
       }
       if (st.tpl === 'combo') await Promise.all([loadDay(), loadComboMonth()]);
+      if (st.tpl === 'lesson') await loadComboMonth();
       if (st.tpl === 'monthly') await loadMonth();
     } catch (e) { toast(e.message || '기록을 불러오지 못했어요', 4000); }
     if (!ok()) return;
@@ -3944,7 +3950,7 @@ async function smsView(main, rid) {
     if ((k === 'content' || k === 'level') && st.tpl === 'combo') saveLesson();
     if (k === 'round') loadRound();
     else if (k === 'cround') { st.croundSet = true; loadRound(false); }
-    else if (k === 'day' && st.tpl === 'combo') { autoCround(); loadRound(false); }
+    else if (k === 'day' && (st.tpl === 'combo' || st.tpl === 'lesson')) { autoCround(); loadRound(false); }
     else if (k === 'month' && st.tpl === 'monthly') { if (/^\d{4}-\d{2}$/.test(st.v.month)) loadRound(false); }
     else redraw(); });
   /* 오늘 배운 내용·난이도는 반·수업 날짜별로 저장해서 월간 리포트·성적표에 보여 줘요 (DB 020) */
