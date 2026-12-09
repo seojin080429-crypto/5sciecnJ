@@ -106,3 +106,10 @@
 - 마우스 4·5번 버튼(mouseup)을 history.back/forward로 연결했어요(WebView2 기본 동작과 겹치지 않게 preventDefault).
 - 검증: JS 구문, 가짜 API Playwright로 위쪽 링크·돌아가기 버튼·브라우저 뒤로·마우스 뒤로·주차 이동 뒤 돌아가기·메뉴 재진입·출결 목록에서 들어오면 원래 링크. 실제 설치 앱의 마우스 버튼은 미확인.
 - 수업 관리 주차 표시(v0.1.54): #lesson-week에 lessonName(반, weekOf) 수업. 개강 전·개강일 없음 안내, 관리자는 #lesson-start로 classes.start_day 바로 수정. 개강일 계산이 안 되면 그날 lesson_logs.week나 attendance.week를 '기록된 주차'로 보여요. 날짜 입력에 data-cal-cls 추가. 015에서 영통 등 여러 반 개강일이 2027-01로 들어가 있어 12월 수업은 '개강 전'으로 나올 수 있음.
+
+## 할 일(To-do) (Claude, 2026-12-09, v0.1.55, DB 035)
+- 위쪽 막대 #todo-btn(메모 버튼 왼쪽) → 오른쪽 #todo-pane. 메모장과 같은 자리라 하나만 열려요. index.html TODO/todoToggle/todoLoad/todoDraw/todoFetch/todoApply/todoEditTemplates/todoLessonCard.
+- 035: public.todos(반·날짜, title, auto, done_at/done_by/done_by_name/done_auto, RLS can_see_class), public.todo_templates(즐겨찾기 묶음, 읽기 직원·쓰기 관리자, 기본 '수업관리 To-do' 출결·숙제 검사·채점·문자 발송), 트리거 todos_stamp가 끝낸 사람 이름을 서버에서 채움, todo_auto_status(cid,d)가 출결·숙제·채점·발송 개수(message_log는 관리자 전용이라 개수만).
+- 자동 체크: 출결 = 수강생 전원 기록, 숙제 검사 = 출석한 학생 수만큼 숙제 기록, 채점 = 그날 회차 전부 결과 있음, 문자 발송 = 그날 그 반 발송 1건 이상. 할 일 창·수업 관리 카드를 열 때 계산해 체크(해제는 자동으로 안 함).
+- 수업 관리에 '이 수업 할 일' 카드(#lesson-todo), 기록 내보내기 '할 일' 시트, 튜토리얼 단계 추가.
+- 검증: PGlite로 035 권한(조교 담당 반만, 즐겨찾기 쓰기 관리자만, 끝낸 사람 위조 불가, 비담당 auto_status null), Playwright 가짜 API로 관리자·조교, 라이트·다크·390px. 운영 로그인 확인은 안 함.
