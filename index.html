@@ -2168,7 +2168,7 @@ async function testsView(main, editId, extra) {
     const rows = tests.filter(x => matchQ(q, x.title, x.subject));
     tb.innerHTML = rows.length ? rows.map(x => `<tr data-id="${x.id}"><td><b>${esc(x.title)}</b></td><td>${esc(x.subject || '') || '<span class="dim">-</span>'}</td>
       <td class="num">${(x.answers || []).length}</td><td class="num">${fmtScore(testPoints(x).reduce((a, b) => a + b, 0))}</td><td class="num">${used[x.id] || 0}</td><td class="num dim">${fmtDay(x.created_at)}</td>
-      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="copy">복사</button><button class="btn sm danger" data-a="del"${used[x.id] ? ' disabled title="회차에서 쓰고 있어서 지울 수 없어요"' : ''}>삭제</button></div></td></tr>`).join('')
+      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="copy">복사</button><button class="btn sm danger" data-a="del">삭제</button></div></td></tr>`).join('')
       : `<tr><td colspan="7"><p class="empty">${tests.length ? '찾는 시험지가 없어요.' : "아직 시험지가 없어요. '시험지 추가'로 정답을 등록하세요."}</p></td></tr>`;
   };
   document.getElementById('tq').addEventListener('input', e => { q = e.target.value; draw(); });
@@ -2179,7 +2179,17 @@ async function testsView(main, editId, extra) {
     if (b.dataset.a === 'edit') editor(x);
     if (b.dataset.a === 'copy') editor({ ...x, id: null, title: x.title + ' (복사)' });
     if (b.dataset.a === 'del') {
-      if (!await dialog({ title: '시험지 삭제', text: `'${x.title}'을(를) 지울까요?`, ok: '삭제', danger: true })) return;
+      const n = used[x.id] || 0;
+      let text = `'${x.title}'을(를) 지울까요?`;
+      if (n) {
+        const rr = await sb.from('rounds').select('id, round_no, held_on, class_id, classes(name)').eq('test_id', x.id).order('held_on');
+        const rs = rr.data || [], ids = rs.map(y => y.id);
+        const cnt = ids.length ? await sb.from('results').select('id', { head: true, count: 'exact' }).in('round_id', ids) : { count: 0 };
+        const list = rs.map(y => `${y.classes?.name || y.class_id} ${y.round_no}회차${y.held_on ? ' (' + fmtDay(y.held_on) + ')' : ''}`).join(', ');
+        text = `'${x.title}'로 본 회차 ${rs.length || n}개${list ? ' (' + list + ')' : ''}와 학생 답안·점수 ${cnt.count || 0}건이 같이 지워져요. 보낸 성적표 링크도 더 이상 열리지 않아요. 되돌릴 수 없어요. 지울까요?`;
+      }
+      if (!await dialog({ title: '시험지 삭제', text, ok: n ? '회차까지 모두 삭제' : '삭제', danger: true })) return;
+      if (n) { const d = await sb.from('rounds').delete().eq('test_id', x.id); if (d.error) return toast(d.error.message, 4000); }
       const r = await sb.from('tests').delete().eq('id', x.id); if (r.error) return toast(r.error.message, 4000);
       toast('지웠어요'); testsView(main);
     }
