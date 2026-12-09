@@ -118,3 +118,4 @@
 - 원인: Tauri가 style-src에 nonce를 넣어 'unsafe-inline'이 무시됨 → 앱에서 모든 style="..." 속성(예: .row 열 너비, 버튼 오른쪽 정렬)이 막혀 있었음. tauri.conf.json security.dangerousDisableAssetCspModification: ["style-src"]로 style-src만 Tauri 수정 끔. 앱 빌드 결과로 확인 필요.
 - 새 클리닉 창: .row.cf-when(2fr 1fr 1fr)·cf-more 클래스, 시작·끝은 halfHours() 30분 select.
 - 투표 알림톡: ALIM_TPL '클리닉 참여 투표' → app 'clinicvote'. sendPanel이 /templates에서 승인 확인 후 channel ata(변수 지점·수업명·학생명·클리닉날짜·시간대·투표링크(https:// 뺀 주소), 버튼 https://#{투표링크}), 없으면 문자. 검수 신청안 /mnt/project-files/alimtalk/클리닉참여투표_검수신청.md, sms-server/alimtalk-templates.mjs에도 추가.
+- (v0.1.57, DB 036) 새 클리닉 '담당' = select. clinic_staff_choices(cid) 이름·역할·이 반 담당 여부만(직원 누구나), 이 반 담당 조교 → 조교 → 선생님 순. 저장은 기존 staff_name 텍스트. 집계 문자 수신자 미리 체크는 staff_name=profiles.name 매칭.

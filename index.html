@@ -5641,10 +5641,28 @@ async function clinicView(main) {
         <label class="f">시작<select name="start" required>${halfHours(hm(s?.start_time) || '18:30')}</select></label><label class="f">끝<select name="end"><option value="">정하지 않음</option>${halfHours(hm(s?.end_time) || (s ? '' : '22:00'))}</select></label></div>
       <label class="f">내용<input name="title" value="${esc(s?.title || '')}" placeholder="예: 3회차 오답 클리닉"></label>
       <div class="row cf-more"><label class="f">장소<input name="place" value="${esc(s?.place || '')}" placeholder="예: 3강의실"></label>
-        <label class="f">담당<input name="staff" value="${esc(s?.staff_name || (s ? '' : ME.name || ''))}"></label><label class="f">정원<input type="number" name="cap" min="1" value="${s?.capacity || ''}" placeholder="제한 없음"></label></div>
+        <label class="f">담당<select name="staff"><option value="">불러오는 중…</option></select></label><label class="f">정원<input type="number" name="cap" min="1" value="${s?.capacity || ''}" placeholder="제한 없음"></label></div>
       <label class="f">메모<textarea name="memo" rows="2">${esc(s?.memo || '')}</textarea></label>
       <div class="bar" style="justify-content:flex-end"><p class="msg" id="cf-msg"></p><button type="button" class="btn" data-x>취소</button><button class="btn solid">${s ? '저장' : '만들기'}</button></div></form>`);
     const f = v.querySelector('#cf');
+    /* 담당: 직원(조교·선생님) 중에서 골라요. 고른 반 담당 조교가 위에 와요 (DB 036 clinic_staff_choices) */
+    let staffWant = s ? (s.staff_name || '') : (ME.name || ''), staffSeq = 0;
+    const drawStaff = async () => {
+      const seq = ++staffSeq, sel = f.staff, cid = f.cls.value || null;
+      let list = [];
+      const r = await sb.rpc('clinic_staff_choices', { cid });
+      if (!r.error) list = r.data || [];
+      else if (isAdmin) { const p = await sb.from('profiles').select('name,role,active').order('name'); list = (p.data || []).filter(x => x.active !== false && ['ta', 'admin'].includes(x.role) && x.name).map(x => ({ ...x, on_class: false })); }
+      else list = ME.name ? [{ name: ME.name, role: ME.role, on_class: false }] : [];
+      if (seq !== staffSeq || !v.isConnected) return;
+      const grp = (label, a) => a.length ? `<optgroup label="${label}">${a.map(x => `<option value="${esc(x.name)}"${x.name === staffWant ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
+      const extra = staffWant && !list.some(x => x.name === staffWant) ? `<option value="${esc(staffWant)}" selected>${esc(staffWant)}</option>` : '';
+      sel.innerHTML = `<option value=""${staffWant ? '' : ' selected'}>담당 없음</option>${extra}`
+        + grp('이 반 담당 조교', list.filter(x => x.on_class)) + grp('조교', list.filter(x => !x.on_class && x.role === 'ta')) + grp('선생님', list.filter(x => !x.on_class && x.role !== 'ta'));
+    };
+    f.staff.addEventListener('change', () => { staffWant = f.staff.value; });
+    f.cls.addEventListener('change', drawStaff);
+    drawStaff();
     if (!isAdmin && !mine.length) { f.querySelector('#cf-msg').textContent = '담당 반이 없어서 만들 수 없어요.'; }
     f.addEventListener('submit', async e => {
       e.preventDefault();
