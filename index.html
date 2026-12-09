@@ -303,6 +303,7 @@ label.btn{cursor:pointer}
 .ent td[data-s]{font-weight:600;font-size:17px}
 .marks{display:flex;flex-wrap:wrap;gap:2px;margin-top:5px}
 .marks i{width:8px;height:8px;border-radius:2px;background:var(--hair)}
+.marks i:nth-child(5n):not(:last-child){margin-right:6px}
 .marks i.o{background:var(--accent)}
 .marks i.x{background:var(--danger)}
 .marks i.f{outline:2px solid #ff8a00;outline-offset:1px}
@@ -1881,6 +1882,27 @@ function parseAns(str, n) {
   if (n != null) { a = a.slice(0, n); while (a.length < n) a.push(''); }
   return a;
 }
+/* 답 칸: 치는 대로 다섯 개씩 띄워 보여 줘요 (쉼표로 쓰면 그대로 둬요). 커서는 친 글자 기준으로 제자리에. */
+function groupAns(s) {
+  const tk = [];
+  for (const ch of String(s).replace(/\s/g, '')) { if (ch === '|' || (tk.length && tk[tk.length - 1].endsWith('|'))) { if (tk.length) tk[tk.length - 1] += ch; else tk.push(ch); } else tk.push(ch); }
+  return tk.map((x, i) => (i && i % 5 === 0 ? ' ' : '') + x).join('');
+}
+function fmtAnsInput(el) {
+  if (el.value.includes(',')) return;
+  const v = el.value, caret = el.selectionStart ?? v.length, k = v.slice(0, caret).replace(/\s/g, '').length, nv = groupAns(v);
+  if (nv === v) return;
+  let pos = 0, seen = 0; while (pos < nv.length && seen < k) { if (!/\s/.test(nv[pos])) seen++; pos++; }
+  el.value = nv; if (document.activeElement === el) el.setSelectionRange(pos, pos);
+}
+const isAnsBox = el => el?.matches?.('input[data-ans], input[data-ans5]');
+document.addEventListener('input', e => { if (isAnsBox(e.target) && !e.isComposing) fmtAnsInput(e.target); }, true);
+document.addEventListener('keydown', e => {   /* 자동으로 넣은 띄어쓰기는 지울 때 건너뛰기 */
+  const el = e.target; if (!isAnsBox(el) || el.value.includes(',') || el.selectionStart !== el.selectionEnd) return;
+  const p = el.selectionStart;
+  if (e.key === 'Backspace' && p > 1 && el.value[p - 1] === ' ') el.setSelectionRange(p - 1, p - 1);
+  if (e.key === 'Delete' && el.value[p] === ' ') el.setSelectionRange(p + 1, p + 1);
+}, true);
 const oneCh = x => /^[^|]?$|^[^|](\|[^|])+$/.test(String(x));
 const ansText = a => (a || []).every(oneCh) ? (a || []).map(x => x || '.').join('').replace(/\.+$/, '').replace(/(.{5})(?=.)/g, '$1 ') : (a || []).map(x => x || '.').join(', ');
 const isRight = (key, a) => a !== '' && String(key || '').split('|').includes(String(a));
@@ -2242,7 +2264,7 @@ async function testsView(main, editId, extra) {
       <div class="row"><label class="f" style="grid-column:span 2">시험지 이름<input name="title" required value="${esc(x?.title || '')}" placeholder="예: 화학반응의 세계 복습 Test 4주차"></label>
         <div class="f"><span>과목</span><input type="hidden" name="subject" value="${esc(x?.subject || '')}"></div>
         <label class="f">문항 수<input name="n" type="number" min="1" max="100" value="${st.n}"></label></div>
-      <div class="row" style="margin-top:14px"><label class="f" style="grid-column:span 3">정답 한 번에 넣기 <input name="quick" class="mono" placeholder="예: 31425 24135 … (띄어쓰기는 무시해요. 두 자리 답이 있으면 쉼표로, 복수 정답은 2|4)" autocomplete="off"></label>
+      <div class="row" style="margin-top:14px"><label class="f" style="grid-column:span 3">정답 한 번에 넣기 <input name="quick" class="mono" data-ans5 placeholder="예: 31425 24135 … (띄어쓰기는 무시해요. 두 자리 답이 있으면 쉼표로, 복수 정답은 2|4)" autocomplete="off"></label>
         <label class="f">객관식 선지<select name="choices">${[4, 5].map(c => `<option${c === st.choices ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
       <div class="bar" style="margin-top:10px"><button type="button" class="btn sm" id="tf-mat">${ico('down')}자료(답지)에서 정답 불러오기</button><span class="help">자료 목록에 올린 시험지·해설 파일에서 찾은 정답을 채워요.</span></div>
       ${src ? `<div class="ak-src" role="status"><p><b>'${esc(src.m.title)}'</b>에서 정답 ${auto.size}문항을 찾아 채웠어요${cands[src.idx]?.how ? ` (${esc(cands[src.idx].how)})` : ''}. 파란 칸이 자동으로 넣은 답이에요. 원본과 한 번 비교하고, 빈 칸(서술형 등)은 직접 넣은 뒤 저장해 주세요.</p>
