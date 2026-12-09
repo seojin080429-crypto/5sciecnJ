@@ -113,3 +113,8 @@
 - 자동 체크: 출결 = 수강생 전원 기록, 숙제 검사 = 출석한 학생 수만큼 숙제 기록, 채점 = 그날 회차 전부 결과 있음, 문자 발송 = 그날 그 반 발송 1건 이상. 할 일 창·수업 관리 카드를 열 때 계산해 체크(해제는 자동으로 안 함).
 - 수업 관리에 '이 수업 할 일' 카드(#lesson-todo), 기록 내보내기 '할 일' 시트, 튜토리얼 단계 추가.
 - 검증: PGlite로 035 권한(조교 담당 반만, 즐겨찾기 쓰기 관리자만, 끝낸 사람 위조 불가, 비담당 auto_status null), Playwright 가짜 API로 관리자·조교, 라이트·다크·390px. 운영 로그인 확인은 안 함.
+
+## 앱 인라인 스타일·새 클리닉 창·투표 알림톡 (Claude, 2026-12-09, v0.1.56)
+- 원인: Tauri가 style-src에 nonce를 넣어 'unsafe-inline'이 무시됨 → 앱에서 모든 style="..." 속성(예: .row 열 너비, 버튼 오른쪽 정렬)이 막혀 있었음. tauri.conf.json security.dangerousDisableAssetCspModification: ["style-src"]로 style-src만 Tauri 수정 끔. 앱 빌드 결과로 확인 필요.
+- 새 클리닉 창: .row.cf-when(2fr 1fr 1fr)·cf-more 클래스, 시작·끝은 halfHours() 30분 select.
+- 투표 알림톡: ALIM_TPL '클리닉 참여 투표' → app 'clinicvote'. sendPanel이 /templates에서 승인 확인 후 channel ata(변수 지점·수업명·학생명·클리닉날짜·시간대·투표링크(https:// 뺀 주소), 버튼 https://#{투표링크}), 없으면 문자. 검수 신청안 /mnt/project-files/alimtalk/클리닉참여투표_검수신청.md, sms-server/alimtalk-templates.mjs에도 추가.
