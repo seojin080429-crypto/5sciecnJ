@@ -72,3 +72,9 @@
 - 휴대폰(640px 미만)은 아래 시트, 칸에 'N주차'가 작게 보여요.
 - 월말 종합 평가(#sms monthly, 달 단위)와 수업 종합 리포트(하루)는 그대로 둬요.
 - 검증: JS 구문, Playwright 가짜 API로 PC·다크·390px에서 반 선택→기간 고르기→리포트 다시 집계. 실제 운영 데이터·설치 앱 확인은 아직.
+
+## 학부모 링크 주소 이전 (Claude, 2026-12-09, v0.1.50)
+- 학부모 링크(?r 수업 리포트, ?m 월간 리포트, ?clinic 클리닉 투표)는 `index.html`의 `PUBLIC_BASE` = https://5cience-report.up.railway.app/ 로 만들어요. 웹(github.io)·앱(tauri.localhost) 어디서 만들어도 같은 주소. `desktop/prepare.mjs`는 이제 주소를 바꾸지 않고 정의만 확인해요.
+- Railway 서비스 `report`(저장소 루트에서 `report-server/Dockerfile` 빌드, 루트 index.html을 그대로 서빙, Referrer-Policy no-referrer). 감시 경로 index.html·report-server/**. 테스트 `node --test report-server/test.mjs`.
+- 예전 github.io 링크는 index.html 맨 앞 스크립트가 ?r/?m/?clinic 이 있으면 새 주소로 넘겨요(GitHub Pages는 계속 켜 둬야 함).
+- 알림톡 버튼은 `https://#{리포트링크}`라 도메인 제약 없음. 앱 CSP 변경 불필요(새 주소는 화면만, API는 그대로 api 서비스).

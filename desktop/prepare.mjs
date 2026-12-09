@@ -3,12 +3,8 @@ const root = new URL('../index.html', import.meta.url);
 const dist = new URL('./dist/', import.meta.url);
 await mkdir(dist,{recursive:true});
 let html = await readFile(root,'utf8');
-const old = "const reportUrl = tok => location.origin + location.pathname + '?r=' + tok;";
-if (!html.includes(old)) throw new Error('Report URL definition changed; verify public report links.');
-html = html.replace(old, "const reportUrl = tok => 'https://seojin080429-crypto.github.io/5sciecnJ/?r=' + encodeURIComponent(tok);");
-const oldM = "const monthUrl = tok => location.origin + location.pathname + '?m=' + tok;";
-if (!html.includes(oldM)) throw new Error('Monthly report URL definition changed; verify public report links.');
-html = html.replace(oldM, "const monthUrl = tok => 'https://seojin080429-crypto.github.io/5sciecnJ/?m=' + encodeURIComponent(tok);");
+// 학부모 링크(?r ?m ?clinic)는 index.html 의 PUBLIC_BASE(Railway 리포트 서버)로 만들어요. 앱(tauri.localhost)에서도 같은 주소가 나오는지 확인
+if (!/const PUBLIC_BASE = 'https:\/\/[^']+\/';/.test(html) || !html.includes("const reportUrl = tok => PUBLIC_BASE") || !html.includes("const monthUrl = tok => PUBLIC_BASE")) throw new Error('Public report URL definition changed; verify parent report links.');
 await writeFile(new URL('index.html',dist),html);
 
 /* Generate a small Windows ICO (32x32, BGRA DIB) without binary dependencies. */

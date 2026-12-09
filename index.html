@@ -6,6 +6,10 @@
 <meta name="theme-color" content="#030710">
 <title>오준석T 운영실</title>
 <script>
+/* 예전에 보낸 깃허브 주소 리포트 링크(?r ?m ?clinic)는 새 리포트 주소로 넘겨요 */
+(function(){try{if(/\.github\.io$/i.test(location.hostname)&&/[?&](r|m|clinic)=/.test(location.search))location.replace('https://5cience-report.up.railway.app/'+location.search+location.hash);}catch(e){}})();
+</script>
+<script>
 /* 첫 화면이 깜빡이지 않게, 그리기 전에 라이트/다크를 먼저 정해요 */
 (function(){try{var t=localStorage.getItem('ops-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}})();
 </script>
@@ -3271,9 +3275,11 @@ async function homeDashboard(el) {
    - 관리자: #sms → 회차 고르기 → 학생별 문자 보내기·복사
    ========================================================= */
 const REPORT_TOKEN = (new URLSearchParams(location.search).get('r') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
-const reportUrl = tok => location.origin + location.pathname + '?r=' + tok;
+/* 학부모에게 보내는 링크 주소: Railway 리포트 서버 (깃허브 주소가 보이지 않게) */
+const PUBLIC_BASE = 'https://5cience-report.up.railway.app/';
+const reportUrl = tok => PUBLIC_BASE + '?r=' + encodeURIComponent(tok);
 const MONTH_TOKEN = (new URLSearchParams(location.search).get('m') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
-const monthUrl = tok => location.origin + location.pathname + '?m=' + tok;
+const monthUrl = tok => PUBLIC_BASE + '?m=' + encodeURIComponent(tok);
 const nextMonth = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 const prevMonth = ym => { let [y, m] = ym.split('-').map(Number); m--; if (m < 1) { m = 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; };
 /* 여러 줄 입력 창 (코멘트 등) */
@@ -3297,7 +3303,7 @@ function textDialog({ title, text = '', value = '', ok = '저장' }) {
 const HW_ST = { good: ['양호', 'var(--ok)'], poor: ['미흡', '#e0912b'], missing: ['미제출', 'var(--danger)'] };
 const hwSt = h => h.status || (h.completed ? 'good' : 'missing');
 const CLINIC_VOTE_TOKEN = (new URLSearchParams(location.search).get('clinic') || '').match(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] || '';
-const clinicVoteUrl = token => 'https://seojin080429-crypto.github.io/5sciecnJ/?clinic=' + encodeURIComponent(token);
+const clinicVoteUrl = token => PUBLIC_BASE + '?clinic=' + encodeURIComponent(token);
 
 async function clinicVotePage() {
   document.title = '클리닉 참여 투표 · 5CIENCE';
