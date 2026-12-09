@@ -119,3 +119,10 @@
 - 새 클리닉 창: .row.cf-when(2fr 1fr 1fr)·cf-more 클래스, 시작·끝은 halfHours() 30분 select.
 - 투표 알림톡: ALIM_TPL '클리닉 참여 투표' → app 'clinicvote'. sendPanel이 /templates에서 승인 확인 후 channel ata(변수 지점·수업명·학생명·클리닉날짜·시간대·투표링크(https:// 뺀 주소), 버튼 https://#{투표링크}), 없으면 문자. 검수 신청안 /mnt/project-files/alimtalk/클리닉참여투표_검수신청.md, sms-server/alimtalk-templates.mjs에도 추가.
 - (v0.1.57, DB 036) 새 클리닉 '담당' = select. clinic_staff_choices(cid) 이름·역할·이 반 담당 여부만(직원 누구나), 이 반 담당 조교 → 조교 → 선생님 순. 저장은 기존 staff_name 텍스트. 집계 문자 수신자 미리 체크는 staff_name=profiles.name 매칭.
+
+## 첫 로그인 비밀번호 변경 강제 (Claude, 2026-12-09, v0.1.58, DB 037)
+- 원인: 화면의 변경 창(showInitialPasswordGate)과 011 SQL은 있었지만 011이 옛 Supabase에 적용된 적이 없고 Railway 기준점(018)으로 '적용됨' 처리돼 DB에 함수가 없었어요. boot()는 함수가 없으면(PGRST202) 조용히 넘어가서 창이 한 번도 안 떴어요.
+- 037_force_password_change.sql이 비밀번호 부분만 다시 만들어요: 표시는 auth.users.raw_app_meta_data.ops_initial_password(본인이 못 고침). admin_set_password(계정 만들기·초기화)가 켜고, 본인이 로그인 서버로 비밀번호를 바꾸면 트리거가 지워요. 비밀번호가 아직 1234인 예전 계정도 바꾸게 해요(ops_needs_new_password). admin_password_pending()은 관리자 목록의 '비번 변경 전' 표시용.
+- 새 비밀번호 규칙: 6자 이상(로그인 서버 최소), 1234·본인 번호·같은 숫자 반복·연속 숫자 금지, 지금 비밀번호와 같으면 서버가 거부. 관리자가 정하는 임시 비밀번호는 예전처럼 4자 이상.
+- 막는 곳은 앱 화면(boot에서 변경 전엔 shell을 안 그림). API 자체를 막지는 않아요.
+- 검증: PGlite로 037(기존 1234 계정, 초기화 후 표시, 본인 변경 후 해제, 관리자/조교/anon 권한, 재실행), Playwright로 변경 창 규칙·오류 문구(390px 라이트). 운영 Railway 적용 로그·실제 로그인 확인은 배포 후.

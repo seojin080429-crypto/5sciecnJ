@@ -1135,15 +1135,15 @@ function showGate(msg) {
 }
 
 /* 첫 로그인 또는 관리자 초기화 후 비밀번호 변경 */
-let passwordGateActive = false;
-function showInitialPasswordGate() {
-  passwordGateActive = true;
+let passwordGateActive = false, ME_PHONE = '';
+function showInitialPasswordGate(phone) {
+  passwordGateActive = true; ME_PHONE = digits(phone || '');
   app.innerHTML = `<div class="gate"><div class="gate-card">
     ${logoImg('5CIENCE 오준석T', 'gate-logo')}
     <h1 class="gate-title">비밀번호 변경</h1>
-    <p class="gate-sub">임시 비밀번호로 로그인했어요. 계정을 안전하게 사용하려면 새 비밀번호를 설정해 주세요.</p>
+    <p class="gate-sub">임시 비밀번호로 로그인했어요. 새 비밀번호로 바꿔야 운영실을 쓸 수 있어요. 다음부터는 새 비밀번호로 로그인해요.</p>
     <form id="initial-pw-form" novalidate>
-      <label class="fld">새 비밀번호<input name="next" type="password" autocomplete="new-password" minlength="8" required placeholder="8자 이상"></label>
+      <label class="fld">새 비밀번호<input name="next" type="password" autocomplete="new-password" minlength="6" required placeholder="6자 이상"></label>
       <label class="fld">새 비밀번호 확인<input name="confirm" type="password" autocomplete="new-password" required></label>
       <button class="go" type="submit">비밀번호 변경</button>
       <p class="err" role="alert"></p>
@@ -1155,12 +1155,13 @@ function showInitialPasswordGate() {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const pw = f.elements.next.value;
-    if (pw.length < 8 || !pw.trim()) { err.textContent = '새 비밀번호는 8자 이상으로 설정해 주세요.'; return; }
+    if (pw.length < 6 || !pw.trim()) { err.textContent = '새 비밀번호는 6자 이상으로 정해 주세요.'; return; }
+    if (pw === TEMP_PW || /^(\d)\1+$/.test(pw) || '0123456789'.includes(pw) || (ME_PHONE && digits(pw) === ME_PHONE && /^\d+$/.test(pw))) { err.textContent = '임시 비밀번호·휴대폰 번호·같은 숫자 반복·123456 같은 연속 숫자는 쓸 수 없어요.'; return; }
     if (pw !== f.elements.confirm.value) { err.textContent = '새 비밀번호가 서로 일치하지 않아요.'; return; }
     go.disabled = true; err.textContent = ''; go.textContent = '변경 중…';
     try {
       const { error } = await sb.auth.updateUser({ password: pw });
-      if (error) throw error;
+      if (error) throw new Error(/same|different/i.test(error.code + ' ' + error.message) ? '지금 비밀번호와 다른 비밀번호로 정해 주세요.' : /weak|short|length|characters/i.test(error.code + ' ' + error.message) ? '비밀번호가 너무 짧거나 쉬워요. 6자 이상으로 정해 주세요.' : '비밀번호를 바꾸지 못했어요: ' + error.message);
       const { data, error: checkError } = await sb.rpc('must_change_initial_password');
       if (checkError || data !== false) throw new Error('변경 상태를 확인하지 못했어요. 다시 로그인해 주세요.');
       const { data: auth } = await sb.auth.getSession();
@@ -2082,13 +2083,15 @@ function classChips(name, selected) {
 const ADMIN_HEAD = () => chapHead('관리자', '', '계정과 권한', '계정을 만들고 지우고, 역할과 담당 반을 정하고, 비밀번호를 초기화해요.', true);
 async function adminView(main) {
   main.innerHTML = ADMIN_HEAD() + '<p class="empty">불러오는 중…</p>';
-  const [p, cs, br, cl] = await Promise.all([
+  const [p, cs, br, cl, pend] = await Promise.all([
     sb.from('profiles').select('*').order('created_at'),
     sb.from('class_staff').select('*'),
     sb.from('branches').select('*').order('sort'),
     sb.from('classes').select('*').eq('active', true).order('sort'),
+    sb.rpc('admin_password_pending'),   // 037: 아직 새 비밀번호로 안 바꾼 계정
   ]);
   if (p.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + p.error.message; return; }
+  const pwPending = new Set(pend.error ? [] : (pend.data || []).map(x => typeof x === 'string' ? x : Object.values(x)[0]));
   BRANCHES = br.data || []; CLASSES = cl.data || [];
   const users = p.data || [];
   const byUser = {}; (cs.data || []).forEach(r => (byUser[r.user_id] ||= []).push(r.class_id));
@@ -2098,7 +2101,7 @@ async function adminView(main) {
     const self = u.id === ME.id;
     return `<tr data-id="${u.id}"${u.active ? '' : ' class="off"'}>
       <td class="who"><b>${esc(u.name || '(이름 없음)')}${self ? ' <span class="pill">나</span>' : ''}</b><small>${esc(fmtPhone(u.phone || ''))}</small></td>
-      <td>${self ? '<span class="pill admin">관리자</span>' : `<select data-role aria-label="${esc(nm(u))} 역할"><option value="ta"${u.role === 'ta' ? ' selected' : ''}>조교</option><option value="admin"${u.role === 'admin' ? ' selected' : ''}>관리자</option></select>`}${u.active ? '' : ' <span class="pill off">꺼짐</span>'}</td>
+      <td>${self ? '<span class="pill admin">관리자</span>' : `<select data-role aria-label="${esc(nm(u))} 역할"><option value="ta"${u.role === 'ta' ? ' selected' : ''}>조교</option><option value="admin"${u.role === 'admin' ? ' selected' : ''}>관리자</option></select>`}${u.active ? '' : ' <span class="pill off">꺼짐</span>'}${pwPending.has(u.id) ? ' <span class="pill" title="임시 비밀번호 상태예요. 다음 로그인 때 새 비밀번호로 바꿔야 해요.">비번 변경 전</span>' : ''}</td>
       <td class="cls">${u.role === 'admin' ? '전체' : esc((byUser[u.id] || []).map(cname).join(', ') || '배정 없음')}</td>
       <td><div class="acts">${self ? '' : `${u.role === 'ta' ? '<button class="btn sm" data-a="cls">반 배정</button>' : ''}
         <button class="btn sm" data-a="pw">비밀번호 초기화</button>
@@ -2131,7 +2134,7 @@ async function adminView(main) {
     try {
       await callAdmin({ action: 'create', name, phone: d, password: pw, role: f.role.value,
         classes: f.role.value === 'admin' ? [] : [...f.querySelectorAll('input[name=cls]:checked')].map(x => x.value) });
-      toast(`${name} 계정을 만들었어요${pw === TEMP_PW ? ' (비밀번호 1234)' : ''}`, 3600); adminView(main);
+      toast(`${name} 계정을 만들었어요${pw === TEMP_PW ? ' (비밀번호 1234)' : ''}. 첫 로그인 때 새 비밀번호로 바꾸게 돼요.`, 4200); adminView(main);
     } catch (x) { msg(x.message, 'bad'); go.disabled = false; }
   });
 
@@ -2151,7 +2154,7 @@ async function adminView(main) {
       if (b.dataset.a === 'pw') {
         const pw = await dialog({ title: '비밀번호 초기화', text: `${nm(u)}님의 비밀번호를 임시 비밀번호로 바꿔요. 그대로 두면 ${TEMP_PW}이에요.`, input: { label: '새 비밀번호', value: TEMP_PW }, ok: '초기화' });
         if (pw == null) return; if (pw.length < 4) { toast('4자 이상으로 정해 주세요'); return; }
-        await callAdmin({ action: 'password', user_id: id, password: pw }); toast(`비밀번호를 ${pw === TEMP_PW ? TEMP_PW + '로 ' : ''}초기화했어요. 조교에게 알려 주세요.`, 3600);
+        await callAdmin({ action: 'password', user_id: id, password: pw }); toast(`비밀번호를 ${pw === TEMP_PW ? TEMP_PW + '로 ' : ''}초기화했어요. 조교에게 알려 주세요. 다음 로그인 때 새 비밀번호로 바꾸게 돼요.`, 4200); adminView(main);
       }
       if (b.dataset.a === 'act') {
         if (u.active && !await dialog({ title: '계정 끄기', text: `${nm(u)}님은 로그인할 수 없게 돼요. 기록은 그대로 남아요.`, ok: '끄기', danger: true })) return;
@@ -6395,7 +6398,7 @@ async function boot(session) {
   ME = data || null;
   if (!ME || !ME.active) { GATE_MSG = ME ? '꺼진 계정이에요. 선생님께 문의해 주세요.' : '계정 정보를 찾지 못했어요.'; ME = null; await sb.auth.signOut(); return; }
   const check = await sb.rpc('must_change_initial_password');
-  if (!check.error && check.data === true) { ME = null; showInitialPasswordGate(); return; }
+  if (!check.error && check.data === true) { const ph = ME.phone; ME = null; showInitialPasswordGate(ph); return; }
   { const mt = await sb.rpc('is_materials_teacher'); ME._mt = !mt.error && mt.data === true; }
   if (check.error && !['PGRST202','42883'].includes(check.error.code)) {
     ME = null; GATE_MSG = '계정 보안 상태를 확인하지 못했어요. 다시 로그인해 주세요.'; await sb.auth.signOut(); return;
