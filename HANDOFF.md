@@ -64,4 +64,4 @@
 - 저장: 휴대폰은 공유 시트(navigator.share files) → 안 되면 a[download] → 미리보기 사진 길게 눌러 저장 안내. 카카오톡 인앱은 'kakaotalk://web/openExternal'로 다른 브라우저 열기 버튼.
 - 031_report_image.sql: get_report_lesson(token)(그날 출결·숙제·수업 기록·학생 피드백/목표·지난 목표, 같은 시험지 전체 평균), get_monthly_extra(token)(그달 학습 목표 완료 수). anon 실행. 031이 없으면 get_report_extra로 대신해요.
 - 없는 데이터: 약점 문제 '본문'(문제은행 없음) → 틀린 문항 번호·내 답/정답·반 정답률·같은 단원 누적 오답으로 대신. '잘한 점/보완할 점'은 단원별 정오로 자동 문장. 목표가 없으면 오답 기반 추천 목표.
-- 검증: JS 구문, Playwright 가짜 데이터(PC·아이폰 카카오 UA·다크·결시·031 없음·빈 월), PGlite로 031 함수·재실행·anon 권한. 실제 휴대폰·카카오톡 저장, Railway 031 적용 로그 확인은 아직.
+- 검증: JS 구문, Playwright 가짜 데이터(PC·아이폰 카카오 UA·다크·결시·031 없음·빈 월), PGlite로 031 함수·재실행·anon 권한. Railway 031 적용 완료 로그 확인(2026-12-09 21:19 KST, 커밋 1e46c7d). 실제 휴대폰·카카오톡 저장 확인은 아직.
