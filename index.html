@@ -3610,7 +3610,7 @@ async function smsView(main, rid) {
       <section class="card"><h2 class="h2"><span class="step num">4</span>보내기 <small id="nsum"></small></h2>
         <div class="sendbox" id="sendbox"><div class="sb-st" id="sbst"><span class="pill">발송 서버 확인 중…</span></div>
           <div class="sb-row"><div class="seg sb-seg" id="nchan" role="radiogroup" aria-label="보내는 방법"><label class="seg-opt"><input type="radio" name="nchan" value="ata" checked><span>알림톡 <small>안 되면 문자</small></span></label><label class="seg-opt"><input type="radio" name="nchan" value="sms"><span>문자만</span></label></div>
-            <button type="button" class="btn solid" id="nsend" disabled>한 번에 보내기</button><button type="button" class="btn sm" id="nchk" hidden>결과 확인</button></div>
+            <button type="button" class="btn solid" id="nsend" disabled>한 번에 보내기</button><button type="button" class="btn sm" id="nrev" hidden>알림톡 검수 신청</button><button type="button" class="btn sm" id="nchk" hidden>결과 확인</button></div>
           <p class="help" id="sbhelp"></p></div>
         <p class="help" style="margin:14px 0 12px">${/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? "한 명씩 보내려면 '문자'를 누르세요. 번호와 내용이 채워진 채 문자 앱이 열려요." : "한 명씩 직접 보내려면 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요."}</p>
         <div class="bar" style="margin:0 0 10px;justify-content:flex-end"><button class="btn sm" id="ncopy">전체 문구 복사</button></div>
@@ -3876,6 +3876,9 @@ async function smsView(main, rid) {
     btn.disabled = !live || st.busy || !n;
     btn.textContent = st.busy ? '보내는 중…' : `${n ? n + '건 ' : ''}한 번에 보내기`;
     $('nchk').hidden = !st.groups.length;
+    const unapproved = NOTICE_TPL.filter(x => x.id !== 'free' && !mcfg.tpl?.[x.id]?.templateId).length;
+    $('nrev').hidden = !(h.state === 'ready' || h.state === 'incomplete' && h.senderRegistered === false) || !unapproved;
+    $('nrev').textContent = `알림톡 검수 신청 · 미승인 ${unapproved}개`;
   }
   async function refreshHealth() {
     st.health = { state: 'check' }; drawSend(); st.health = await msgHealth(mcfg);
@@ -3933,6 +3936,22 @@ async function smsView(main, rid) {
     if (pending && again > 0) setTimeout(() => checkStatus(again - 1), 60000);
   }
   $('nchk').onclick = () => checkStatus(0);
+  /* 알림톡 템플릿 검수 신청: 발송 서버가 솔라피에 템플릿을 만들고 카카오 검수를 요청해요 (sms-server/alimtalk-templates.mjs) */
+  $('nrev').onclick = async () => {
+    const b = $('nrev'); b.disabled = true;
+    let list;
+    try { list = (await msgFetch(mcfg, '/templates/review')).templates || []; } catch (e) { b.disabled = false; return toast('검수 상태를 불러오지 못했어요: ' + e.message, 5000); }
+    b.disabled = false; if (!ok()) return;
+    const todo = list.filter(x => !['APPROVED', 'INSPECTING'].includes(x.status));
+    const lines = list.map(x => `· ${x.name}: ${x.label}${x.reason ? ` (${x.reason})` : ''}`).join('\n');
+    if (!todo.length) return dialog({ title: '알림톡 템플릿 검수 상태', text: lines + '\n\n모두 승인됐거나 검수 중이에요. 승인되면 앱이 알아서 알림톡으로 보내요.', ok: '확인' });
+    if (!await dialog({ title: '알림톡 템플릿 검수 신청', text: `${lines}\n\n${todo.map(x => x.name).join(', ')} ${todo.length}개를 카카오에 검수 요청할까요? 승인은 보통 영업일 1~3일 걸리고, 승인되면 앱이 알아서 알림톡으로 보내요.`, ok: '신청하기' })) return;
+    b.disabled = true; b.textContent = '신청하는 중…';
+    try { const r = (await msgFetch(mcfg, '/templates/review', {})).templates || [];
+      if (ok()) dialog({ title: '검수 신청 결과', text: r.map(x => `· ${x.name}: ${x.action === '그대로' ? x.label : x.action === '신청함' || /새로 신청/.test(x.action) ? '검수 요청함' : '실패 - ' + x.action}`).join('\n'), ok: '확인' }); }
+    catch (e) { toast('검수 신청을 하지 못했어요: ' + e.message, 6000); }
+    if (ok()) { b.disabled = false; drawSend(); }
+  };
   refreshHealth();
   if (st.cls) await loadClass(); else { drawFields(); redraw(); }
 }

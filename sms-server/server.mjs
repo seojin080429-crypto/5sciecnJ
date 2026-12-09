@@ -20,6 +20,7 @@
 //   GET  /status?groupId=G4V…    → 보낸 묶음의 건별 결과(성공·실패·문자 대체)
 import { createServer } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
+import { TEMPLATES } from './alimtalk-templates.mjs';
 
 const env = k => (process.env[k] || '').trim();
 const CFG = {
@@ -54,7 +55,7 @@ async function solapi(method, path, body) {
 function explainSolapi(code, msg) {
   if (/IP/i.test(code || '') || /허용되지 않은 IP|not allowed ip|whitelist/i.test(msg)) return `솔라피가 이 서버 IP를 막았어요. 솔라피 API 키의 허용 IP에 Railway 고정 IP를 넣어 주세요. (${msg})`;
   if (/InvalidApiKey|Unauthorized|SignatureDoesNotMatch/i.test(code || '')) return `솔라피 API 키·시크릿이 맞지 않아요. (${msg})`;
-  if (/Forbidden|Permission/i.test(code || '')) return `이 API 키에 필요한 권한이 없어요. 키 권한에 '메시지 발송'과 '조회'를 켜 주세요. (${msg})`;
+  if (/Forbidden|Permission/i.test(code || '')) return `이 API 키에 이 작업 권한이 없어요. 솔라피 > 개발 > API Key > 권한에서 필요한 권한(발송·조회, 템플릿 신청이면 카카오 알림톡 템플릿 관리)을 켜 주세요. (${msg})`;
   return msg;
 }
 
@@ -219,6 +220,57 @@ async function status(groupId) {
   }) };
 }
 
+/* ---------- 알림톡 템플릿 검수 신청 (관리자가 앱에서 누를 때만) ----------
+   alimtalk-templates.mjs의 템플릿마다: 같은 이름이 없으면 만들고 검수 요청, 검수 전(PENDING)이면 검수 요청, 승인·검수 중이면 그대로 둬요.
+   키에 '카카오 템플릿 관리' 권한이 있어야 해요. */
+const KIND = { PENDING: '검수 전', INSPECTING: '검수 중', APPROVED: '승인됨', REJECTED: '반려됨' };
+async function listMyTemplates() {
+  const all = []; let startKey = '';
+  for (let i = 0; i < 10; i++) {
+    const q = new URLSearchParams({ limit: '100' }); if (CFG.pfId) q.set('channelId', CFG.pfId); if (startKey) q.set('startKey', startKey);
+    const d = await solapi('GET', `/kakao/v2/templates?${q}`);
+    all.push(...(d.templateList || d.list || []));
+    if (!d.nextKey) break; startKey = d.nextKey;
+  }
+  return all;
+}
+async function educationCategory() {
+  if (env('SOLAPI_TEMPLATE_CATEGORY')) return env('SOLAPI_TEMPLATE_CATEGORY');
+  const d = await solapi('GET', '/kakao/v2/templates/categories');
+  const list = (Array.isArray(d) ? d : d.categories || d.list || []).flatMap(c => [c, ...(c.subCategories || c.children || [])]);
+  const pick = list.find(c => /학습|수강|교육/.test(c.name || '') && String(c.code || '').length >= 6) || list.find(c => /교육/.test(c.name || ''));
+  if (!pick) throw httpError(502, `교육 카테고리를 찾지 못했어요. 카테고리: ${list.slice(0, 30).map(c => `${c.code} ${c.name}`).join(', ')}`);
+  return pick.code;
+}
+async function templateStatus() {
+  const mine = await listMyTemplates();
+  return TEMPLATES.map(t => { const m = mine.filter(x => x.name === t.name).sort((a, b) => String(b.dateUpdated || '').localeCompare(String(a.dateUpdated || '')))[0];
+    return { name: t.name, templateId: m?.templateId || null, status: m?.status || 'NONE', label: m ? KIND[m.status] || m.status : '신청 안 함', reason: m?.comments?.slice?.(-1)?.[0]?.content || m?.rejectReason || '' }; });
+}
+async function applyTemplates() {
+  if (!CFG.pfId) throw httpError(400, '발송 서버에 카카오 채널(SOLAPI_PFID)이 없어요');
+  const mine = await listMyTemplates();
+  let category = null;
+  const out = [];
+  for (const t of TEMPLATES) {
+    const m = mine.find(x => x.name === t.name && x.status !== 'REJECTED') || mine.find(x => x.name === t.name);
+    try {
+      if (m && (m.status === 'APPROVED' || m.status === 'INSPECTING')) { out.push({ name: t.name, templateId: m.templateId, status: m.status, label: KIND[m.status], action: '그대로' }); continue; }
+      let id = m && m.status === 'PENDING' ? m.templateId : null;
+      if (!id) {
+        category ||= await educationCategory();
+        const body = { channelId: CFG.pfId, name: t.name, content: t.content, categoryCode: category, messageType: 'BA', emphasizeType: 'NONE' };
+        if (t.button) body.buttons = [{ buttonType: 'WL', buttonName: t.button, linkMo: 'https://#{리포트링크}', linkPc: 'https://#{리포트링크}' }];
+        const c = await solapi('POST', '/kakao/v2/templates', body); id = c.templateId;
+      }
+      await solapi('PUT', `/kakao/v2/templates/${encodeURIComponent(id)}/inspection`);
+      out.push({ name: t.name, templateId: id, status: 'INSPECTING', label: '검수 중', action: m?.status === 'REJECTED' ? '반려돼서 새로 신청' : '신청함' });
+    } catch (e) { out.push({ name: t.name, templateId: m?.templateId || null, status: 'ERROR', label: '신청 실패', action: e.message }); }
+  }
+  console.log('[템플릿 검수 신청]', JSON.stringify(out.map(x => [x.name, x.label, x.action])));
+  return out;
+}
+
 /* ---------- HTTP ---------- */
 function cors(req, res) {
   const o = req.headers.origin;
@@ -241,6 +293,14 @@ export const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return json(res, 200, await health());
+    if (req.method === 'GET' && url.pathname === '/templates/review') {
+      await requireAdmin(req); needReady(); if (!CFG.key) return json(res, 200, { templates: [] });
+      return json(res, 200, { templates: await templateStatus() });
+    }
+    if (req.method === 'POST' && url.pathname === '/templates/review') {
+      await requireAdmin(req); needReady(); if (!CFG.key) throw httpError(503, '솔라피 키가 없어요');
+      return json(res, 200, { templates: await applyTemplates() });
+    }
     if (req.method === 'GET' && url.pathname === '/templates') {
       await requireAdmin(req); needReady();
       if (CFG.dryRun && !CFG.key) return json(res, 200, { templates: [] });

@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
 
 const seen = [];
+const tpls = [{ templateId: 'T_OLD', name: '시험 결과 안내', status: 'APPROVED' }, { templateId: 'T_P', name: '과제 안내', status: 'PENDING' }];
 let senders = ['021234567'];
 const fake = createServer(async (req, res) => {
   let body = ''; for await (const c of req) body += c;
@@ -19,6 +20,10 @@ const fake = createServer(async (req, res) => {
       messageList: msgs.filter(m => m.to !== '01000000000').map((m, i) => ({ messageId: 'M' + i, statusCode: '2000', statusMessage: '정상 접수', customFields: m.customFields })) });
   }
   if (req.url.startsWith('/messages/v4/list')) { if (/limit=(\d+)/.exec(req.url)[1] > 500) return send(400, { errorCode: 'ValidationError', errorMessage: 'limit must not be greater than 500' }); return send(200, { messageList: { M0: { messageId: 'M0', to: '01012345678', type: 'ATA', statusCode: '4000', customFields: { ref: 'a' } }, M1: { messageId: 'M1', to: '01087654321', type: 'LMS', statusCode: '3059', statusMessage: '수신 거부', replacement: true, customFields: { ref: 'b' } } } }); }
+  if (req.url.startsWith('/kakao/v2/templates/categories')) return send(200, [{ code: '009', name: '교육', subCategories: [{ code: '009001', name: '수강/학습 안내' }] }]);
+  if (req.method === 'GET' && req.url.startsWith('/kakao/v2/templates?')) return send(200, { templateList: tpls });
+  if (req.method === 'POST' && req.url === '/kakao/v2/templates') { const b = JSON.parse(body); const t = { ...b, templateId: 'T_' + tpls.length, status: 'PENDING' }; tpls.push(t); return send(200, t); }
+  if (req.method === 'PUT' && /\/kakao\/v2\/templates\/[^/]+\/inspection$/.test(req.url)) { const id = decodeURIComponent(req.url.split('/')[4]); const t = tpls.find(x => x.templateId === id); if (t) t.status = 'INSPECTING'; return send(200, t || {}); }
   if (req.url === '/senderid/v1/numbers/active') return send(200, senders.map(phoneNumber => ({ phoneNumber, status: 'ACTIVE' })));
   if (req.url.startsWith('/kakao/v2/templates/sendable')) return send(200, [{ templateId: 'KA01TP1', name: '시험 결과', content: '#{이름} 학생 점수 #{점수}점', variables: [{ name: '이름' }, { name: '점수' }] }]);
   send(404, {});
@@ -115,4 +120,18 @@ test('발신번호가 솔라피에 없으면 준비 안 됨·보내기 막음', 
   senders = ['021234567']; resetSenderCache();
   const ok = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
   assert.equal(ok.status, 200);
+});
+
+test('알림톡 템플릿 검수 신청: 없으면 만들고 검수 요청, 승인된 건 그대로', async () => {
+  const { TEMPLATES } = await import('./alimtalk-templates.mjs');
+  const r = await (await call('/templates/review', { body: {} })).json();
+  assert.equal(r.templates.length, TEMPLATES.length);
+  const by = Object.fromEntries(r.templates.map(x => [x.name, x]));
+  assert.equal(by['시험 결과 안내'].action, '그대로');
+  assert.equal(by['과제 안내'].templateId, 'T_P'); assert.equal(by['과제 안내'].status, 'INSPECTING');
+  const made = tpls.find(x => x.name === '월말 종합 평가');
+  assert.equal(made.categoryCode, '009001'); assert.equal(made.channelId, 'KA01PFX'); assert.equal(made.buttons[0].linkMo, 'https://#{리포트링크}'); assert.equal(made.status, 'INSPECTING');
+  assert.ok(!/8610|9567/.test(JSON.stringify(tpls)));
+  const st = await (await call('/templates/review')).json();
+  assert.ok(st.templates.every(x => x.status === 'INSPECTING' || x.status === 'APPROVED'));
 });
