@@ -5124,11 +5124,12 @@ async function clinicView(main) {
     $('clist').innerHTML = days.map(d => `<section class="cln-day"><h2 class="cln-d"><span class="num">${fmtDay(d)}</span> ${wdOf(d)}요일${d === today() ? ' <span class="pill admin">오늘</span>' : ''}</h2>
       <div class="stack">${st.sessions.filter(s => s.day === d).map(card).join('')}</div></section>`).join('');
   }
-  function form(s) {
-    const opts = (isAdmin ? '<option value="">모든 반</option>' : '') + BRANCHES.map(b => { const cs = mine.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${s?.class_id === c.id ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('');
+  function form(s, preset, after) {
+    const ps = s || preset || null;
+    const opts = (isAdmin ? '<option value="">모든 반</option>' : '') + BRANCHES.map(b => { const cs = mine.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${ps?.class_id === c.id ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('');
     const v = modalBox(s ? '클리닉 수정' : '새 클리닉', `<form id="cf" class="stack" novalidate>
       <label class="f">반<select name="cls" data-cls>${opts}</select></label>
-      <div class="row" style="grid-template-columns:1.3fr 1fr 1fr"><label class="f">날짜<input type="date" name="day" value="${s?.day || today()}" required></label>
+      <div class="row" style="grid-template-columns:1.3fr 1fr 1fr"><label class="f">날짜<input type="date" name="day" value="${ps?.day || today()}" required></label>
         <label class="f">시작<input type="time" name="start" value="${hm(s?.start_time) || '18:00'}" required></label><label class="f">끝<input type="time" name="end" value="${hm(s?.end_time)}"></label></div>
       <label class="f">내용<input name="title" value="${esc(s?.title || '')}" placeholder="예: 3회차 오답 클리닉"></label>
       <div class="row" style="grid-template-columns:1.4fr 1fr .8fr"><label class="f">장소<input name="place" value="${esc(s?.place || '')}" placeholder="예: 3강의실"></label>
@@ -5149,7 +5150,7 @@ async function clinicView(main) {
       if (r.error) { m.textContent = r.error.message; m.className = 'msg bad'; return; }
       v.close(); toast(s ? '저장했어요' : '클리닉을 만들었어요');
       if (!s && row.day < today() && !st.past) { st.past = true; $('cpast').checked = true; }
-      load();
+      await load(); if (after) after(row);
     });
   }
   async function smsBox(s) {
@@ -5187,10 +5188,13 @@ async function clinicView(main) {
   $('cvotes').onclick = () => {
     if (!mine.length) return toast('담당 반이 없어요.');
     /* 반을 고르면 그 반의 가장 가까운 클리닉 날짜를 채워요 */
-    const nextDay = cid => st.sessions.filter(s => s.class_id === cid && s.day >= today()).map(s => s.day).sort()[0] || today();
+    const upcoming = cid => [...new Set(st.sessions.filter(s => (s.class_id === cid || !s.class_id) && s.day >= today()).map(s => s.day))].sort();
+    const nextDay = cid => upcoming(cid)[0] || today();
+    /* 처음에는 가장 가까운 클리닉이 있는 반을 골라 둬요 ('모든 반' 일정은 어느 반에나 들어가요) */
+    const first = (st.sessions.filter(s => s.day >= today() && mine.some(c => c.id === s.class_id)).sort((a, b) => a.day.localeCompare(b.day))[0]?.class_id) || mine[0].id;
     const pane = modalBox('클리닉 투표', `<div class="stack">
-      <label class="f">반<select name="cls" data-cls aria-label="클리닉 투표 반">${mine.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select></label>
-      <label class="f">클리닉 날짜<input type="date" name="day" value="${nextDay(mine[0].id)}"></label>
+      <label class="f">반<select name="cls" data-cls aria-label="클리닉 투표 반">${mine.map(c => `<option value="${esc(c.id)}"${c.id === first ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</select></label>
+      <label class="f">클리닉 날짜<input type="date" name="day" value="${nextDay(first)}"></label>
       <div class="bar">${isAdmin ? '<button class="btn solid" data-send>투표 링크 보내기</button>' : ''}<button class="btn" data-summary>시간대별 집계${isAdmin ? '·조교 문자' : ''}</button><button class="btn" data-create>학생별 링크 복사</button><button class="btn" data-x>닫기</button></div>
       <div data-output class="stack" aria-live="polite"></div></div>`);
     const cls = pane.querySelector('[name=cls]'), day = pane.querySelector('[name=day]'), output = pane.querySelector('[data-output]');
@@ -5203,7 +5207,7 @@ async function clinicView(main) {
     const controls = [...pane.querySelectorAll('[data-create], [data-summary], [data-send]')];
     const slotLine = s => `${hm(s.start_time)}${s.end_time ? '~' + hm(s.end_time) : ''} ${s.title || '클리닉'}${s.place ? ` (${s.place})` : ''}`;
     const daySlots = async (cid, date) => {
-      const { data, error } = await sb.from('clinic_sessions').select('id,title,start_time,end_time,place,staff_name').eq('class_id', cid).eq('day', date).order('start_time').order('id');
+      const { data, error } = await sb.from('clinic_sessions').select('id,title,start_time,end_time,place,staff_name').or(`class_id.eq."${cid}",class_id.is.null`).eq('day', date).order('start_time').order('id');
       if (error) throw error; return data || [];
     };
     const dayLabel = d => { const [, m, dd] = String(d).split('-'); return `${+m}월 ${+dd}일(${wdOf(d)})`; };
@@ -5343,6 +5347,16 @@ async function clinicView(main) {
       };
     }
 
+    /* 고른 날짜에 이 반 시간대가 없을 때: 다음 클리닉 날짜로 옮기거나 그 자리에서 시간대를 만들어요 */
+    function noSlots(cid, date, kind) {
+      const next = upcoming(cid).filter(d => d !== date).slice(0, 4);
+      output.innerHTML = `<p class="help">${esc(clsName(cid))} 반은 ${esc(fmtDay(date))}(${wdOf(date)})에 클리닉 시간대가 없어요. 투표는 시간대를 먼저 만들고 보내요.</p>
+        ${next.length ? `<div class="bar" style="flex-wrap:wrap"><span class="help">이 반의 다음 클리닉</span>${next.map(d => `<button type="button" class="btn sm" data-day="${d}">${esc(fmtDay(d))}(${wdOf(d)})</button>`).join('')}</div>` : ''}
+        ${canAdd(cid) ? '<div class="bar"><button type="button" class="btn solid" data-add-slot>이 날짜에 시간대 만들기</button></div>' : '<p class="help">담당 반이 아니라 시간대를 만들 수 없어요.</p>'}`;
+      output.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { day.value = b.dataset.day; run(kind); });
+      output.querySelector('[data-add-slot]')?.addEventListener('click', () => form(null, { class_id: cid, day: date }, () => { if (pane.isConnected && cls.value === cid) { day.value = date; run(kind); } }));
+    }
+    const canAdd = cid => isAdmin || mine.some(c => c.id === cid);
     const run = async kind => {
       const cid = cls.value, date = day.value;
       if (!cid || !date) { output.textContent = '반과 날짜를 골라 주세요.'; return; }
@@ -5350,6 +5364,7 @@ async function clinicView(main) {
       controls.forEach(b => { b.disabled = true; });
       output.textContent = '불러오는 중…';
       try {
+        if (!(await daySlots(cid, date)).length) { if (check()) noSlots(cid, date, kind); return; }
         if (kind === 'send') return await sendPanel(cid, date, check);
         if (kind === 'summary') return await summaryPanel(cid, date, check);
         const { data, error } = await sb.rpc('clinic_vote_links', { cid, vote_day: date });
