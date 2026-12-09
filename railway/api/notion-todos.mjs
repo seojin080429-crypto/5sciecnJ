@@ -92,7 +92,7 @@ export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = conso
   async function tick() {
     const dbId = await databaseId();
     const { rows } = await db.query(`
-      select t.*, c.name as class_name, b.name as branch_name, n.page_id,
+      select t.*, t.updated_at::text as updated_at_text, c.name as class_name, b.name as branch_name, n.page_id,
              case when t.per_person then (select string_agg(k.name || ' ' || to_char(k.done_at at time zone 'Asia/Seoul', 'HH24:MI'), ', ' order by k.done_at)
                from public.todo_checks k where k.todo_id = t.id) end as checks
         from public.todos t
@@ -109,8 +109,9 @@ export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = conso
         catch (e) { if (e.status === 404 || e.code === 'object_not_found') pageId = null; else throw e; }
       }
       if (!pageId) pageId = (await call('POST', '/pages', { parent: { database_id: dbId }, properties: props(t) })).id;
-      await db.query(`insert into ops.todo_notion(todo_id, page_id, synced_at) values ($1, $2, $3)
-        on conflict (todo_id) do update set page_id = excluded.page_id, synced_at = excluded.synced_at`, [t.id, pageId, t.updated_at]);
+      // 보낸 순간의 고친 시각을 DB 값 그대로(마이크로초까지) 기억해요. JS Date로 옮기면 밀리초로 잘려 매번 다시 보내요.
+      await db.query(`insert into ops.todo_notion(todo_id, page_id, synced_at) values ($1, $2, $3::text::timestamptz)
+        on conflict (todo_id) do update set page_id = excluded.page_id, synced_at = excluded.synced_at`, [t.id, pageId, t.updated_at_text]);
       sent++;
     }
     const { rows: orphans } = await db.query(`select n.todo_id, n.page_id from ops.todo_notion n
