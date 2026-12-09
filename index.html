@@ -970,6 +970,7 @@ const NAV = [
   ['exam',     '수업 준비',  '시험지 작업장',   'exam',   ['admin'],      0],
   ['sheets',   '수업 준비',  '양식 인쇄',       'print',  ['admin','ta'], 0],
   ['grades',   '수업 진행',  '반별 성적',       'grid',   ['admin','ta'], 1],
+  ['lessons',  '수업 진행',  '수업 관리',       'cal',    ['admin','ta'], 1],
   ['attend',   '수업 진행',  '출결',           'clock',  ['admin','ta'], 1],
   ['clinic',   '수업 진행',  '클리닉',         'cal',    ['admin','ta'], 1],
   ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 1],
@@ -1100,6 +1101,8 @@ function toggleNav(on) {
   if (!on && v) v.remove();
 }
 function route() {
+  if (lessonNavigationGuard && !lessonNavigationGuard()) return;
+  ++VIEW_SEQ;
   const [k, ...sub] = decodeURIComponent((location.hash || '#home').slice(1)).split('/');
   document.querySelectorAll('.rail a[href^="#"]').forEach(a => a.getAttribute('href') === '#' + k ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const me = document.querySelector('.gnav-me'); if (me) k === 'profile' ? me.setAttribute('aria-current', 'page') : me.removeAttribute('aria-current');
@@ -1120,6 +1123,7 @@ function route() {
   if (k === 'reports') return acadGuard(main,k,()=>monthlyReportView(main));
   if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0], sub[1]));
   if (k === 'units') return unitsView(main);
+  if (k === 'lessons') return acadGuard(main, k, () => lessonsView(main, sub[0], sub[1]));
   if (k === 'attend') return acadGuard(main, k, () => attGate(main, sub));
   if (k === 'clinic') return acadGuard(main, k, () => clinicGate(main));
   if (k === 'export') return acadGuard(main, k, () => exportView(main, sub[0]));
@@ -4760,6 +4764,136 @@ async function monthlyReportView(main){
   show();
 }
 
+
+/* ===== 수업 통합 관리 ===== */
+let lessonNavigationGuard = null;
+const lessonGoalLabels = { pending: '확인 전', done: '달성', partial: '일부 달성' };
+
+async function lessonsView(main, requestedClass, requestedDay) {
+  const alive = live();
+  const head = chapHead('수업 진행', '', '수업 관리', '');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  let classes;
+  try { classes = await myClasses(); }
+  catch { if (alive()) main.querySelector('.empty').textContent = '반 목록을 불러오지 못했어요.'; return; }
+  if (!alive()) return;
+  const selected = classes.find(c => c.id === requestedClass) || (!requestedClass ? classes[0] : null);
+  const currentDay = today();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay || '') ? new Date(requestedDay + 'T00:00:00Z') : null;
+  const day = parsed && !isNaN(parsed) && parsed.toISOString().slice(0, 10) === requestedDay ? requestedDay : currentDay;
+  const href = (id, date) => '#lessons/' + encodeURIComponent(id) + '/' + date;
+  const cid = selected?.id;
+  const week = cid ? weekOf(cid, day) : null;
+  const pageHash = location.hash;
+  main.innerHTML = head + `<section class="card stack">
+    <div class="row two">
+      <label class="f">반<select data-cls id="lesson-class"><option value="" disabled${cid ? '' : ' selected'}>반을 선택해 주세요</option>${classes.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</select></label>
+      <label class="f">수업 날짜<input type="date" id="lesson-day" value="${day}"${cid ? '' : ' disabled'}></label>
+    </div>
+    ${cid ? `<div class="bar"><a class="btn sm" href="${href(cid, addDays(day, -7))}">지난주</a><a class="btn sm" href="${href(cid, currentDay)}">오늘</a><a class="btn sm" href="${href(cid, addDays(day, 7))}">다음 주</a><span class="tag">${day === currentDay ? '오늘 수업' : day < currentDay ? '지난 날짜' : '예정 날짜'}${week ? ' · ' + week + '주차' : ''}</span></div>` : ''}
+  </section><div id="lesson-body" class="stack"><p class="empty">${cid ? '불러오는 중…' : classes.length ? '볼 수 있는 반을 선택해 주세요.' : '담당 반이 없어요.'}</p></div>`;
+  const classInput = main.querySelector('#lesson-class'), dayInput = main.querySelector('#lesson-day');
+  classInput.onchange = () => { location.hash = href(classInput.value, day); };
+  dayInput.onchange = () => { if (dayInput.value) location.hash = href(cid, dayInput.value); else dayInput.value = day; };
+  if (!cid) return;
+  const body = main.querySelector('#lesson-body');
+  let log, students, attend, homework, rounds, notes;
+  const byDay = table => sb.from(table).select('*').eq('class_id', cid).eq('day', day);
+  try {
+    const [record, enrollments, attendance, assignments, exams, learning] = await Promise.all([
+      byDay('lesson_logs').maybeSingle(),
+      fetchAll(() => sb.from('enrollments').select('student_id,students(id,name,active)').eq('class_id', cid).order('student_id')),
+      fetchAll(() => byDay('attendance').order('student_id')),
+      fetchAll(() => byDay('homework_records').order('student_id').order('title')),
+      fetchAll(() => sb.from('rounds').select('id,round_no,tests(title)').eq('class_id', cid).eq('held_on', day).order('round_no').order('id')),
+      fetchAll(() => byDay('student_learning_notes').order('student_id')),
+    ]);
+    if (record.error) throw record.error;
+    log = record.data || {};
+    students = enrollments.map(e => e.students).filter(s => s?.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    [attend, homework, rounds, notes] = [attendance, assignments, exams, learning];
+  } catch (error) {
+    if (alive()) body.innerHTML = `<p class="empty" role="alert">수업 기록을 불러오지 못했어요. ${esc(error.message)}</p><button class="btn" type="button" id="lesson-retry">다시 불러오기</button>`;
+    if (alive()) body.querySelector('#lesson-retry').onclick = () => route();
+    return;
+  }
+  if (!alive()) return;
+  const classPath = encodeURIComponent(cid);
+  const notesById = new Map(notes.map(n => [n.student_id, n]));
+  const attendanceById = new Map(attend.map(a => [a.student_id, a.status]));
+  const hwIds = new Set(homework.map(h => h.student_id));
+  const attendanceCount = students.filter(s => attendanceById.has(s.id)).length;
+  const homeworkCount = students.filter(s => hwIds.has(s.id)).length;
+  const area = (label, name, value, max) => `<label class="f">${label}<textarea name="${name}" maxlength="${max}" rows="3">${esc(value || '')}</textarea></label>`;
+  const save = '<div class="bar"><button class="btn sm solid">저장</button><span class="msg" role="status"></span></div>';
+  body.innerHTML = `<section class="card stack"><h2>수업 진행</h2>
+    <div class="bar"><a class="btn" href="#attend/${classPath}/${day}">출결 ${attendanceCount}/${students.length}명</a><a class="btn" href="#reports">숙제 기록 ${homeworkCount}/${students.length}명</a><a class="btn" href="#grades/${classPath}">반별 성적</a><a class="btn" href="#scan/${classPath}">OMR 채점</a></div>
+    ${rounds.length ? rounds.map(r => `<div class="bar"><b>${esc(r.tests?.title || r.round_no + '회차')}</b><a class="btn sm" href="#grades/r/${encodeURIComponent(r.id)}">성적</a><a class="btn sm" href="#scan/r/${encodeURIComponent(r.id)}">OMR</a></div>`).join('') : '<p class="help">이 날짜에 연결된 시험이 없어요.</p>'}
+    </section>
+    <form class="card stack" id="lesson-log"><h2>수업 기록</h2>
+      ${area('배운 내용', 'learned', log.learned, 2000)}
+      ${area('다음 과제', 'next_task', log.next_task, 4000)}
+      ${area('공지', 'notice', log.notice, 4000)}
+      ${save}
+    </form>
+    <section class="stack"><h2>학생별 피드백과 목표</h2>${students.map(s => {
+      const note = notesById.get(s.id) || {};
+      return `<details class="card"><summary>${esc(s.name)} · ${attendanceById.has(s.id) ? esc(attLabel(attendanceById.get(s.id))) : '출결 미기록'}</summary>
+      <form class="stack" data-lesson-student="${esc(s.id)}">
+        ${area('피드백', 'feedback', note.feedback, 4000)}
+        ${area('목표', 'goal', note.goal, 4000)}
+        <label class="f">목표 이행<select name="goal_status">${Object.entries(lessonGoalLabels).map(([key, label]) => `<option value="${key}"${key === note.goal_status ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+        ${save}
+      </form></details>`;
+    }).join('') || '<p class="empty">현재 수강 중인 학생이 없어요.</p>'}</section>`;
+
+  const editors = [...body.querySelectorAll('form')].map(form => {
+    const fields = () => Object.fromEntries(new FormData(form));
+    let saved = fields(), saving = false;
+    const changed = () => Object.entries(fields()).filter(([key, value]) => value !== saved[key]);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const entries = changed();
+      if (saving || !entries.length) return;
+      const student = form.dataset.lessonStudent;
+      const status = form.querySelector('[role="status"]');
+      const button = form.querySelector('button');
+      const values = Object.fromEntries(entries.map(([key, value]) => [key, value.trim()]));
+      const payload = { class_id: cid, day, updated_at: new Date().toISOString(), updated_by: ME.id, ...values };
+      if (student) payload.student_id = student;
+      if (!student) payload.week = log.week ?? week;
+      button.disabled = saving = true;
+      status.textContent = '저장 중…';
+      try {
+        const { error } = await sb.from(student ? 'student_learning_notes' : 'lesson_logs')
+          .upsert(payload, { onConflict: student ? 'class_id,student_id,day' : 'class_id,day' });
+        if (error) throw error;
+        for (const [key, previous] of entries) {
+          if (form.elements[key].value === previous) form.elements[key].value = values[key];
+          saved[key] = values[key];
+        }
+        status.textContent = '저장했어요.';
+      } catch (error) { status.textContent = '저장하지 못했어요. ' + error.message; }
+      finally { button.disabled = saving = false; }
+    };
+    return { dirty: () => saving || changed().length > 0, saving: () => saving };
+  });
+  const dirty = () => body.isConnected && editors.some(editor => editor.dirty());
+  const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
+  window.addEventListener('beforeunload', beforeUnload);
+  lessonNavigationGuard = () => {
+    if (body.isConnected && (editors.some(editor => editor.saving()) || (dirty() && !window.confirm('저장하지 않은 수업 기록이 있어요. 화면을 이동할까요?')))) {
+      history.replaceState(history.state, '', pageHash || '#lessons');
+      classInput.value = cid;
+      dayInput.value = day;
+      return false;
+    }
+    window.removeEventListener('beforeunload', beforeUnload);
+    lessonNavigationGuard = null;
+    return true;
+  };
+}
+
 async function exportView(main, cid) {
   const ok = live();
   const head = chapHead('관리자', '', '기록 내보내기', '기간을 정하면 출결·성적·클리닉·발송 기록을 엑셀 파일 하나로 내려받아요.');
@@ -4771,7 +4905,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
   const f = document.getElementById('xf'), msg = (x, k) => { const m = document.getElementById('xmsg'); m.textContent = x; m.className = 'msg ' + (k || ''); };
   const iso = d => { d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -4782,7 +4916,7 @@ async function exportView(main, cid) {
     e.preventDefault();
     const from = f.from.value, to = f.to.value, cls = f.cls.value;
     if (!from || !to || from > to) return msg('기간을 확인해 주세요.', 'bad');
-    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay', 'hw', 'school', 'monthly'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
+    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay', 'hw', 'school', 'lessons', 'learning', 'monthly'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
     const go = document.getElementById('xgo'); go.disabled = true; msg('기록을 모으는 중…');
     try {
       const X = await loadXLSX(), wb = X.utils.book_new(), skipped = [];
@@ -4841,6 +4975,22 @@ async function exportView(main, cid) {
         add('학생 명부', [['이름', '학교', '학년', '학생 번호', '학부모 번호', '수강 반', '상태', '등록일', '메모'], ...list.map(s => [s.name, s.school || '', s.grade || '', fmtPhone(c[s.id]?.phone || ''), fmtPhone(c[s.id]?.parent_phone || ''), (ens[s.id] || []).map(clsName).join(', '), s.active ? '재원' : '퇴원', String(s.created_at || '').slice(0, 10), s.memo || ''])], [10, 10, 6, 15, 15, 30, 6, 11, 20]);
       }
       if(want('pay')) {try {const [pr,ps]=await Promise.all([fetchAll(()=>sb.from('staff_payroll').select('*').gte('day',from).lte('day',to).order('day').order('id')),fetchAll(()=>sb.from('profiles').select('id,name').order('id'))]);const names=Object.fromEntries(ps.map(x=>[x.id,x.name]));add('급여 기록',[['날짜','조교','급여(원)','메모'],...pr.map(x=>[x.day,names[x.user_id]||'',x.amount,x.note])],[12,16,14,35]);}catch(e){skipped.push('급여 기록');}}
+      for (const [key, table, title] of [['lessons', 'lesson_logs', '수업 기록'], ['learning', 'student_learning_notes', '학생 학습 기록']]) {
+        if (!want(key)) continue;
+        const studentNotes = key === 'learning';
+        try {
+          const records = await fetchAll(() => {
+            let query = sb.from(table).select('*').gte('day', from).lte('day', to).order('day').order('class_id');
+            if (studentNotes) query = query.order('student_id');
+            return cls ? query.eq('class_id', cls) : query;
+          });
+          const headers = studentNotes ? ['날짜', '반', '학생', '피드백', '목표', '이행 상태'] : ['날짜', '반', '주차', '배운 내용', '다음 과제', '공지'];
+          const rows = records.map(row => studentNotes
+            ? [row.day, clsName(row.class_id), stu[row.student_id]?.name || '', row.feedback, row.goal, lessonGoalLabels[row.goal_status] || '']
+            : [row.day, clsName(row.class_id), row.week ?? '', row.learned || '', row.next_task || '', row.notice || '']);
+          add(title, [headers, ...rows], [12, 20, 14, 32, 32, studentNotes ? 14 : 32]);
+        } catch { skipped.push(title); }
+      }
       if(want('hw')){try{const a=await fetchAll(()=>{let q=sb.from('homework_records').select('*').gte('day',from).lte('day',to).order('day').order('student_id').order('title');return cls?q.eq('class_id',cls):q;});add('숙제 이행 기록',[['날짜','반','학생','숙제','이행도'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.title,HW_ST[hwSt(x)][0]])],[12,20,14,32,12]);}catch(e){skipped.push('숙제 이행 기록');}}
       if(want('school')){try{const a=await fetchAll(()=>{let q=sb.from('school_exam_scores').select('*').gte('day',from).lte('day',to).order('day').order('id');return cls?q.eq('class_id',cls):q;});add('내신 성적',[['날짜','반','학생','과목','시험','원점수','만점'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.subject,x.title,Number(x.score),Number(x.max_score)])],[12,20,14,14,24,10,10]);}catch(e){skipped.push('내신 성적');}}
       if(want('monthly')){try{const a=await fetchAll(()=>{let q=sb.from('monthly_reports').select('*').gte('month',from.slice(0,7)+'-01').lte('month',to).order('month').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('월말 평가 리포트',[['달','반','학생','선생님 코멘트','리포트 링크','보낸 시각'],...a.map(x=>[x.month.slice(0,7),clsName(x.class_id),stu[x.student_id]?.name||'',x.comment||'',monthUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[9,20,12,50,40,20]);}catch(e){skipped.push('월말 평가 리포트');}}
