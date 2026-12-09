@@ -5936,14 +5936,15 @@ async function clinicView(main) {
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   const mine = await myClasses(); if (!ok()) return;
   const isAdmin = ME.role === 'admin';
-  const st = { past: false, sessions: [], books: {}, stu: {} };
+  const st = { past: localStorage.getItem('cln-past') === '1', sessions: [], books: {}, stu: {} };
   main.innerHTML = head + `<div class="bar cln-top"><button class="btn solid" id="cnew">${ico('clock')}새 클리닉</button>
-    <button class="btn" id="cvotes">학생 참여 투표</button><label class="tog"><input type="checkbox" id="cpast"> 지난 일정도 보기</label></div><div id="clist" class="stack"><p class="empty">불러오는 중…</p></div>`;
+    <button class="btn" id="cvotes">학생 참여 투표</button><label class="tog"><input type="checkbox" id="cpast"${st.past ? ' checked' : ''}> 90일 전 일정까지 보기</label></div><div id="clist" class="stack"><p class="empty">불러오는 중…</p></div>`;
   const $ = id => document.getElementById(id);
   const canEdit = s => isAdmin || (s.class_id && mine.some(c => c.id === s.class_id));
   async function load() {
     let q = sb.from('clinic_sessions').select('*');
-    q = st.past ? q.gte('day', new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)) : q.gte('day', today());
+    /* 날짜가 지나도 사라진 것처럼 보이지 않게 기본으로 최근 14일 기록을 함께 보여요 (켜면 90일) */
+    q = q.gte('day', new Date(Date.now() - (st.past ? 90 : 14) * 864e5).toISOString().slice(0, 10));
     const { data, error } = await q.order('day').order('start_time').limit(300);
     if (!ok()) return;
     if (error) { $('clist').innerHTML = `<p class="empty">${esc(error.message)}</p>`; return; }
@@ -5971,10 +5972,12 @@ async function clinicView(main) {
         ${ed ? '<span class="sp"></span><button type="button" class="btn sm" data-a="edit">수정</button><button type="button" class="btn sm" data-a="del">삭제</button>' : ''}</div></article>`;
   }
   function draw() {
-    if (!st.sessions.length) { $('clist').innerHTML = `<div class="lock">${ico('clock')}<b>${st.past ? '최근 90일과 앞으로의 일정이 없어요' : '예정된 클리닉이 없어요'}</b><p>'새 클리닉'으로 일정을 만들어 보세요.</p></div>`; return; }
-    const days = [...new Set(st.sessions.map(s => s.day))];
-    $('clist').innerHTML = days.map(d => `<section class="cln-day"><h2 class="cln-d"><span class="num">${fmtDay(d)}</span> ${wdOf(d)}요일${d === today() ? ' <span class="pill admin">오늘</span>' : ''}</h2>
-      <div class="stack">${st.sessions.filter(s => s.day === d).map(card).join('')}</div></section>`).join('');
+    if (!st.sessions.length) { $('clist').innerHTML = `<div class="lock">${ico('clock')}<b>최근 ${st.past ? 90 : 14}일과 앞으로의 일정이 없어요</b><p>'새 클리닉'으로 일정을 만들어 보세요.</p></div>`; return; }
+    const t = today(), sec = d => `<section class="cln-day"><h2 class="cln-d"><span class="num">${fmtDay(d)}</span> ${wdOf(d)}요일${d === t ? ' <span class="pill admin">오늘</span>' : ''}</h2>
+      <div class="stack">${st.sessions.filter(s => s.day === d).map(card).join('')}</div></section>`;
+    const days = [...new Set(st.sessions.map(s => s.day))], up = days.filter(d => d >= t), old = days.filter(d => d < t).reverse();
+    $('clist').innerHTML = (up.length ? up.map(sec).join('') : '<p class="empty">예정된 클리닉이 없어요.</p>')
+      + (old.length ? `<h2 class="cln-d" style="margin-top:12px">지난 클리닉 <small class="dim">최근 ${st.past ? 90 : 14}일 · 최근 날짜부터</small></h2>` + old.map(sec).join('') : '');
   }
   function form(s, preset, after) {
     const ps = s || preset || null;
@@ -6019,7 +6022,7 @@ async function clinicView(main) {
       const r = s ? await sb.from('clinic_sessions').update(row).eq('id', s.id) : await sb.from('clinic_sessions').insert(row);
       if (r.error) { m.textContent = r.error.message; m.className = 'msg bad'; return; }
       v.close(); toast(s ? '저장했어요' : '클리닉을 만들었어요');
-      if (!s && row.day < today() && !st.past) { st.past = true; $('cpast').checked = true; }
+      if (!s && row.day < new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10) && !st.past) { st.past = true; $('cpast').checked = true; localStorage.setItem('cln-past', '1'); }
       await load(); if (after) after(row);
     });
   }
@@ -6276,7 +6279,7 @@ async function clinicView(main) {
     pane.querySelector('[data-send]')?.addEventListener('click', () => run('send'));
   };
   $('cnew').onclick = () => form(null);
-  $('cpast').onchange = e => { st.past = e.target.checked; load(); };
+  $('cpast').onchange = e => { st.past = e.target.checked; localStorage.setItem('cln-past', st.past ? '1' : '0'); load(); };
   $('clist').addEventListener('click', async e => {
     const b = e.target.closest('[data-a],[data-st]'); if (!b) return;
     const el = b.closest('.cln'), s = st.sessions.find(x => x.id === el.dataset.id);
@@ -7113,7 +7116,7 @@ const TOURS = [
     { go: 'clinic', el: ['#cnew'], t: '새 클리닉', d: '날짜·시간·정원을 정해 일정을 만들어요.' },
     { go: 'clinic', el: ['#cvotes'], t: '학생 참여 투표', d: '시간대를 만들고 반을 고르면 가장 가까운 클리닉 날짜가 채워져요. 학생·학부모에게 각자의 투표 링크를 문자로 바로 보내거나 원하는 시각에 예약해요.', try: '시간대별 집계(학생 이름 포함)는 담당 조교와 클리닉 담당자에게 문자로 보낼 수 있어요.', opt: true },
     { go: 'clinic', el: ['#clist'], t: '일정 목록', d: '일정마다 "학생 추가"로 예약하고, 끝나면 참석을 체크해요. "안내 문자"로 보낼 문구도 만들어요.' },
-    { go: 'clinic', el: ['#cpast'], t: '지난 일정', d: '켜면 지난 클리닉 기록도 볼 수 있어요.' },
+    { go: 'clinic', el: ['#cpast'], t: '지난 일정', d: '지난 2주 클리닉은 목록 아래에 늘 보여요. 켜면 90일 전 기록까지 볼 수 있어요.' },
   ]},
   { id: 'grades', icon: 'grid', title: '반별 성적', desc: '시험지와 날짜를 고르고 답만 넣으면 채점돼요.', steps: [
     { go: 'grades', el: [R('grades')], t: '반별 성적', d: '반마다 시험 회차와 성적을 관리해요.' },
