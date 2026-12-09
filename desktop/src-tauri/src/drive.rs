@@ -1047,6 +1047,10 @@ impl Drive {
         for p in paths {
             let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "이름 없음".into());
             let size = match tokio::fs::metadata(&p).await {
+                Ok(m) if m.is_dir() => {
+                    skipped.push(format!("{name}: 폴더는 올리지 않아요. 폴더 안 파일을 골라 주세요"));
+                    continue;
+                }
                 Ok(m) if m.is_file() => m.len(),
                 _ => {
                     skipped.push(format!("{name}: 파일을 읽지 못했어요"));

@@ -65,6 +65,27 @@ async fn drive_upload(app: AppHandle, drive: State<'_, Drive>, jwt: String) -> R
     drive.upload(&jwt, paths).await
 }
 
+/// 창에 끌어다 놓은 파일 경로. 화면은 경로를 보내지 않고, 앱이 받은 이 경로만 올려요.
+#[derive(Default)]
+struct Dropped(std::sync::Mutex<Vec<std::path::PathBuf>>);
+
+/// 자료 등록 화면에 끌어다 놓은 파일을 내 Drive '5CIENCE 자료/정리 전'에 올려요.
+#[tauri::command]
+async fn drive_upload_dropped(drive: State<'_, Drive>, dropped: State<'_, Dropped>, jwt: String) -> Result<PickResult, DriveError> {
+    let mut paths = Vec::new();
+    for _ in 0..20 {
+        paths = std::mem::take(&mut *dropped.0.lock().unwrap());
+        if !paths.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if paths.is_empty() {
+        return Err(DriveError::new("cancelled", "끌어다 놓은 파일이 없어요."));
+    }
+    drive.upload(&jwt, paths).await
+}
+
 /// 등록할 때 앱이 올린 파일을 '5CIENCE 자료/종류/과목' 폴더로 옮겨요.
 #[tauri::command]
 async fn drive_organize(drive: State<'_, Drive>, jwt: String, file_ids: Vec<String>, path: Vec<String>) -> Result<usize, DriveError> {
@@ -182,6 +203,14 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(drive)
+        .manage(Dropped::default())
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = e {
+                if let Some(d) = tauri::Manager::try_state::<Dropped>(w) {
+                    *d.0.lock().unwrap() = paths.clone();
+                }
+            }
+        })
         .manage(gtasks)
         .invoke_handler(tauri::generate_handler![
             drive_status,
@@ -191,6 +220,7 @@ fn main() {
             drive_choose,
             drive_cancel,
             drive_upload,
+            drive_upload_dropped,
             drive_organize,
             drive_share,
             drive_disconnect,
