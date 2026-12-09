@@ -930,6 +930,38 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .memo-ta::placeholder{color:var(--ink-3)}
 .memo-foot{margin:0;padding:10px 20px 14px;border-top:1px solid var(--line);font:400 11px var(--mono);color:var(--ink-3)}
 @media (max-width:833px){.memo-pane{width:100vw;border-left:0}}
+.gnav-todo{position:relative}.gnav-todo .todo-badge{position:absolute;top:-5px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#7fc8ff;color:#030710;font:600 10px/16px var(--mono);text-align:center}
+/* 할 일 패널: 메모장과 같은 자리(오른쪽), 둘 중 하나만 열려요 */
+.todo-ctx{display:grid;grid-template-columns:1fr;gap:8px;padding:12px 14px 4px}
+.todo-ctx .cp-trig{width:100%}
+.todo-day{display:flex;align-items:center;gap:4px}.todo-day>:not(.memo-ic){flex:1;min-width:0}.todo-day input{height:34px;padding:0 8px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--bg);color:var(--ink);font:400 13px var(--mono);width:132px}
+.todo-sec{padding:8px 14px 0}.todo-sec>p{margin:6px 4px;font:500 11px var(--mono);letter-spacing:.06em;color:var(--ink-3);text-transform:uppercase;display:flex;align-items:center;gap:6px}
+.todo-sec>p svg{width:13px;height:13px;color:#e0a92b}.todo-sec>p button{margin-left:auto;border:0;background:none;color:var(--link);font:500 11px var(--mono);cursor:pointer;padding:2px 4px}
+.todo-favs{display:flex;flex-wrap:wrap;gap:6px}
+.todo-fav{display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border:1px solid var(--hair);border-radius:var(--pill);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.todo-fav svg{width:14px;height:14px;color:#e0a92b}.todo-fav:hover{border-color:var(--accent)}.todo-fav small{color:var(--ink-3);font:400 11px var(--mono)}
+.todo-fav.on{opacity:.55}
+.todo-prog{display:flex;align-items:center;gap:10px;padding:10px 18px 2px;font:400 12px var(--mono);color:var(--ink-2)}
+.todo-bar{flex:1;height:6px;border-radius:3px;background:var(--sel);overflow:hidden}.todo-bar i{display:block;height:100%;background:var(--accent);border-radius:3px;transition:width .3s}
+.todo-list{flex:1;overflow-y:auto;padding:4px 8px 8px;scrollbar-width:thin}
+.todo-it{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:10px 10px;border-bottom:1px solid var(--line);border-radius:var(--r-sm)}
+.todo-it:hover{background:var(--sel)}
+.todo-it input{width:18px;height:18px;accent-color:var(--accent);margin:0;cursor:pointer}
+.todo-t{display:grid;gap:2px;min-width:0;cursor:pointer}.todo-t b{font-size:15px;font-weight:500;letter-spacing:-.015em;overflow-wrap:anywhere}
+.todo-t small{font:400 11px var(--mono);color:var(--ink-3)}
+.todo-it.done .todo-t b{color:var(--ink-3);text-decoration:line-through}
+.todo-it .todo-by{font:400 11px var(--mono);color:var(--ok);white-space:nowrap}
+.todo-it .memo-ic{width:28px;height:28px;opacity:0}.todo-it:hover .memo-ic,.todo-it .memo-ic:focus-visible{opacity:1}
+.todo-add{display:flex;gap:6px;padding:10px 14px 14px;border-top:1px solid var(--line)}
+.todo-add input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+.todo-add input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+.todo-ed{width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.todo-ed .todo-tp{border:1px solid var(--line);border-radius:var(--r-md,12px);padding:12px;display:grid;gap:8px}
+.todo-ed textarea{min-height:110px}
+.lesson-todo .todo-chips{display:flex;flex-wrap:wrap;gap:6px}
+.lesson-todo .todo-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:var(--pill);border:1px solid var(--hair);font-size:13px;color:var(--ink-2)}
+.lesson-todo .todo-chip.done{border-color:transparent;background:var(--sel);color:var(--ok)}.lesson-todo .todo-chip svg{width:13px;height:13px}
+@media (max-width:833px){.todo-it .memo-ic{opacity:1}}
 .tut-prog{height:6px;border-radius:999px;background:var(--sunken);overflow:hidden;margin:12px 0 6px;max-width:320px}.tut-prog i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .tut-hero small{font-family:var(--mono);font-size:12px;color:var(--ink-3)}
 .tut-tip b{font-size:15px;font-weight:500}.tut-tip p{margin:4px 0 0;font-size:14px;color:var(--ink-2)}
@@ -1005,6 +1037,10 @@ ICON.trash = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>';
 ICON.plus = '<path d="M12 5v14M5 12h14"/>';
 ICON.x = '<path d="M6 6l12 12M18 6L6 18"/>';
 ICON.back = '<path d="M15 5l-7 7 7 7"/>';
+ICON.todo = '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>';
+ICON.star = '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8L3.5 9.7l5.9-.8z"/>';
+ICON.fwd = '<path d="M9 5l7 7-7 7"/>';
+ICON.edit = '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>';
 ICON.bank = '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/>';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -1139,6 +1175,7 @@ function shell() {
   app.innerHTML = `<header class="gnav"><button type="button" class="gnav-menu" id="nav-btn" aria-label="메뉴 열기">${ico('menu')}</button>
       <a class="gnav-brand" href="#home">${logoImg('5CIENCE 오준석T')}<b>운영실</b></a>
       <button type="button" class="gnav-help" id="help-btn" aria-label="이 화면 사용법 보기" title="이 화면 사용법">?</button>
+      <button type="button" class="gnav-memo gnav-todo" id="todo-btn" aria-label="할 일 열기" aria-expanded="false" title="할 일 (To-do)">${ico('todo')}</button>
       <button type="button" class="gnav-memo" id="memo-btn" aria-label="메모장 열기" aria-expanded="false" title="메모장">${ico('memo')}</button>
       <a class="gnav-me" href="#profile" aria-label="내 프로필"><span class="avatar">${esc(initial(ME))}</span><span class="gnav-name">${esc(ME.name || '내 프로필')}</span></a></header>
     <div class="layout"><aside class="rail" id="rail" aria-label="메뉴"></aside><main id="main"></main></div>`;
@@ -1146,6 +1183,8 @@ function shell() {
   document.getElementById('help-btn').onclick = () => tourHere();
   document.getElementById('memo-btn').onclick = () => memoToggle();
   Object.assign(MEMO, { open: false, list: null, cur: null, q: '', dirty: false, err: '' });
+  document.getElementById('todo-btn').onclick = () => todoToggle();
+  Object.assign(TODO, { open: false, list: null, err: '', tpls: null, st: null }); todoBadge();
   document.getElementById('nav-btn').onclick = () => toggleNav(!document.body.classList.contains('nav-open'));
   route(); offerFirstTour();
 }
@@ -1215,6 +1254,7 @@ function memoWhen(t) {
 function memoSort() { MEMO.list.sort((a, b) => (b.pinned - a.pinned) || (b.updated_at > a.updated_at ? 1 : -1)); }
 async function memoToggle(on = !MEMO.open) {
   if (!on) { await memoFlush(); const m = MEMO.cur && MEMO.list?.find(x => x.id === MEMO.cur); if (m && !m.body.trim()) { MEMO.cur = null; await memoDelete(m, true); } MEMO.open = false; document.getElementById('memo-pane')?.remove(); document.getElementById('memo-btn')?.setAttribute('aria-expanded', 'false'); return; }
+  if (TODO.open) todoToggle(false);
   MEMO.open = true; document.getElementById('memo-btn')?.setAttribute('aria-expanded', 'true');
   let pane = document.getElementById('memo-pane');
   if (!pane) { pane = document.createElement('aside'); pane.id = 'memo-pane'; pane.className = 'memo-pane'; pane.setAttribute('aria-label', '메모장'); app.appendChild(pane); }
@@ -1293,6 +1333,241 @@ async function memoDelete(m, quiet) {
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && MEMO.open && !document.querySelector('.modal-veil') && e.target.closest?.('#memo-pane')) memoToggle(false); });
 window.addEventListener('beforeunload', () => { if (MEMO.dirty) memoFlush(); });
+
+/* ===== 할 일 (위쪽 막대 오른쪽 체크 버튼, DB 035 todos·todo_templates) =====
+   반·날짜마다 할 일을 두고 관리자와 그 반 담당 조교가 같이 봐요. 누가 언제 끝냈는지 남아요.
+   즐겨찾기(묶음)를 누르면 묶음 항목이 지금 반·날짜의 할 일로 한꺼번에 생겨요(이미 있는 이름은 건너뛰어요).
+   auto 항목(출결·숙제 검사·채점·문자 발송)은 실제 기록이 생기면 자동으로 체크돼요. */
+const TODO = { open: false, cid: '', day: '', list: null, tpls: null, st: null, err: '', seq: 0 };
+const TODO_KEY = 'ops-todo-ctx';
+const TODO_AUTO = { attend: '출결', homework: '숙제 검사', grade: '채점', message: '문자 발송' };
+const todoAutoOf = t => /출결|출석/.test(t) ? 'attend' : /숙제/.test(t) ? 'homework' : /채점|OMR|성적\s*입력/i.test(t) ? 'grade' : /문자|발송|알림톡/.test(t) ? 'message' : null;
+const todoHM = t => { const d = new Date(t); return isNaN(d) ? '' : (d.toDateString() === new Date().toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const todoMissing = e => /todos|todo_templates|todo_auto_status|relation|schema cache|function/i.test(e?.message || '');
+/* 실제 기록이 생겼나: st = todo_auto_status 결과 */
+function todoMet(auto, st) {
+  if (!st) return false;
+  if (auto === 'attend') return st.students > 0 && st.attend >= st.students;
+  if (auto === 'homework') return st.homework > 0 && st.homework >= (st.came || 1);
+  if (auto === 'grade') return st.rounds > 0 && st.graded >= st.rounds;
+  if (auto === 'message') return st.messages > 0;
+  return false;
+}
+function todoHint(auto, st) {
+  if (!st) return '';
+  if (auto === 'attend') return `출결 ${st.attend}/${st.students}명 기록`;
+  if (auto === 'homework') return `숙제 기록 ${st.homework}/${st.came || st.students}명`;
+  if (auto === 'grade') return st.rounds ? `채점 ${st.graded}/${st.rounds}회차` : '이 날짜 시험 회차 없음';
+  if (auto === 'message') return st.messages ? `오늘 이 반 발송 ${st.messages}건` : '이 반 발송 기록 없음';
+  return '';
+}
+/* 한 반·날짜의 할 일과 기록 상태를 불러오고, 기록이 생긴 auto 항목은 자동으로 체크해요 */
+async function todoFetch(cid, day) {
+  const [l, s] = await Promise.all([
+    sb.from('todos').select('*').eq('class_id', cid).eq('day', day).order('sort').order('created_at'),
+    sb.rpc('todo_auto_status', { cid, d: day }),
+  ]);
+  if (l.error) throw l.error;
+  const list = l.data || [], st = s.error ? null : s.data;
+  const hit = list.filter(t => t.auto && !t.done_at && todoMet(t.auto, st));
+  if (hit.length) {
+    const at = new Date().toISOString();
+    const { data } = await sb.from('todos').update({ done_at: at, done_auto: true }).in('id', hit.map(t => t.id)).select('*');
+    (data || []).forEach(n => { const i = list.findIndex(t => t.id === n.id); if (i >= 0) list[i] = n; });
+  }
+  return { list, st };
+}
+async function todoTemplates(force) {
+  if (TODO.tpls && !force) return TODO.tpls;
+  const { data, error } = await sb.from('todo_templates').select('*').order('sort').order('updated_at');
+  if (error) throw error;
+  return TODO.tpls = data || [];
+}
+/* 즐겨찾기 묶음을 반·날짜의 할 일로 넣어요. 이미 같은 이름이 있으면 건너뛰어요 */
+async function todoApply(tpl, cid, day, list) {
+  const have = new Set(list.map(t => t.title.trim()));
+  let sort = Math.max(0, ...list.map(t => t.sort || 0));
+  const rows = (tpl.items || []).filter(x => x?.title && !have.has(String(x.title).trim()))
+    .map(x => ({ class_id: cid, day, title: String(x.title).trim(), auto: x.auto || todoAutoOf(x.title), template_id: tpl.id, sort: ++sort }));
+  if (!rows.length) { toast(`'${tpl.name}' 항목이 이미 다 있어요`); return 0; }
+  const { error } = await sb.from('todos').insert(rows);
+  if (error) { toast('할 일을 넣지 못했어요. ' + (error.message || ''), 4000); return -1; }
+  toast(`'${tpl.name}' ${rows.length}개를 ${clsName(cid)} ${day.slice(5).replace('-', '/')} 할 일로 넣었어요`);
+  return rows.length;
+}
+/* 위쪽 막대 배지: 오늘 안 끝난 할 일 수(내가 볼 수 있는 반) */
+async function todoBadge() {
+  const b = document.getElementById('todo-btn'); if (!b) return;
+  const { count, error } = await sb.from('todos').select('id', { count: 'exact', head: true }).eq('day', today()).is('done_at', null);
+  b.querySelector('.todo-badge')?.remove();
+  if (!error && count > 0) b.insertAdjacentHTML('beforeend', `<span class="todo-badge">${count > 99 ? '99+' : count}</span>`);
+  b.title = !error && count ? `할 일 (오늘 남은 ${count}개)` : '할 일 (To-do)';
+}
+/* 지금 보는 화면 주소에서 반·날짜를 읽어요(수업 관리·출결) */
+function todoCtxFromHash() {
+  const [k, a, b] = decodeURIComponent((location.hash || '').slice(1)).split('/');
+  if ((k === 'lessons' || k === 'attend') && a && CLASSES.some(c => c.id === a)) return { cid: a, day: /^\d{4}-\d{2}-\d{2}$/.test(b || '') ? b : today() };
+  return null;
+}
+async function todoToggle(on = !TODO.open) {
+  const btn = document.getElementById('todo-btn');
+  if (!on) { TODO.open = false; document.getElementById('todo-pane')?.remove(); btn?.setAttribute('aria-expanded', 'false'); todoBadge(); return; }
+  if (MEMO.open) await memoToggle(false);
+  TODO.open = true; btn?.setAttribute('aria-expanded', 'true');
+  let pane = document.getElementById('todo-pane');
+  if (!pane) { pane = document.createElement('aside'); pane.id = 'todo-pane'; pane.className = 'memo-pane'; pane.setAttribute('aria-label', '할 일'); app.appendChild(pane); }
+  const ctx = todoCtxFromHash();
+  if (ctx) Object.assign(TODO, ctx);
+  else { let saved = null; try { saved = JSON.parse(localStorage.getItem(TODO_KEY) || 'null'); } catch (e) {} if (saved?.cid) TODO.cid = saved.cid; TODO.day = today(); }
+  pane.innerHTML = '<p class="memo-empty">불러오는 중…</p>';
+  let classes = [];
+  try { classes = await myClasses(); } catch (e) {}
+  TODO.classes = classes;
+  if (!classes.some(c => c.id === TODO.cid)) TODO.cid = classes[0]?.id || '';
+  if (!TODO.day) TODO.day = today();
+  await todoLoad();
+}
+async function todoLoad() {
+  const seq = ++TODO.seq;
+  TODO.err = ''; TODO.list = null; todoDraw();
+  try { localStorage.setItem(TODO_KEY, JSON.stringify({ cid: TODO.cid })); } catch (e) {}
+  if (!TODO.cid) { todoDraw(); return; }
+  try {
+    const [r] = await Promise.all([todoFetch(TODO.cid, TODO.day), todoTemplates().catch(e => { TODO.tpls = []; throw e; })]);
+    if (seq !== TODO.seq) return;
+    TODO.list = r.list; TODO.st = r.st;
+  } catch (e) {
+    if (seq !== TODO.seq) return;
+    TODO.err = todoMissing(e) ? '할 일 기능을 준비하는 중이에요. 잠시 뒤 다시 열어 주세요.' : '할 일을 불러오지 못했어요. ' + (e.message || '');
+  }
+  todoDraw(); todoBadge();
+}
+function todoDraw() {
+  const pane = document.getElementById('todo-pane'); if (!pane) return;
+  const L = TODO.list || [], done = L.filter(t => t.done_at).length, tpls = TODO.tpls || [];
+  const titles = new Set(L.map(t => t.title.trim()));
+  const classes = TODO.classes || [];
+  pane.innerHTML = `<div class="memo-head"><b class="memo-h">할 일</b><span class="memo-n">${TODO.list ? `${done}/${L.length} 완료` : ''}</span>
+      <button type="button" class="memo-ic" data-close aria-label="할 일 닫기" title="닫기">${ico('x')}</button></div>
+    ${classes.length ? `<div class="todo-ctx"><select data-cls id="todo-cls" aria-label="반">${classes.map(c => `<option value="${esc(c.id)}"${c.id === TODO.cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</select>
+      <div class="todo-day"><button type="button" class="memo-ic" data-dd="-1" aria-label="전날" title="전날">${ico('back')}</button><input type="date" id="todo-day" value="${TODO.day}" aria-label="날짜"><button type="button" class="memo-ic" data-dd="1" aria-label="다음 날" title="다음 날">${ico('fwd')}</button></div></div>` : ''}
+    ${TODO.cid && !TODO.err ? `<div class="todo-sec"><p>${ico('star')}즐겨찾기 · 누르면 할 일로 들어가요${ME.role === 'admin' ? '<button type="button" data-edit>고치기</button>' : ''}</p>
+      <div class="todo-favs">${tpls.length ? tpls.map(t => { const all = (t.items || []).length && (t.items || []).every(x => titles.has(String(x.title).trim()));
+        return `<button type="button" class="todo-fav${all ? ' on' : ''}" data-tpl="${t.id}" title="${esc((t.items || []).map(x => x.title).join(', '))}">${ico('star')}${esc(t.name)}<small>${(t.items || []).length}</small></button>`; }).join('')
+        : `<span class="help" style="font-size:13px">${ME.role === 'admin' ? '‘고치기’로 자주 쓰는 할 일 묶음을 만들어 두세요.' : '아직 즐겨찾기가 없어요.'}</span>`}</div></div>` : ''}
+    ${L.length ? `<div class="todo-prog"><span>${done}/${L.length}</span><span class="todo-bar"><i style="width:${Math.round(done / L.length * 100)}%"></i></span>${done === L.length ? '<span style="color:var(--ok)">다 했어요</span>' : ''}</div>` : ''}
+    <div class="todo-list">${!classes.length && TODO.list === null && !TODO.err ? '<p class="memo-empty">담당 반이 없어요. 반 배정을 받으면 할 일을 쓸 수 있어요.</p>'
+      : TODO.err ? `<p class="memo-empty">${esc(TODO.err)}</p>`
+      : !TODO.list ? '<p class="memo-empty">불러오는 중…</p>'
+      : !L.length ? '<p class="memo-empty">이 반·날짜의 할 일이 없어요.<br>위 즐겨찾기를 누르거나 아래에 직접 써 넣으세요.</p>'
+      : L.map(t => `<div class="todo-it${t.done_at ? ' done' : ''}" data-id="${t.id}"><input type="checkbox" id="td-${t.id}"${t.done_at ? ' checked' : ''} aria-label="${esc(t.title)} 완료">
+          <label class="todo-t" for="td-${t.id}"><b>${esc(t.title)}</b>${t.auto ? `<small>자동 체크 · ${esc(todoHint(t.auto, TODO.st))}</small>` : ''}</label>
+          <span style="display:flex;align-items:center;gap:2px">${t.done_at ? `<span class="todo-by" title="${esc(new Date(t.done_at).toLocaleString('ko-KR'))}">${esc(t.done_by_name || '')} ${esc(todoHM(t.done_at))}</span>` : ''}<button type="button" class="memo-ic" data-del aria-label="${esc(t.title)} 지우기" title="지우기">${ico('trash')}</button></span></div>`).join('')}</div>
+    ${TODO.cid && !TODO.err ? `<form class="todo-add" id="todo-add"><input name="t" maxlength="200" placeholder="할 일 추가 (예: 교재 배부)" autocomplete="off" aria-label="할 일 추가"><button class="btn solid memo-new">${ico('plus')}추가</button></form>` : ''}`;
+  pane.querySelector('[data-close]').onclick = () => todoToggle(false);
+  const cs = pane.querySelector('#todo-cls'); if (cs) cs.onchange = () => { TODO.cid = cs.value; todoLoad(); };
+  const di = pane.querySelector('#todo-day'); if (di) di.onchange = () => { if (di.value) { TODO.day = di.value; todoLoad(); } };
+  pane.querySelectorAll('[data-dd]').forEach(b => b.onclick = () => { TODO.day = addDays(TODO.day, +b.dataset.dd); todoLoad(); });
+  pane.querySelector('[data-edit]')?.addEventListener('click', () => todoEditTemplates());
+  pane.querySelectorAll('[data-tpl]').forEach(b => b.onclick = async () => {
+    const t = tpls.find(x => x.id === b.dataset.tpl); if (!t) return;
+    b.disabled = true; const n = await todoApply(t, TODO.cid, TODO.day, L); if (n > 0) { await todoLoad(); todoLessonRefresh(); } else b.disabled = false;
+  });
+  pane.querySelectorAll('.todo-it input[type=checkbox]').forEach(c => c.onchange = async () => {
+    const id = c.closest('[data-id]').dataset.id;
+    const { data, error } = await sb.from('todos').update({ done_at: c.checked ? new Date().toISOString() : null, done_auto: false }).eq('id', id).select('*').single();
+    if (error) { c.checked = !c.checked; return toast('저장하지 못했어요. ' + (error.message || ''), 4000); }
+    const i = TODO.list.findIndex(t => t.id === id); if (i >= 0) TODO.list[i] = data;
+    todoDraw(); todoBadge(); todoLessonRefresh();
+  });
+  pane.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const id = b.closest('[data-id]').dataset.id;
+    const { error } = await sb.from('todos').delete().eq('id', id);
+    if (error) return toast('지우지 못했어요. ' + (error.message || ''), 4000);
+    TODO.list = TODO.list.filter(t => t.id !== id); todoDraw(); todoBadge(); todoLessonRefresh();
+  });
+  const f = pane.querySelector('#todo-add');
+  if (f) f.onsubmit = async e => {
+    e.preventDefault(); const title = f.t.value.trim(); if (!title) return;
+    const { data, error } = await sb.from('todos').insert({ class_id: TODO.cid, day: TODO.day, title, auto: todoAutoOf(title), sort: Math.max(0, ...L.map(t => t.sort || 0)) + 1 }).select('*').single();
+    if (error) return toast('추가하지 못했어요. ' + (error.message || ''), 4000);
+    TODO.list.push(data); todoDraw(); todoBadge(); todoLessonRefresh();
+    document.querySelector('#todo-add input')?.focus();
+  };
+}
+/* 관리자: 즐겨찾기 묶음 만들기·고치기. 한 줄에 할 일 하나 */
+async function todoEditTemplates() {
+  let tpls;
+  try { tpls = (await todoTemplates(true)).map(t => ({ ...t })); } catch (e) { return toast('즐겨찾기를 불러오지 못했어요. ' + (e.message || ''), 4000); }
+  const v = document.createElement('div'); v.className = 'modal-veil';
+  const block = (t, i) => `<div class="todo-tp" data-i="${i}"><div class="bar" style="gap:8px"><label class="f" style="flex:1;margin:0">묶음 이름<input name="n" maxlength="60" value="${esc(t.name || '')}" placeholder="예: 수업관리 To-do"></label><button type="button" class="memo-ic" data-rm aria-label="이 묶음 지우기" title="묶음 지우기" style="align-self:end">${ico('trash')}</button></div>
+      <label class="f" style="margin:0">할 일 (한 줄에 하나)<textarea name="it" maxlength="3000" placeholder="출결&#10;숙제 검사&#10;채점&#10;문자 발송">${esc((t.items || []).map(x => x.title).join('\n'))}</textarea></label></div>`;
+  const draw = () => {
+    v.innerHTML = `<form class="modal todo-ed" role="dialog" aria-modal="true" aria-label="즐겨찾기 고치기"><h3>즐겨찾기 고치기</h3>
+      <p>묶음을 누르면 그 항목들이 고른 반·날짜의 할 일로 들어가요. ‘출결’, ‘숙제’, ‘채점’, ‘문자·발송’이 들어간 할 일은 실제 기록이 생기면 자동으로 체크돼요.</p>
+      ${tpls.map(block).join('')}
+      <button type="button" class="btn" data-add>${ico('plus')}묶음 추가</button>
+      <div class="bar" style="justify-content:flex-end"><span class="msg" role="status" style="margin-right:auto"></span><button type="button" class="btn" data-x>취소</button><button class="btn solid">저장</button></div></form>`;
+    v.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { read(); tpls.splice(+b.closest('[data-i]').dataset.i, 1); draw(); });
+    v.querySelector('[data-add]').onclick = () => { read(); tpls.push({ name: '', items: [] }); draw(); v.querySelector('.todo-tp:last-of-type input')?.focus(); };
+    v.querySelector('form').onsubmit = save;
+  };
+  const read = () => v.querySelectorAll('.todo-tp').forEach(el => { const t = tpls[+el.dataset.i];
+    t.name = el.querySelector('[name=n]').value.trim();
+    t.items = el.querySelector('[name=it]').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30).map(title => ({ title: title.slice(0, 200), auto: todoAutoOf(title) })); });
+  const close = () => { v.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  async function save(e) {
+    e.preventDefault(); read();
+    const msg = v.querySelector('.msg');
+    if (tpls.some(t => !t.name || !t.items.length)) { msg.className = 'msg bad'; msg.textContent = '묶음마다 이름과 할 일을 한 개 이상 써 주세요.'; return; }
+    msg.className = 'msg'; msg.textContent = '저장 중…';
+    try {
+      const keep = new Set(tpls.filter(t => t.id).map(t => t.id));
+      const gone = (TODO.tpls || []).filter(t => !keep.has(t.id)).map(t => t.id);
+      if (gone.length) { const { error } = await sb.from('todo_templates').delete().in('id', gone); if (error) throw error; }
+      for (const [i, t] of tpls.entries()) {
+        const row = { name: t.name, items: t.items, sort: i, updated_at: new Date().toISOString() };
+        const { error } = t.id ? await sb.from('todo_templates').update(row).eq('id', t.id) : await sb.from('todo_templates').insert(row);
+        if (error) throw error;
+      }
+      await todoTemplates(true); close(); todoDraw(); todoLessonRefresh(); toast('즐겨찾기를 저장했어요');
+    } catch (x) { msg.className = 'msg bad'; msg.textContent = '저장하지 못했어요. ' + (x.message || ''); }
+  }
+  v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(v); draw();
+}
+/* 수업 관리 화면의 '이 수업 할 일' 카드 */
+let TODO_LESSON = null;
+function todoLessonRefresh() { if (TODO_LESSON?.el?.isConnected) todoLessonCard(TODO_LESSON.el, TODO_LESSON.cid, TODO_LESSON.day); }
+async function todoLessonCard(el, cid, day) {
+  TODO_LESSON = { el, cid, day };
+  let r, tpls;
+  try { [r, tpls] = await Promise.all([todoFetch(cid, day), todoTemplates()]); }
+  catch (e) { if (todoMissing(e)) { el.hidden = true; return; } el.hidden = false; el.innerHTML = `<h2>이 수업 할 일</h2><p class="help">할 일을 불러오지 못했어요. ${esc(e.message || '')}</p>`; return; }
+  if (!el.isConnected) return;
+  const L = r.list, done = L.filter(t => t.done_at).length;
+  el.hidden = false;
+  el.innerHTML = `<div class="bar"><h2 style="margin:0">이 수업 할 일</h2>${L.length ? `<span class="tag">${done}/${L.length} 완료</span>` : ''}<button type="button" class="btn sm" data-open style="margin-left:auto">${ico('todo')}할 일 열기</button></div>
+    ${L.length ? `<div class="todo-prog" style="padding:0"><span class="todo-bar"><i style="width:${Math.round(done / L.length * 100)}%"></i></span></div>
+      <div class="todo-chips">${L.map(t => `<span class="todo-chip${t.done_at ? ' done' : ''}" title="${t.done_at ? esc((t.done_by_name || '') + ' ' + todoHM(t.done_at)) : (t.auto ? esc(todoHint(t.auto, r.st)) : '아직 안 했어요')}">${t.done_at ? ico('todo') : ''}${esc(t.title)}</span>`).join('')}</div>`
+      : `<p class="help" style="margin:0">아직 이 반·날짜의 할 일이 없어요.${tpls.length ? ' 즐겨찾기를 누르면 바로 생겨요.' : ''}</p>`}
+    ${tpls.length ? `<div class="todo-favs">${tpls.map(t => `<button type="button" class="todo-fav" data-tpl="${t.id}">${ico('star')}${esc(t.name)}</button>`).join('')}</div>` : ''}`;
+  el.querySelector('[data-open]').onclick = () => { TODO.cid = cid; TODO.day = day; todoToggle(true); };
+  el.querySelectorAll('[data-tpl]').forEach(b => b.onclick = async () => {
+    b.disabled = true; const t = tpls.find(x => x.id === b.dataset.tpl);
+    const n = await todoApply(t, cid, day, L); b.disabled = false;
+    if (n > 0) { todoLessonRefresh(); todoBadge(); if (TODO.open && TODO.cid === cid && TODO.day === day) todoLoad(); }
+  });
+}
+/* 할 일 창이 열린 채로 수업 관리·출결의 다른 반·날짜로 가면 따라가요 */
+window.addEventListener('hashchange', () => {
+  if (!TODO.open) return;
+  const ctx = todoCtxFromHash();
+  if (ctx && (ctx.cid !== TODO.cid || ctx.day !== TODO.day)) { Object.assign(TODO, ctx); todoLoad(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && TODO.open && !document.querySelector('.modal-veil') && e.target.closest?.('#todo-pane')) todoToggle(false); });
 
 /* ===== 내 프로필 ===== */
 function profileView(main) {
@@ -5876,6 +6151,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
     <div class="bar"><a class="btn" id="lesson-attend" href="#attend/${classPath}/${day}">출결 ${attendanceCount}/${students.length}명</a><a class="btn" href="#reports">숙제 기록 ${homeworkCount}/${students.length}명</a><a class="btn" href="#grades/${classPath}">반별 성적</a><a class="btn" href="#scan/${classPath}">OMR 채점</a></div>
     ${rounds.length ? rounds.map(r => `<div class="bar"><b>${esc(r.tests?.title || r.round_no + '회차')}</b><a class="btn sm" href="#grades/r/${encodeURIComponent(r.id)}">성적</a><a class="btn sm" href="#scan/r/${encodeURIComponent(r.id)}">OMR</a></div>`).join('') : '<p class="help">이 날짜에 연결된 시험이 없어요.</p>'}
     </section>
+    <section class="card stack lesson-todo" id="lesson-todo" hidden></section>
     <form class="card stack" id="lesson-log"><h2>수업 기록</h2>
       ${area('배운 내용', 'learned', log.learned, 2000)}
       ${area('다음 과제', 'next_task', log.next_task, 4000)}
@@ -5893,6 +6169,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
       </form></details>`;
     }).join('') || '<p class="empty">현재 수강 중인 학생이 없어요.</p>'}</section>`;
 
+  todoLessonCard(body.querySelector('#lesson-todo'), cid, day);
   const editors = [...body.querySelectorAll('form')].map(form => {
     const fields = () => Object.fromEntries(new FormData(form));
     let saved = fields(), saving = false;
@@ -5951,7 +6228,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
   const f = document.getElementById('xf'), msg = (x, k) => { const m = document.getElementById('xmsg'); m.textContent = x; m.className = 'msg ' + (k || ''); };
   const iso = d => { d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -5962,7 +6239,7 @@ async function exportView(main, cid) {
     e.preventDefault();
     const from = f.from.value, to = f.to.value, cls = f.cls.value;
     if (!from || !to || from > to) return msg('기간을 확인해 주세요.', 'bad');
-    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay', 'hw', 'school', 'lessons', 'learning', 'monthly'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
+    const want = k => f[k].checked; if (!['att', 'attsum', 'score', 'ans', 'clinic', 'msg', 'stu', 'pay', 'hw', 'school', 'lessons', 'learning', 'monthly', 'todo'].some(want)) return msg('넣을 기록을 하나 이상 골라 주세요.', 'bad');
     const go = document.getElementById('xgo'); go.disabled = true; msg('기록을 모으는 중…');
     try {
       const X = await loadXLSX(), wb = X.utils.book_new(), skipped = [];
@@ -6040,6 +6317,8 @@ async function exportView(main, cid) {
       if(want('hw')){try{const a=await fetchAll(()=>{let q=sb.from('homework_records').select('*').gte('day',from).lte('day',to).order('day').order('student_id').order('title');return cls?q.eq('class_id',cls):q;});add('숙제 이행 기록',[['날짜','반','학생','숙제','이행도'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.title,HW_ST[hwSt(x)][0]])],[12,20,14,32,12]);}catch(e){skipped.push('숙제 이행 기록');}}
       if(want('school')){try{const a=await fetchAll(()=>{let q=sb.from('school_exam_scores').select('*').gte('day',from).lte('day',to).order('day').order('id');return cls?q.eq('class_id',cls):q;});add('내신 성적',[['날짜','반','학생','과목','시험','원점수','만점'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.subject,x.title,Number(x.score),Number(x.max_score)])],[12,20,14,14,24,10,10]);}catch(e){skipped.push('내신 성적');}}
       if(want('monthly')){try{const a=await fetchAll(()=>{let q=sb.from('monthly_reports').select('*').gte('month',from.slice(0,7)+'-01').lte('month',to).order('month').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('월말 평가 리포트',[['달','반','학생','선생님 코멘트','리포트 링크','보낸 시각'],...a.map(x=>[x.month.slice(0,7),clsName(x.class_id),stu[x.student_id]?.name||'',x.comment||'',monthUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[9,20,12,50,40,20]);}catch(e){skipped.push('월말 평가 리포트');}}
+      if (want('todo')) { try { const a = await fetchAll(() => { let q = sb.from('todos').select('*').gte('day', from).lte('day', to).order('day').order('class_id').order('sort'); return cls ? q.eq('class_id', cls) : q; });
+        add('할 일', [['날짜', '지점', '반', '할 일', '자동 체크', '완료', '끝낸 사람', '끝낸 시각'], ...a.map(x => [x.day, br(x.class_id), cn(x.class_id), x.title, x.auto ? TODO_AUTO[x.auto] : '', x.done_at ? 'O' : '', x.done_by_name || '', x.done_at ? new Date(x.done_at).toLocaleString('ko-KR') : ''])], [11, 10, 16, 24, 10, 6, 10, 20]); } catch (e) { skipped.push('할 일'); } }
       if (!wb.SheetNames.length) throw new Error(skipped.length ? `${skipped.join(', ')} 표가 아직 DB에 없어요(007 반영 필요).` : '내보낼 기록이 없어요.');
       const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -6306,7 +6585,8 @@ const TOURS = [
     { go: 'home', el: ['#teacher-schedule .teacher-status', '#teacher-schedule'], t: '오준석T 시간표', d: '지금 수업 중인 반과 다음 수업이 여기 떠요. 바로 아래에 이번 주 전체 시간표가 있어요.', opt: true },
     { go: 'home', el: ['.kpis'], p: 'admin', t: '한눈에 보기', d: '조교 계정 수, 운영 중인 반 수 같은 숫자를 바로 볼 수 있어요.', opt: true },
     { go: 'home', el: ['.gnav-help'], t: '이 화면 사용법', d: '헷갈리는 화면에서 이 ? 버튼을 누르면 그 화면의 튜토리얼이 바로 시작돼요.' },
-    { go: 'home', el: ['.gnav-memo'], t: '메모장', d: '어느 화면에서든 이 버튼을 누르면 오른쪽에 내 메모장이 열려요. 쓰는 대로 자동 저장되고, 다른 PC에서 로그인해도 그대로 보여요. 내 메모는 나만 볼 수 있어요.' },
+    { go: 'home', el: ['#todo-btn'], t: '할 일 (To-do)', d: '반·날짜별 할 일 목록이에요. 즐겨찾기(예: 수업관리 To-do)를 누르면 출결·숙제 검사·채점·문자 발송이 그날 할 일로 한꺼번에 생기고, 관리자와 담당 조교가 같이 보며 체크해요. 실제 기록이 생기면 자동으로 체크되고, 숫자는 오늘 남은 할 일이에요.' },
+    { go: 'home', el: ['#memo-btn'], t: '메모장', d: '어느 화면에서든 이 버튼을 누르면 오른쪽에 내 메모장이 열려요. 쓰는 대로 자동 저장되고, 다른 PC에서 로그인해도 그대로 보여요. 내 메모는 나만 볼 수 있어요.' },
     { go: 'home', el: ['.gnav-me'], t: '내 프로필', d: '이름을 누르면 내 계정 정보, 화면 모드(라이트·다크·자동), 로그아웃이 있어요.' },
     { go: 'home', el: ['.gnav-upd'], t: '앱 업데이트', d: '새 버전이 나오면 여기에 "업데이트" 표시가 떠요. 누르면 바뀐 점을 보고 바로 설치해요.', opt: true },
     { go: 'home', el: [R('tutorial')], t: '언제든 다시 보기', d: '기능별 튜토리얼은 모두 이 메뉴에 있어요. 다 본 것은 ✓ 표시가 붙어요.' },
@@ -6355,6 +6635,7 @@ const TOURS = [
     { go: 'lessons/{c}', el: ['#lesson-class'], t: '반 고르기', d: '담당 반 중에서 골라요. 지점별 색으로 구분돼요.' },
     { go: 'lessons/{c}', el: ['#lesson-day'], t: '수업 날짜', d: '달력에 "○○ 윈터스쿨 N주차"처럼 수업이 표시돼요. 그날을 눌러요.' },
     { go: 'lessons/{c}', el: ['#lesson-body .card .bar', '#lesson-body'], t: '수업 진행 현황', d: '출결·숙제를 몇 명 기록했는지 보이고, 버튼으로 출결·반별 성적·OMR 채점 화면에 바로 가요.', try: '출결에서 저장한 뒤 \'수업 관리로 돌아가기\'나 뒤로가기를 누르면 이 반·날짜로 돌아와요.' },
+    { go: 'lessons/{c}', el: ['#lesson-todo'], t: '이 수업 할 일', d: '이 반·날짜의 할 일 진행률이에요. 즐겨찾기를 누르면 할 일이 바로 생기고, 출결 저장·숙제 기록·채점·문자 발송이 끝나면 자동으로 체크돼요.', opt: 1 },
     { go: 'lessons/{c}', el: ['#lesson-log'], t: '수업 기록', d: '배운 내용·다음 과제·공지를 적고 저장해요. 수업 리포트에 쓰여요.', try: '저장하지 않고 다른 화면으로 가면 한 번 물어봐요.' },
     { go: 'lessons/{c}', el: ['#lesson-body details', '#lesson-body section:last-child'], t: '학생별 피드백과 목표', d: '학생 이름을 눌러 펼치고 피드백·목표·목표 이행을 적어요. 학생마다 따로 저장돼요.', opt: true },
   ]},
