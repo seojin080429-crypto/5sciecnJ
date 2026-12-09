@@ -9,6 +9,7 @@ use gtasks::{GTasks, TasksStatus};
 use serde::Serialize;
 use std::collections::HashMap;
 use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_updater::UpdaterExt;
 
 // 웹(index.html)과 같은 공개 값이에요. service_role 키는 절대 넣지 않아요.
@@ -47,6 +48,27 @@ fn open_external(url: String) -> Result<(), String> {
         return Err("주소를 열 수 없어요.".into());
     }
     webbrowser::open(u.as_str()).map_err(|_| "기본 브라우저를 열지 못했어요.".to_string())
+}
+
+/// PC에서 파일을 골라 내 Drive '5CIENCE 자료/정리 전'에 올려요. 고른 파일처럼 등록 목록에 들어가요.
+#[tauri::command]
+async fn drive_upload(app: AppHandle, drive: State<'_, Drive>, jwt: String) -> Result<PickResult, DriveError> {
+    drive.ready(&jwt).await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().set_title("등록할 파일 고르기 (여러 개 가능)").pick_files(move |f| {
+        let _ = tx.send(f);
+    });
+    let paths: Vec<std::path::PathBuf> = rx.await.ok().flatten().unwrap_or_default().into_iter().filter_map(|f| f.into_path().ok()).collect();
+    if paths.is_empty() {
+        return Err(DriveError::new("cancelled", "고른 파일이 없어요."));
+    }
+    drive.upload(&jwt, paths).await
+}
+
+/// 등록할 때 앱이 올린 파일을 '5CIENCE 자료/종류/과목' 폴더로 옮겨요.
+#[tauri::command]
+async fn drive_organize(drive: State<'_, Drive>, jwt: String, file_ids: Vec<String>, path: Vec<String>) -> Result<usize, DriveError> {
+    drive.organize(&jwt, file_ids, path).await
 }
 
 #[tauri::command]
@@ -158,6 +180,7 @@ fn main() {
     let gtasks = GTasks::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), gtasks::default_vault());
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(drive)
         .manage(gtasks)
         .invoke_handler(tauri::generate_handler![
@@ -167,6 +190,8 @@ fn main() {
             drive_list,
             drive_choose,
             drive_cancel,
+            drive_upload,
+            drive_organize,
             drive_share,
             drive_disconnect,
             drive_file_text,

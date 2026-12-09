@@ -30,7 +30,12 @@ use tokio::sync::{oneshot, Mutex};
 pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 /// 한 번에 고를 수 있는 파일 수
 pub const MAX_PICKED: usize = 50;
-/// 한 번에 공유할 Google 계정 수
+/// PC에서 바로 올리는 파일 한 개 최대 크기
+pub const MAX_UPLOAD: u64 = 300 * 1024 * 1024;
+/// 앱이 올린 파일을 모아 두는 내 Drive 폴더
+pub const UPLOAD_ROOT: &str = "5CIENCE 자료";
+const UPLOAD_STAGING: &str = "정리 전";
+const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const KEYRING_SERVICE: &str = "kr.fivecience.desktop.google-drive";
@@ -63,6 +68,8 @@ pub struct Endpoints {
     pub token: String,
     pub revoke: String,
     pub drive: String,
+    /// 파일 올리기 주소 (…/upload/drive/v3)
+    pub upload: String,
     pub supabase_url: String,
     pub supabase_key: String,
 }
@@ -74,6 +81,7 @@ impl Endpoints {
             token: "https://oauth2.googleapis.com/token".into(),
             revoke: "https://oauth2.googleapis.com/revoke".into(),
             drive: "https://www.googleapis.com/drive/v3".into(),
+            upload: "https://www.googleapis.com/upload/drive/v3".into(),
             supabase_url: supabase_url.trim_end_matches('/').into(),
             supabase_key: supabase_key.into(),
         }
@@ -235,6 +243,8 @@ struct Session {
     access: Option<(String, Instant)>,
     email: Option<String>,
     picked: HashSet<String>,
+    /// 이 앱이 PC에서 올린 파일 (폴더 정리는 이 파일만)
+    uploaded: HashSet<String>,
     loaded: bool,
     persisted: bool,
     expired: bool,
@@ -319,6 +329,30 @@ pub fn picked_file_ids(raw: Option<&str>) -> Vec<String> {
         }
     }
     out
+}
+
+/// 확장자로 파일 종류를 정해요(Drive가 미리보기를 알맞게 하도록). 모르면 일반 파일.
+pub fn guess_mime(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "pdf" => "application/pdf",
+        "hwp" => "application/x-hwp",
+        "hwpx" => "application/hwp+zip",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "txt" => "text/plain",
+        "zip" => "application/zip",
+        "mp4" => "video/mp4",
+        "mp3" => "audio/mpeg",
+        _ => "application/octet-stream",
+    }
 }
 
 pub fn valid_file_id(id: &str) -> bool {
@@ -472,6 +506,8 @@ struct FileMeta {
     #[serde(rename = "webViewLink")]
     web_view_link: Option<String>,
     trashed: Option<bool>,
+    #[serde(default)]
+    parents: Vec<String>,
     capabilities: Option<Caps>,
 }
 
@@ -935,6 +971,185 @@ impl Drive {
             out.push(ShareOutcome { id, ok: fail.is_none(), message: fail });
         }
         Ok(out)
+    }
+
+    /// 파일 대화 상자를 열기 전에 확인해요: Google 클라이언트가 있고 자료실 선생님인지.
+    pub async fn ready(&self, jwt: &str) -> R<()> {
+        self.client()?;
+        self.verify_teacher(jwt).await.map(|_| ())
+    }
+
+    /// 내 Drive에서 폴더 경로(예: 5CIENCE 자료/숙제/화학)를 찾고, 없는 폴더는 만들어요. 마지막 폴더 id를 돌려줘요.
+    async fn ensure_folder(&self, tok: &str, path: &[String]) -> R<String> {
+        let mut parent = "root".to_string();
+        for name in path {
+            let q = format!(
+                "name = '{}' and mimeType = '{FOLDER_MIME}' and '{}' in parents and trashed = false",
+                name.replace('\\', "\\\\").replace('\'', "\\'"),
+                parent
+            );
+            let found = self
+                .http
+                .get(format!("{}/files", self.ep.drive))
+                .query(&[("q", q.as_str()), ("fields", "files(id,name,mimeType)"), ("pageSize", "10"), ("spaces", "drive")])
+                .bearer_auth(tok)
+                .send()
+                .await
+                .map_err(|_| DriveError::network())?;
+            if !found.status().is_success() {
+                return Err(DriveError::new("drive", "Drive 폴더를 찾지 못했어요."));
+            }
+            let list: serde_json::Value = found.json().await.map_err(|_| DriveError::network())?;
+            let hit = list["files"].as_array().and_then(|a| {
+                a.iter()
+                    .find(|f| f["mimeType"] == FOLDER_MIME && f["name"].as_str() == Some(name.as_str()))
+                    .and_then(|f| f["id"].as_str())
+                    .map(String::from)
+            });
+            parent = match hit.filter(|id| valid_file_id(id)) {
+                Some(id) => id,
+                None => {
+                    let made = self
+                        .http
+                        .post(format!("{}/files", self.ep.drive))
+                        .query(&[("fields", "id"), ("supportsAllDrives", "true")])
+                        .bearer_auth(tok)
+                        .json(&serde_json::json!({"name": name, "mimeType": FOLDER_MIME, "parents": [parent]}))
+                        .send()
+                        .await
+                        .map_err(|_| DriveError::network())?;
+                    if !made.status().is_success() {
+                        return Err(DriveError::new("drive", format!("Drive에 '{name}' 폴더를 만들지 못했어요.")));
+                    }
+                    let v: serde_json::Value = made.json().await.map_err(|_| DriveError::network())?;
+                    v["id"].as_str().filter(|id| valid_file_id(id)).map(String::from).ok_or_else(|| DriveError::new("drive", "Drive 폴더를 만들지 못했어요."))?
+                }
+            };
+        }
+        Ok(parent)
+    }
+
+    /// PC에서 고른 파일을 내 Drive '5CIENCE 자료/정리 전' 폴더에 올리고, 고른 파일처럼 등록 목록에 넣어요.
+    /// 등록할 때 organize로 종류·과목 폴더로 옮겨요.
+    pub async fn upload(&self, jwt: &str, paths: Vec<std::path::PathBuf>) -> R<PickResult> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
+        if paths.is_empty() {
+            return Err(DriveError::new("cancelled", "고른 파일이 없어요."));
+        }
+        if paths.len() > MAX_PICKED {
+            return Err(DriveError::new("input", format!("한 번에 {MAX_PICKED}개까지 올릴 수 있어요.")));
+        }
+        let tok = self.access_token(&uid).await?;
+        let folder = self.ensure_folder(&tok, &[UPLOAD_ROOT.to_string(), UPLOAD_STAGING.to_string()]).await?;
+        let mut ids = Vec::new();
+        let mut skipped = Vec::new();
+        for p in paths {
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "이름 없음".into());
+            let size = match tokio::fs::metadata(&p).await {
+                Ok(m) if m.is_file() => m.len(),
+                _ => {
+                    skipped.push(format!("{name}: 파일을 읽지 못했어요"));
+                    continue;
+                }
+            };
+            if size > MAX_UPLOAD {
+                skipped.push(format!("{name}: {}MB보다 큰 파일은 Drive에 직접 올린 뒤 'Drive에서 고르기'로 등록해 주세요", MAX_UPLOAD / 1048576));
+                continue;
+            }
+            let Ok(bytes) = tokio::fs::read(&p).await else {
+                skipped.push(format!("{name}: 파일을 읽지 못했어요"));
+                continue;
+            };
+            let mime = guess_mime(&name);
+            let boundary = format!("5cience{}", random_b64(18).replace(['-', '_'], "x"));
+            let meta = serde_json::json!({"name": name, "parents": [folder]}).to_string();
+            let mut body = Vec::with_capacity(bytes.len() + meta.len() + 256);
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: {mime}\r\n\r\n").as_bytes());
+            body.extend_from_slice(&bytes);
+            body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+            drop(bytes);
+            let r = self
+                .http
+                .post(format!("{}/files", self.ep.upload))
+                .query(&[("uploadType", "multipart"), ("fields", "id"), ("supportsAllDrives", "true")])
+                .bearer_auth(&tok)
+                .header("Content-Type", format!("multipart/related; boundary={boundary}"))
+                .body(body)
+                .timeout(Duration::from_secs(30 * 60))
+                .send()
+                .await;
+            let id = match r {
+                Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.ok().and_then(|v| v["id"].as_str().map(String::from)),
+                _ => None,
+            };
+            match id.filter(|id| valid_file_id(id)) {
+                Some(id) => ids.push(id),
+                None => skipped.push(format!("{name}: Drive에 올리지 못했어요")),
+            }
+        }
+        if let Some(sess) = self.sessions.lock().await.get_mut(&uid) {
+            sess.picked.extend(ids.iter().cloned());
+            sess.uploaded.extend(ids.iter().cloned());
+        }
+        let mut res = if ids.is_empty() { PickResult { files: vec![], skipped: vec![] } } else { self.describe(&uid, ids).await? };
+        res.skipped.extend(skipped);
+        Ok(res)
+    }
+
+    /// 앱이 올린 파일을 '5CIENCE 자료/…' 폴더로 옮겨요(등록할 때 종류·과목에 맞춰). 다른 파일은 건드리지 않아요.
+    pub async fn organize(&self, jwt: &str, file_ids: Vec<String>, path: Vec<String>) -> R<usize> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
+        let path: Vec<String> = path
+            .iter()
+            .map(|x| x.trim().chars().filter(|c| !c.is_control() && *c != '/').take(80).collect::<String>())
+            .filter(|x| !x.is_empty())
+            .take(4)
+            .collect();
+        let ids: Vec<String> = {
+            let s = self.sessions.lock().await;
+            let up = s.get(&uid).map(|x| &x.uploaded);
+            file_ids.into_iter().filter(|id| valid_file_id(id) && up.map_or(false, |u| u.contains(id))).collect()
+        };
+        if ids.is_empty() || path.is_empty() {
+            return Ok(0);
+        }
+        let tok = self.access_token(&uid).await?;
+        let mut full = vec![UPLOAD_ROOT.to_string()];
+        full.extend(path);
+        let folder = self.ensure_folder(&tok, &full).await?;
+        let mut moved = 0;
+        for id in ids {
+            let meta = self
+                .http
+                .get(format!("{}/files/{}", self.ep.drive, id))
+                .query(&[("fields", "id,parents"), ("supportsAllDrives", "true")])
+                .bearer_auth(&tok)
+                .send()
+                .await;
+            let parents = match meta {
+                Ok(r) if r.status().is_success() => r.json::<FileMeta>().await.map(|m| m.parents).unwrap_or_default(),
+                _ => continue,
+            };
+            if parents.iter().any(|p| p == &folder) {
+                moved += 1;
+                continue;
+            }
+            let remove = parents.join(",");
+            let r = self
+                .http
+                .patch(format!("{}/files/{}", self.ep.drive, id))
+                .query(&[("addParents", folder.as_str()), ("removeParents", remove.as_str()), ("fields", "id"), ("supportsAllDrives", "true")])
+                .bearer_auth(&tok)
+                .json(&serde_json::json!({}))
+                .send()
+                .await;
+            if matches!(r, Ok(ref r) if r.status().is_success()) {
+                moved += 1;
+            }
+        }
+        Ok(moved)
     }
 
     /// 등록한 시험지·답지 파일을 내려받아 글자만 꺼내요(정답 자동 입력용). 파일은 디스크에 남기지 않아요.

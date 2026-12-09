@@ -456,7 +456,7 @@ mod tests {
     async fn connect_and_call() {
         let seen = Arc::new(StdMutex::new(Vec::new()));
         let base = fake(seen.clone());
-        let ep = Endpoints { auth: format!("{base}/auth"), token: format!("{base}/token"), revoke: format!("{base}/revoke"), drive: format!("{base}/drive"), supabase_url: base.clone(), supabase_key: "anon".into() };
+        let ep = Endpoints { auth: format!("{base}/auth"), token: format!("{base}/token"), revoke: format!("{base}/revoke"), drive: format!("{base}/drive"), upload: format!("{base}/upload/drive"), supabase_url: base.clone(), supabase_key: "anon".into() };
         let opened: Arc<StdMutex<Option<String>>> = Arc::new(StdMutex::new(None));
         let o2 = opened.clone();
         let g = Arc::new(GTasks::with(

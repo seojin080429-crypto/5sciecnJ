@@ -1990,8 +1990,8 @@ async function filesNewView(main, editId) {
   const curCat = editing ? editing.category : MAT_CATS[0];
   main.innerHTML = head + `<form class="card stack" id="mf" novalidate style="gap:14px">
     ${editing ? '' : `<section class="stack" style="gap:8px"><h2 class="h2">1. 파일 고르기 <small id="gd-state">Google Drive 연결 확인 중…</small></h2>
-      <div class="bar"><button type="button" class="btn solid" id="gd-pick">${ico('up')}Google Drive에서 고르기</button></div>
-      <p class="help">앱 안 창에서 내 Drive 폴더를 열어 보며 여러 파일을 골라요.</p>
+      <div class="bar"><button type="button" class="btn solid" id="gd-pick">${ico('up')}Google Drive에서 고르기</button><button type="button" class="btn" id="gd-upload">${ico('up')}PC에서 파일 올리기</button></div>
+      <p class="help">Drive에 이미 있는 파일은 'Google Drive에서 고르기', PC에만 있는 파일은 'PC에서 파일 올리기'로 골라요. PC 파일은 내 Drive '5CIENCE 자료' 폴더에 올라가고, 등록하면 종류·과목 폴더로 정리돼요.</p>
       <ul class="mat-list" id="gd-list" hidden></ul></section>`}
     ${editing ? `<div class="row two"><label class="f">제목<input name="title" required autocomplete="off" value="${esc(editing.title)}"></label><label class="f">Drive 링크<input name="url" type="url" required autocomplete="off" value="${esc(editing.url)}"></label></div>` : '<h2 class="h2">2. 분류 정하기</h2>'}
     <div class="f"><span>자료 종류</span><div class="chips" id="mf-cat" role="radiogroup" aria-label="자료 종류">${cats.map(c => `<label class="chip"><input type="radio" name="category" value="${esc(c)}"${c === curCat ? ' checked' : ''}>${esc(c)}</label>`).join('')}</div></div>
@@ -2077,7 +2077,7 @@ async function filesNewView(main, editId) {
     const ul = main.querySelector('#gd-list'); ul.hidden = !picked.length;
     main.querySelector('#gd-share').hidden = !picked.length;
     ul.innerHTML = picked.map((x, i) => `<li class="mat"><span class="mat-ico">${ico('note')}</span>
-      <div class="mat-body"><label class="f">제목<input data-i="${i}" value="${esc(x.title)}" autocomplete="off"></label><div class="mat-meta"><span>${esc(x.name)}</span>${x.size != null ? `<span>${esc((x.size / 1048576).toFixed(2))} MB</span>` : ''}${x.can_share ? '' : '<span class="bad">공유 권한 없음</span>'}</div></div>
+      <div class="mat-body"><label class="f">제목<input data-i="${i}" value="${esc(x.title)}" autocomplete="off"></label><div class="mat-meta"><span>${esc(x.name)}</span>${x.up ? '<span>PC에서 올림</span>' : ''}${x.size != null ? `<span>${esc((x.size / 1048576).toFixed(2))} MB</span>` : ''}${x.can_share ? '' : '<span class="bad">공유 권한 없음</span>'}</div></div>
       <div class="mat-acts"><button type="button" class="btn sm" data-rm="${i}">빼기</button></div></li>`).join('');
     main.querySelector('#mf-go').textContent = picked.length ? `${picked.length}개 등록` : '등록';
   };
@@ -2087,12 +2087,12 @@ async function filesNewView(main, editId) {
   const stateEl = main.querySelector('#gd-state');
   deskDrive('drive_status').then(st => {
     if (!ok()) return;
-    if (!st.available) { stateEl.textContent = '이 설치 파일에는 Google 연결 정보가 없어요'; main.querySelector('#gd-pick').disabled = true; return; }
+    if (!st.available) { stateEl.textContent = '이 설치 파일에는 Google 연결 정보가 없어요'; main.querySelector('#gd-pick').disabled = main.querySelector('#gd-upload').disabled = true; return; }
     stateEl.innerHTML = st.connected ? `${esc(st.email || 'Google 계정')} 연결됨` : `연결 전이에요 · <a href="#profile">마이페이지에서 연결</a>`;
   }).catch(e => { if (ok()) stateEl.textContent = e.message; });
-  const addPicked = r => {
+  const addPicked = (r, up = false) => {
     const docs = r.files.filter(d => d.id && driveInfo(d.url) && ['drive.google.com', 'docs.google.com'].includes(new URL(d.url).hostname));
-    for (const d of docs) if (!picked.some(p => p.id === d.id)) picked.push({ id: d.id, name: d.name, url: d.url, mime: d.mime_type, size: d.size ?? null, can_share: d.can_share, title: stripExt(d.name) });
+    for (const d of docs) if (!picked.some(p => p.id === d.id)) picked.push({ id: d.id, name: d.name, url: d.url, mime: d.mime_type, size: d.size ?? null, can_share: d.can_share, title: stripExt(d.name), up });
     drawPicked();
     msg(`${docs.length}개를 골랐어요. ${isWeekly() ? '수업과 주차' : '종류·과목·단원·반'}을 정하고 등록해 주세요.` + (r.skipped.length ? ' 뺀 항목: ' + r.skipped.join(' / ') : ''), r.skipped.length ? 'bad' : 'ok');
   };
@@ -2100,10 +2100,23 @@ async function filesNewView(main, editId) {
     const r = await driveBrowser(); if (!ok() || !r) return;
     addPicked(r);
   };
+  /* PC 파일: 앱이 파일 고르기 창을 열고 내 Drive '5CIENCE 자료/정리 전'에 올려요. 등록하면 종류·과목 폴더로 옮겨요 */
+  main.querySelector('#gd-upload').onclick = async () => {
+    const btns = [main.querySelector('#gd-pick'), main.querySelector('#gd-upload')];
+    btns.forEach(b => b.disabled = true); msg('파일을 고르면 내 Google Drive에 올려요. 큰 파일은 시간이 걸려요…');
+    let r; try { r = await deskDrive('drive_upload'); }
+    catch (x) {
+      if (!ok()) return; btns.forEach(b => b.disabled = false);
+      if (x.code === 'cancelled') return msg('');
+      return msg(/not found|unknown command/i.test(x.message) ? "앱을 최신 버전으로 업데이트하면 'PC에서 파일 올리기'를 쓸 수 있어요." : x.message, 'bad');
+    }
+    if (!ok()) return; btns.forEach(b => b.disabled = false);
+    addPicked(r, true);
+  };
 
   f.addEventListener('submit', async e => {
     e.preventDefault(); if (!valid()) return;
-    if (!picked.length) return msg('Google Drive에서 등록할 파일을 먼저 골라 주세요.', 'bad');
+    if (!picked.length) return msg('등록할 파일을 먼저 골라 주세요 (Drive에서 고르기 또는 PC에서 올리기).', 'bad');
     const go = main.querySelector('#mf-go');
     let list = picked;
     {
@@ -2124,6 +2137,9 @@ async function filesNewView(main, editId) {
     const { data: saved, error } = await sb.from('materials').insert(rows).select('*');
     if (error) { go.disabled = false; return msg('저장하지 못했어요: ' + error.message, 'bad'); }
     toast(`${rows.length}개 자료를 등록했어요`);
+    /* PC에서 올린 파일은 Drive '5CIENCE 자료/종류/과목'(주간지는 '주간지/N주차') 폴더로 옮겨 둬요. 실패해도 등록은 그대로예요 */
+    const ups = list.filter(x => x.up).map(x => x.id);
+    if (ups.length) { const b = base(cids[0]); deskDrive('drive_organize', { fileIds: ups, path: isWeekly() ? [MAT_WEEKLY, `${b.week}주차`] : [b.category, b.subject] }).catch(() => {}); }
     /* 시험지·해설이면 바로 답지를 읽어 정답을 찾아 둬요 (시험지·정답에서 확인 후 저장) */
     const toRead = (saved || []).filter(x => ANSWER_CATS.includes(x.category));
     if (toRead.length && DESK) {
@@ -7033,7 +7049,7 @@ const TOURS = [
   ]},
   { id: 'files-new', icon: 'up', title: '자료 등록하기', desc: 'Google Drive 파일을 골라 종류·단원·반을 정해 올려요.', steps: [
     { go: 'files-new', el: [R('files-new')], t: '자료 등록', d: '새 자료는 데스크톱 앱의 이 메뉴에서 등록해요. 원본은 Google Drive에 그대로 있어요.' },
-    { go: 'files-new', el: ['#gd-pick', '#gd-state'], t: '1. 파일 고르기', d: '내 Drive 폴더를 열어 보며 여러 파일을 한 번에 골라요.', try: '처음이면 내 프로필에서 Google Drive를 먼저 연결해 주세요.' },
+    { go: 'files-new', el: ['#gd-pick', '#gd-state'], t: '1. 파일 고르기', d: "내 Drive 폴더를 열어 보며 여러 파일을 한 번에 골라요. PC에만 있는 파일은 'PC에서 파일 올리기'로 바로 올려요.", try: '처음이면 내 프로필에서 Google Drive를 먼저 연결해 주세요.' },
     { go: 'files-new', el: ['#mf-cat'], t: '2. 자료 종류', d: '주간지·숙제·답지 같은 종류를 골라요. 답지로 올리면 시험지 정답을 불러올 때 쓰여요.' },
     { go: 'files-new', el: ['#mf-su', '#mf-uo'], t: '과목·단원', d: '과목·단원은 "과목·단원" 메뉴에 정한 순서대로 나와요.', opt: true },
     { go: 'files-new', el: ['#mf-cl'], t: '보여 줄 반', d: '반을 정하면 그 반 조교만 볼 수 있어요. 비워 두면 모두에게 보여요.' },
