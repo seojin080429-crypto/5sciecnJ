@@ -29,3 +29,4 @@ PC 카톡 버튼, AI 피드백, 기타 메시지 고급 기능.
 ## OMR 인식
 - [x] 25문항 답안지의 50문항 판독 오류 재현 및 차단, 새 용지에 문항·선택지 수 코드 추가, 회전 인식 점검.
 - [ ] Windows 설치 앱에서 카메라 원본·스캔 PDF로 OMR 인식 재확인.
+- [x] Windows v0.1.43 설치 파일과 서명된 자동 업데이트 파일 게시 확인. [릴리스](https://github.com/seojin080429-crypto/5sciecnJ/releases/tag/v0.1.43)
