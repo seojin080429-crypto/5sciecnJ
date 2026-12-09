@@ -79,3 +79,8 @@
 - Railway 서비스 `report`(저장소 루트에서 `report-server/Dockerfile` 빌드, 루트 index.html을 그대로 서빙, Referrer-Policy no-referrer). 감시 경로 index.html·report-server/**. 테스트 `node --test report-server/test.mjs`.
 - 예전 github.io 링크는 index.html 맨 앞 스크립트가 ?r/?m/?clinic 이 있으면 새 주소로 넘겨요(GitHub Pages는 계속 켜 둬야 함).
 - 알림톡 버튼은 `https://#{리포트링크}`라 도메인 제약 없음. 앱 CSP 변경 불필요(새 주소는 화면만, API는 그대로 api 서비스).
+
+## 클리닉 투표 '시간대 없음' 오류 (Claude, 2026-12-09, v0.1.51, DB 032)
+- 원인: 029·030 함수와 앱이 class_id = 반 인 시간대만 봐서, '모든 반'(class_id null) 일정만 있는 날이나 시간대 없는 날짜(투표 창 기본값이 첫 반·오늘)에 오류.
+- 032: 투표 함수 5개가 class_id null 시간대도 포함. 앱: 기본 반 = 가장 가까운 클리닉이 있는 반, 시간대 없으면 다음 클리닉 날짜 버튼과 '이 날짜에 시간대 만들기'(새 클리닉 폼, 반·날짜 채움, 저장 후 다시 실행).
+- 검증: PGlite로 032(모든 반 시간대 투표·권한), Playwright 가짜 API로 시간대 없음→만들기→링크 흐름.
