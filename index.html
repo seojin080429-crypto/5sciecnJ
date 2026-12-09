@@ -2173,7 +2173,7 @@ async function testsView(main, editId, extra) {
     const rows = tests.filter(x => matchQ(q, x.title, x.subject));
     tb.innerHTML = rows.length ? rows.map(x => `<tr data-id="${x.id}"><td><b>${esc(x.title)}</b></td><td>${esc(x.subject || '') || '<span class="dim">-</span>'}</td>
       <td class="num">${(x.answers || []).length}</td><td class="num">${fmtScore(testPoints(x).reduce((a, b) => a + b, 0))}</td><td class="num">${used[x.id] || 0}</td><td class="num dim">${fmtDay(x.created_at)}</td>
-      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="copy">복사</button><button class="btn sm danger" data-a="del"${used[x.id] ? ' disabled title="회차에서 쓰고 있어서 지울 수 없어요"' : ''}>삭제</button></div></td></tr>`).join('')
+      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="copy">복사</button><button class="btn sm danger" data-a="del">삭제</button></div></td></tr>`).join('')
       : `<tr><td colspan="7"><p class="empty">${tests.length ? '찾는 시험지가 없어요.' : "아직 시험지가 없어요. '시험지 추가'로 정답을 등록하세요."}</p></td></tr>`;
   };
   document.getElementById('tq').addEventListener('input', e => { q = e.target.value; draw(); });
@@ -2184,7 +2184,17 @@ async function testsView(main, editId, extra) {
     if (b.dataset.a === 'edit') editor(x);
     if (b.dataset.a === 'copy') editor({ ...x, id: null, title: x.title + ' (복사)' });
     if (b.dataset.a === 'del') {
-      if (!await dialog({ title: '시험지 삭제', text: `'${x.title}'을(를) 지울까요?`, ok: '삭제', danger: true })) return;
+      const n = used[x.id] || 0;
+      let text = `'${x.title}'을(를) 지울까요?`;
+      if (n) {
+        const rr = await sb.from('rounds').select('id, round_no, held_on, class_id, classes(name)').eq('test_id', x.id).order('held_on');
+        const rs = rr.data || [], ids = rs.map(y => y.id);
+        const cnt = ids.length ? await sb.from('results').select('id', { head: true, count: 'exact' }).in('round_id', ids) : { count: 0 };
+        const list = rs.map(y => `${y.classes?.name || y.class_id} ${y.round_no}회차${y.held_on ? ' (' + fmtDay(y.held_on) + ')' : ''}`).join(', ');
+        text = `'${x.title}'로 본 회차 ${rs.length || n}개${list ? ' (' + list + ')' : ''}와 학생 답안·점수 ${cnt.count || 0}건이 같이 지워져요. 보낸 성적표 링크도 더 이상 열리지 않아요. 되돌릴 수 없어요. 지울까요?`;
+      }
+      if (!await dialog({ title: '시험지 삭제', text, ok: n ? '회차까지 모두 삭제' : '삭제', danger: true })) return;
+      if (n) { const d = await sb.from('rounds').delete().eq('test_id', x.id); if (d.error) return toast(d.error.message, 4000); }
       const r = await sb.from('tests').delete().eq('id', x.id); if (r.error) return toast(r.error.message, 4000);
       toast('지웠어요'); testsView(main);
     }
@@ -2520,23 +2530,40 @@ const OMR = (() => {
     return c === chk(r, s) ? { round: r, student: s } : null;
   }
   /* 객관식 칸 배치 (오른쪽 78~200mm, 위 20~131mm) */
+  /* 한 쪽에 cnt문항 배치. 안 들어가면 null */
+  const GEO = { numW: 9, gap: 3.5, left: 78, width: 116, top: 25, bottom: 131 };   // 오른쪽 모서리 네모(197~203mm)와 안 붙게
+  function geom(cnt, ch) {
+    const { numW, gap, width, top, bottom } = GEO;
+    const maxCols = Math.max(1, Math.floor((width + gap) / (numW + ch * 4.8 + 2 + gap)));
+    for (let cols = Math.min(maxCols, Math.max(1, Math.ceil(cnt / 15))); cols <= maxCols; cols++) {
+      const rows = Math.max(1, Math.ceil(cnt / cols), cols > 1 ? Math.min(15, cnt) : 0), pitch = Math.min(6.9, (bottom - top) / rows);
+      if (pitch < 4.3) continue;
+      const bp = Math.min(8.6, ((width - (cols - 1) * gap) / cols - numW - 2) / ch);
+      return { cols, rows, pitch, bp, colW: numW + ch * bp + 2 };
+    }
+    return null;
+  }
+  /* n문항을 쪽으로 나눠요. 한 장에 안 들어가면 학생마다 여러 장(쪽 표시는 맨 위 작은 칸) */
   function layout(n, ch) {
     ch = Math.max(2, Math.min(9, ch || 5));
-    const numW = 9, gap = 4, left = 78, width = 122, top = 25, bottom = 131;
-    const maxCols = Math.max(1, Math.floor((width + gap) / (numW + ch * 5.6 + 2 + gap)));
-    const cols = Math.min(maxCols, Math.max(1, Math.ceil(n / 15)));
-    const rows = Math.max(1, Math.ceil(n / cols), cols > 1 ? Math.min(15, n) : 0);
-    const bp = Math.min(8.6, ((width - (cols - 1) * gap) / cols - numW - 2) / ch), colW = numW + ch * bp + 2;
-    const pitch = Math.min(6.9, (bottom - top) / rows);
-    if (pitch < 4.6) return { error: `한 장에 ${ch}지선다는 ${Math.floor((bottom - top) / 4.6) * maxCols}문항까지 들어가요.` };
-    const q = [];
-    for (let i = 0; i < n; i++) {
-      const c = Math.floor(i / rows), rw = i % rows, y = top + rw * pitch + pitch / 2, xs = left + c * (colW + gap);
-      q.push({ no: i + 1, xs, y, b: Array.from({ length: ch }, (_, j) => [xs + numW + 1 + bp / 2 + j * bp, y]) });
+    let cap = 1; while (cap < 300 && geom(cap + 1, ch)) cap++;
+    const np = Math.max(1, Math.ceil(n / cap));
+    if (np > 8) return { error: `${n}문항은 너무 많아요. ${ch}지선다는 ${cap * 8}문항까지 돼요.` };
+    const per = Math.ceil(n / np), pages = [];
+    for (let p = 0, start = 0; p < np; p++, start += per) {
+      const cnt = Math.min(per, n - start), g = geom(cnt, ch), q = [];
+      for (let k = 0; k < cnt; k++) {
+        const c = Math.floor(k / g.rows), rw = k % g.rows, y = GEO.top + rw * g.pitch + g.pitch / 2, xs = GEO.left + c * (g.colW + GEO.gap);
+        q.push({ no: start + k + 1, xs, y, b: Array.from({ length: ch }, (_, j) => [xs + GEO.numW + 1 + g.bp / 2 + j * g.bp, y]) });
+      }
+      const rx = Math.min(2.0, g.bp * 0.32), ry = Math.min(2.4, g.pitch * 0.34);
+      pages.push({ n, ch, page: p, np, start, count: cnt, r: Math.min(rx, ry), rx, ry, top: GEO.top, rows: g.rows, cols: g.cols, pitch: g.pitch, colW: g.colW, gap: GEO.gap, numW: GEO.numW, x0: GEO.left, q });
     }
-    const rx = Math.min(2.0, bp * 0.32), ry = Math.min(2.4, pitch * 0.34);
-    return { n, ch, r: Math.min(rx, ry), rx, ry, top, rows, cols, pitch, colW, gap, numW, x0: left, q };
+    return Object.assign({}, pages[0], { pages });
   }
+  /* 쪽 표시 칸 (맨 위 가운데, 쪽 번호 3비트 + 짝수 맞춤). 0쪽 = 빈칸 4개라 옛 답안지도 1쪽으로 읽혀요 */
+  const PG_X = 82, PG_Y = 8.7, PG_P = 3.8;
+  const pageBits = p => { const b = [(p >> 2) & 1, (p >> 1) & 1, p & 1]; return [...b, b.reduce((x, y) => x ^ y, 0)]; };
   const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const FONT = `font-family="Pretendard, 'Pretendard Variable', 'Malgun Gothic', sans-serif"`;
   const svgOpen = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PW} ${PH}" width="${PW}mm" height="${PH}mm" ${FONT}><rect width="${PW}" height="${PH}" fill="#fff"/>`;
@@ -2564,9 +2591,10 @@ const OMR = (() => {
     nameCells().forEach(group => group.forEach((col, k) => col.forEach(([x, y], i) => o.push(`<ellipse cx="${x}" cy="${y}" rx="${NM.rx}" ry="${NM.ry}" fill="#fff" stroke="${INK}" stroke-width=".2"/><text x="${x}" y="${y + .72}" font-size="1.95" fill="#5b9cc0" text-anchor="middle">${[CHO, JUNG, JONG][k][i]}</text>`))));
     o.push(`<rect x="${NM.x}" y="${NM.y}" width="${NM.w}" height="${NM.gb - NM.y + .6}" rx="1.5" fill="none" stroke="${INK}" stroke-width=".3"/>`);
     // 객관식 답안
-    o.push(`<text x="78" y="16.6" font-size="3.6" font-weight="700" fill="#0b2a3c">객관식 답안 (1번 ~ ${L.n}번)</text>`);
+    o.push(`<text x="78" y="16.6" font-size="3.6" font-weight="700" fill="#0b2a3c">객관식 답안 (${L.start + 1}번 ~ ${L.start + L.count}번)</text>`);
     const RE = L.x0 + L.cols * L.colW + (L.cols - 1) * L.gap;
-    o.push(`<rect x="${RE - 46}" y="12.4" width="46" height="5.8" rx="1.2" fill="#fff" stroke="${INK}" stroke-width=".3"/><text x="${RE - 23}" y="16.4" font-size="2.6" font-weight="700" fill="${INK}" text-anchor="middle">${E(subject ? subject + ' · ' : '앞면 · ')}${L.ch}지 선다 ${L.n}문항</text>`);
+    o.push(`<rect x="${RE - 46}" y="12.4" width="46" height="5.8" rx="1.2" fill="#fff" stroke="${INK}" stroke-width=".3"/><text x="${RE - 23}" y="16.4" font-size="2.6" font-weight="700" fill="${INK}" text-anchor="middle">${E(L.np > 1 ? `${L.page + 1}/${L.np}쪽 · ` : subject ? subject + ' · ' : '앞면 · ')}${L.ch}지 선다 ${L.n}문항</text>`);
+    if (L.np > 1) pageBits(L.page).forEach((b, i) => o.push(b ? `<rect x="${PG_X + i * PG_P}" y="${PG_Y}" width="${ID_S}" height="${ID_S}" fill="#000"/>` : `<rect x="${PG_X + i * PG_P + .2}" y="${PG_Y + .2}" width="${ID_S - .4}" height="${ID_S - .4}" fill="none" stroke="#ccc" stroke-width=".12"/>`));
     if (sub) o.push(`<text x="${RE}" y="9.6" font-size="2.3" fill="#567" text-anchor="end">${E(sub)}</text>`);
     for (let c = 0; c < L.cols; c++) {
       const xs = L.x0 + c * (L.colW + L.gap), inCol = L.q.filter(q => q.xs === xs), h = inCol.length * L.pitch, y0 = L.top - 5;
@@ -2719,7 +2747,7 @@ const OMR = (() => {
   }
   const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] || 0; };
   /* 사진 한 장 읽기. img = ImageData, L = layout */
-  function read(img, L) {
+  function read(img, LL) {
     const w = img.width, h = img.height, g = toGray(img), bin = binarize(g, w, h);
     const mk = findMarkers(squares(bin, w, h), w, h);
     if (!mk) return { ok: false, err: '네 모서리의 검은 네모를 찾지 못했어요 (뒷면이면 빼 주세요)' };
@@ -2733,6 +2761,15 @@ const OMR = (() => {
       if (r === 0) H = Hr;
       if (c) { code = c; H = Hr; rot = r; }
     }
+    const pages = LL.pages || [LL];
+    let page = 0;
+    if (pages.length > 1) {
+      const pb = [0, 1, 2, 3].map(i => idCell(H, PG_X + i * PG_P + ID_S / 2, PG_Y + ID_S / 2) > 0.5 ? 1 : 0);
+      if (pb[0] ^ pb[1] ^ pb[2] ^ pb[3]) return { ok: false, err: '몇 쪽 답안지인지 읽지 못했어요. 다시 찍어 주세요' };
+      page = pb[0] * 4 + pb[1] * 2 + pb[2];
+      if (page >= pages.length) return { ok: false, err: `이 시험은 ${pages.length}쪽인데 ${page + 1}쪽 답안지예요. 다른 시험 답안지 같아요` };
+    }
+    const L = pages[page];
     // 사진 휘어짐을 받으려고 0.5mm 안에서 가장 진한 자리를 써요
     const best = (x, y, rx, ry) => { let m = 0; for (const dx of [-.5, 0, .5]) for (const dy of [-.5, 0, .5]) m = Math.max(m, fill(bin, w, h, H, x + dx, y + dy, rx, ry)); return m; };
     const raw = L.q.map(q => q.b.map(([x, y]) => best(x, y, L.rx * 0.55, L.ry * 0.5)));
@@ -2746,7 +2783,7 @@ const OMR = (() => {
       if (co < 0 && ju < 0 && jo < 0 && !cf && !jf && !of) return;
       name.push(co >= 0 && ju >= 0 && !cf && !jf && !of ? String.fromCharCode(0xac00 + (co * 21 + ju) * 28 + (jo >= 0 ? JONG_I[jo] : 0)) : '?');
     });
-    return { ok: true, H, rot, code, ans, flag, raw, name: name.join(''), nameMarks, gray: g, w, h };
+    return { ok: true, H, rot, code, page, L, ans, flag, raw, name: name.join(''), nameMarks, gray: g, w, h };
   }
   /* 반듯하게 편 미리보기 (회색조, s px/mm, box = 잘라 볼 자리 mm) */
   function warp(res, s = 2, box = [0, 0, PW, PH]) {
@@ -2894,7 +2931,8 @@ async function scanRound(main, rid) {
   const odd = (t.answers || []).map((k, i) => String(k).split('|').every(x => /^[1-9]$/.test(x) && +x <= ch) ? 0 : i + 1).filter(Boolean);
   const FL = { m: '두 개 이상 칠함', u: '흐리거나 지운 자국', k: '보기 번호가 아닌 정답', '': '' };
   main.innerHTML = back + head + `<div class="stack">
-    <div class="card"><h2 class="h2">1. 답안지 인쇄 <small>${n}문항 · ${ch}지선다 · A5 가로</small></h2>
+    <div class="card"><h2 class="h2">1. 답안지 인쇄 <small>${n}문항 · ${ch}지선다 · A5 가로${L.np > 1 ? ` · 학생마다 ${L.np}장` : ''}</small></h2>
+      ${L.np > 1 ? `<p class="help">문항이 많아서 한 학생 답안지가 ${L.np}장(${L.pages.map(p => `${p.start + 1}~${p.start + p.count}번`).join(', ')})으로 나뉘어요. 올릴 때는 순서 상관없이 올리면 쪽을 알아서 합쳐요.</p>` : ''}
       <p class="help">이름을 넣어 뽑은 답안지는 맨 아래 인식 코드로, 이름 없는 답안지는 학생이 성명란에 칠한 이름으로 학생을 자동으로 찾아요.</p>
       <div class="row" style="margin-top:14px"><label class="f">이름 없는 답안지 (장)<input id="op-blank" type="number" min="0" max="200" value="${studs.length ? 0 : 5}"></label>
         <label class="f">뒷면 서술형 칸<select id="op-back">${[0, 2, 3, 4, 6].map(k => `<option value="${k}"${k === 4 ? ' selected' : ''}>${k ? `${k}문항 (양면)` : '없음 (단면)'}</option>`).join('')}</select></label>
@@ -2920,8 +2958,9 @@ async function scanRound(main, rid) {
     if (!list.length) { $('op-msg').textContent = '인쇄할 답안지가 없어요.'; $('op-msg').className = 'msg bad'; return; }
     const sub = `${clsName(r.class_id)} · ${fmtDay(r.held_on)}`;
     const k = +$('op-back').value;
-    omrPrint(list.flatMap(s => [OMR.sheetSVG(L, { title: t.title, sub, name: s?.name || '', school: s?.school || '', grade: s?.grade || '', subject: t.subject || t.title, bits: OMR.idBits(rid, s?.id) }), ...(k ? [OMR.backSVG({ name: s?.name || '', k })] : [])]));
-    $('op-msg').textContent = `${list.length}장${k ? '(양면)' : ''}을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
+    omrPrint(list.flatMap(s => L.pages.flatMap((Lp, i) => [OMR.sheetSVG(Lp, { title: t.title, sub, name: s?.name || '', school: s?.school || '', grade: s?.grade || '', subject: t.subject || t.title, bits: OMR.idBits(rid, s?.id) }),   // 양면이면 앞쪽 장 뒤는 비우고 마지막 장 뒤에 서술형
+      ...(k ? [i === L.np - 1 ? OMR.backSVG({ name: s?.name || '', k }) : ''] : [])])));
+    $('op-msg').textContent = `${list.length * L.np}장${L.np > 1 ? `(${list.length}명 × ${L.np}장)` : ''}${k ? ' · 뒷면 서술형 포함' : ''}을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
   };
 
   /* 올리기 · 인식 */
@@ -2938,11 +2977,13 @@ async function scanRound(main, rid) {
         if (!ok()) return;
         m.textContent = `읽는 중… ${++done}장`; await new Promise(res => setTimeout(res, 0));
         const res = OMR.read(p.img, L);
-        const sh = { key: ++seq, label: p.label, sid: '', ok: res.ok, err: res.err || '', flag: [], note: '', saved: false };
+        const sh = { key: ++seq, label: p.label, sid: '', ok: res.ok, err: res.err || '', flag: [], note: '', saved: false, page: 0, start: 0, count: n };
         if (res.ok) {
-          (t.answers || []).forEach((k, i) => { if (odd.includes(i + 1)) res.flag[i] = 'k'; });
+          const Lp = res.L || L; sh.page = res.page || 0; sh.start = Lp.start || 0; sh.count = Lp.count || n;
+          if (L.np > 1) sh.label += ` · ${sh.page + 1}/${L.np}쪽`;
+          (t.answers || []).forEach((k, i) => { if (odd.includes(i + 1) && i >= sh.start && i < sh.start + sh.count) res.flag[i - sh.start] = 'k'; });
           sh.flag = res.flag; sh.text = ansText(res.ans);
-          sh.thumb = omrPreview(res, L, 1.2); sh.big = omrPreview(res, L, 3.2); sh.nameImg = omrName(res);
+          sh.thumb = omrPreview(res, Lp, 1.2); sh.big = omrPreview(res, Lp, 3.2); sh.nameImg = omrName(res);
           if (!res.code) sh.note = '인식 코드를 못 읽었어요. 학생을 골라 주세요.';
           else if (res.code.round && res.code.round !== rCode) sh.note = '다른 회차 답안지 같아요. 확인해 주세요.';   // 0 = 회차 없는 공용 답안지
           else if (res.code.student) { const m2 = byCode(res.code.student); if (m2.length === 1) sh.sid = m2[0].id; else sh.note = '반 명단에서 학생을 찾지 못했어요. 골라 주세요.'; }
@@ -2967,8 +3008,9 @@ async function scanRound(main, rid) {
   od.addEventListener('drop', e => { e.preventDefault(); od.classList.remove('on'); addFiles(e.dataTransfer.files); });
 
   /* 확인 표 */
-  const gradeOf = sh => { const a = parseAns(sh.text, n); return { a, has: a.some(Boolean), ...grade(t, a) }; };
-  const flagText = sh => { const g = {}; sh.flag.forEach((f, i) => { if (f) (g[f] ||= []).push(i + 1); }); return Object.entries(g).map(([f, qs]) => `${qs.join(', ')}번 ${FL[f]}`).join(' · '); };
+  const keyOf = sh => (t.answers || []).slice(sh.start, sh.start + sh.count);
+  const gradeOf = sh => { const a = parseAns(sh.text, sh.count); return { a, has: a.some(Boolean), ...grade({ answers: keyOf(sh), points: testPoints(t).slice(sh.start, sh.start + sh.count) }, a) }; };
+  const flagText = sh => { const g = {}; sh.flag.forEach((f, i) => { if (f) (g[f] ||= []).push(sh.start + i + 1); }); return Object.entries(g).map(([f, qs]) => `${qs.join(', ')}번 ${FL[f]}`).join(' · '); };
   const stuOpts = sid => `<option value="">학생 고르기</option>${studs.map(s => `<option value="${s.id}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}${s.school ? ` · ${esc(s.school)}` : ''}${saved[s.id] ? ' (저장됨)' : ''}</option>`).join('')}`;
   const tb = $('ob');
   function row(sh) {
@@ -2982,19 +3024,20 @@ async function scanRound(main, rid) {
   function calc(sh) {
     const tr = tb.querySelector(`tr[data-k="${sh.key}"]`); if (!tr || !sh.ok) return;
     const g = gradeOf(sh);
-    tr.querySelector('[data-c]').textContent = g.has ? `${g.correct}/${n}` : '';
+    tr.querySelector('[data-c]').textContent = g.has ? `${g.correct}/${sh.count}` : '';
     tr.querySelector('[data-s]').textContent = g.has ? fmtScore(g.score) : '';
-    tr.querySelector('[data-marks]').innerHTML = g.a.map((x, i) => `<i class="${isRight(t.answers[i], x) ? 'o' : x ? 'x' : 'e'}${sh.flag[i] ? ' f' : ''}" title="${i + 1}번 ${x || '빈칸'}${sh.flag[i] ? ' · ' + FL[sh.flag[i]] : ''}"></i>`).join('');
+    tr.querySelector('[data-marks]').innerHTML = g.a.map((x, i) => `<i class="${isRight(keyOf(sh)[i], x) ? 'o' : x ? 'x' : 'e'}${sh.flag[i] ? ' f' : ''}" title="${sh.start + i + 1}번 ${x || '빈칸'}${sh.flag[i] ? ' · ' + FL[sh.flag[i]] : ''}"></i>`).join('');
     tr.classList.toggle('omr-need', !sh.sid || sh.flag.some(Boolean));
   }
+  const byStudent = list => { const o = {}; list.forEach(s => (o[s.sid] ||= []).push(s)); return o; };
   function kpis() {
-    const good = sheets.filter(s => s.ok), sc = good.filter(s => s.sid).map(s => gradeOf(s).score);
-    const dup = good.filter(s => s.sid && good.some(o => o !== s && o.sid === s.sid)).length;
+    const good = sheets.filter(s => s.ok), per = byStudent(good.filter(s => s.sid)), sc = Object.values(per).map(ss => ss.reduce((a, s) => a + gradeOf(s).score, 0));
+    const dup = good.filter(s => s.sid && good.some(o => o !== s && o.sid === s.sid && o.page === s.page)).length;
     $('ok').innerHTML = `<div class="kpi"><span>읽은 답안지</span><b class="num">${good.length}<small>/${sheets.length}</small></b></div>
-      <div class="kpi"><span>학생 확인</span><b class="num">${good.filter(s => s.sid).length}<small>/${studs.length}</small></b></div>
+      <div class="kpi"><span>학생 확인</span><b class="num">${Object.keys(per).length}<small>/${studs.length}</small></b></div>
       <div class="kpi"><span>확인 필요 칸</span><b class="num">${good.reduce((a, s) => a + s.flag.filter(Boolean).length, 0)}</b></div>
       <div class="kpi"><span>평균</span><b class="num">${sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-'}</b></div>`
-      + (dup ? `<p class="msg bad" style="grid-column:1/-1">같은 학생이 고른 답안지가 ${dup}장 있어요. 한 장만 남겨 주세요.</p>` : '');
+      + (dup ? `<p class="msg bad" style="grid-column:1/-1">같은 학생${L.np > 1 ? '·같은 쪽' : ''} 답안지가 ${dup}장 있어요. 한 장만 남겨 주세요.</p>` : '');
   }
   function draw() {
     $('oc').hidden = !sheets.length; $('odrop').hidden = !sheets.some(s => !s.ok);
@@ -3019,16 +3062,20 @@ async function scanRound(main, rid) {
 
   $('os').onclick = async ev => {
     const m = $('om'), empty = sheets.filter(s => s.ok && s.sid && !gradeOf(s).has).length, good = sheets.filter(s => s.ok && s.sid && gradeOf(s).has);
-    const dupIds = good.map(s => s.sid).filter((id, i, a) => a.indexOf(id) !== i);
+    const dupIds = good.map(s => s.sid + ':' + s.page).filter((id, i, a) => a.indexOf(id) !== i).map(x => x.split(':')[0]);
     if (!good.length) { m.textContent = empty ? '읽은 답이 하나도 없어요. 답을 넣거나 다시 찍어 주세요.' : '학생을 고른 답안지가 없어요.'; m.className = 'msg bad'; return; }
-    if (dupIds.length) { m.textContent = `${[...new Set(dupIds)].map(id => studs.find(s => s.id === id)?.name).join(', ')} 답안지가 두 장 이상이에요.`; m.className = 'msg bad'; return; }
-    const left = good.reduce((a, s) => a + s.flag.filter(Boolean).length, 0), over = good.filter(s => saved[s.sid] && !s.saved).length, noSid = sheets.filter(s => s.ok && !s.sid).length;
-    if (left || over || noSid || empty) {
-      const txt = [empty ? `답이 하나도 없는 ${empty}장은 저장하지 않아요.` : '', left ? `확인 필요 칸이 ${left}개 남았어요(주황색). 지금 답대로 저장돼요.` : '', over ? `${over}명은 이미 저장된 성적이 있어서 새 답으로 바뀌어요.` : '', noSid ? `학생을 고르지 않은 ${noSid}장은 저장하지 않아요.` : ''].filter(Boolean).join(' ');
+    if (dupIds.length) { m.textContent = `${[...new Set(dupIds)].map(id => studs.find(s => s.id === id)?.name).join(', ')} 답안지가 ${L.np > 1 ? '같은 쪽으로 ' : ''}두 장 이상이에요.`; m.className = 'msg bad'; return; }
+    const per = byStudent(good), sids = Object.keys(per);
+    const left = good.reduce((a, s) => a + s.flag.filter(Boolean).length, 0), over = sids.filter(id => saved[id] && per[id].some(s => !s.saved)).length, noSid = sheets.filter(s => s.ok && !s.sid).length;
+    const miss = L.np > 1 ? sids.filter(id => per[id].length < L.np) : [];
+    if (left || over || noSid || empty || miss.length) {
+      const txt = [miss.length ? `${miss.map(id => studs.find(s => s.id === id)?.name).join(', ')}은(는) ${L.np}장 중 일부만 올렸어요. 없는 쪽 문항은 빈칸으로 저장돼요.` : '', empty ? `답이 하나도 없는 ${empty}장은 저장하지 않아요.` : '', left ? `확인 필요 칸이 ${left}개 남았어요(주황색). 지금 답대로 저장돼요.` : '', over ? `${over}명은 이미 저장된 성적이 있어서 새 답으로 바뀌어요.` : '', noSid ? `학생을 고르지 않은 ${noSid}장은 저장하지 않아요.` : ''].filter(Boolean).join(' ');
       if (!await dialog({ title: '성적 저장', text: txt, ok: '저장' })) return;
     }
     const now = new Date().toISOString();
-    const up = good.map(s => { const g = gradeOf(s); return { round_id: rid, student_id: s.sid, answers: g.a, absent: false, correct: g.correct, score: g.score, updated_at: now }; });
+    const up = sids.map(id => { const a = Array(n).fill('');
+      per[id].forEach(s => gradeOf(s).a.forEach((x, i) => { a[s.start + i] = x; }));
+      const g = grade(t, a); return { round_id: rid, student_id: id, answers: a, absent: false, correct: g.correct, score: g.score, updated_at: now }; });
     ev.target.disabled = true; m.textContent = '저장하는 중…'; m.className = 'msg';
     const q = await sb.from('results').upsert(up);
     ev.target.disabled = false;
