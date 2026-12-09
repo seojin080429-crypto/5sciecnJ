@@ -399,6 +399,7 @@ label.btn{cursor:pointer}
 .rq-a b{color:var(--ink);font-weight:600}
 .rq-r{font-size:12px;color:var(--ink-3)}
 .rp-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;color:var(--ink-2);font-size:14px}
+.rp-shot-bar{display:flex;justify-content:flex-end;margin:-6px 0 -2px}.rp-shot-bar .btn svg{width:16px;height:16px}
 .rp-foot p{margin:0}
 .sms-list{display:grid;gap:10px}
 .sms{border:1px solid var(--line);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-2);display:grid;gap:10px}
@@ -3367,6 +3368,7 @@ async function monthlyPage() {
 
   app.innerHTML = `<div class="rp"><div class="rp-in">
     <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
+    <div class="rp-shot-bar"><button type="button" class="btn solid sm rp-shot">${ico('save')}사진으로 다운로드</button></div>
     <section class="card rp-hero">
       <p class="eyebrow">${esc(d.class || '')} · ${y}년 ${mo}월</p>
       <h1 class="rp-title">${esc(d.student || '')}</h1>
@@ -3399,6 +3401,11 @@ async function monthlyPage() {
     ${(d.school_exams || []).length ? card('학교 시험', '', tbl(['날짜', '과목', '시험', '점수'], d.school_exams.map(x => `<tr><td class="num">${md(x.day)}</td><td>${esc(x.subject)}</td><td>${esc(x.title)}</td><td class="num"><b>${fmtScore(+x.score)}</b> / ${fmtScore(+x.max)}</td></tr>`))) : ''}
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
   </div></div>`;
+  /* 사진으로 다운로드 (카드형 한 장) */
+  app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => {
+    const extra = await sb.rpc('get_monthly_extra', { t: MONTH_TOKEN }).then(r => r.error ? null : r.data, () => null);
+    return [monthShotCard({ d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra }), shotFile('monthly', d.month)];
+  });
   /* 휴대폰에서 표가 세로로 접힐 때 칸 이름을 앞에 붙여요 */
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
 }
@@ -3437,6 +3444,7 @@ async function reportPage() {
 
   app.innerHTML = `<div class="rp"><div class="rp-in">
     <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
+    <div class="rp-shot-bar"><button type="button" class="btn solid sm rp-shot">${ico('save')}사진으로 다운로드</button></div>
     <section class="card rp-hero">
       <p class="eyebrow">${esc(d.class || '')} · ${d.round_no}회차 · ${fmtDay(d.held_on)}</p>
       <h1 class="rp-title">${esc(d.student)}</h1>${sub ? `<p class="rp-sub">${esc(sub)}</p>` : ''}
@@ -3466,6 +3474,7 @@ async function reportPage() {
     const lv = LEVEL[x?.level] || (st.avg != null && full > 0 ? LEVEL[autoLevel(100 * st.avg / full)] : '');
     box.innerHTML = (x?.learned ? `<p class="rp-extra"><b>오늘 배운 내용</b>${esc(x.learned)}</p>` : '') + (lv ? `<p class="rp-extra"><b>시험 난이도</b>${lv}${x?.level ? '' : ' (반 평균 기준)'}</p>` : '');
   }, () => {});
+  app.querySelector('.rp-shot').onclick = e => reportShotMenu(e.currentTarget, d);
   app.querySelector('.rp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
     app.querySelectorAll('.rp-tabs button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
     app.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab); });
@@ -3481,6 +3490,291 @@ function lineChart(pts, { min = 0, max = 100, invert = false, label = v => v } =
     ${line('v2', 'avg')}${line('v', 'me')}
     ${pts.map((p, i) => `${p.v != null ? `<circle class="me" cx="${xs(i)}" cy="${ys(p.v)}" r="4"/><text class="lb" x="${xs(i)}" y="${ys(p.v) + (invert && ys(p.v) < 40 ? 18 : -10)}" text-anchor="middle">${esc(label(p.v, p))}</text>` : ''}
       <text class="ax" x="${xs(i)}" y="${H - 6}" text-anchor="middle">${esc(p.x)}${p.v == null ? '(결시)' : ''}</text>`).join('')}</svg>`;
+}
+
+/* =========================================================
+   리포트 사진으로 저장 (학부모 링크 ?r, ?m) — 카드형 PNG 한 장
+   - html2canvas를 누를 때만 불러와요. 사진은 늘 라이트 화면으로 만들어요.
+   - 휴대폰: 공유 시트(사진 저장) → 안 되면 내려받기 → 미리보기를 길게 눌러 저장. 카카오톡 안에서는 다른 브라우저로 열기 안내.
+   - 선생님 번호는 넣지 않아요.
+   ========================================================= */
+ICON.save = '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>';
+const SHOT_CSS = `.shot-host{position:fixed;left:-20000px;top:0;z-index:-1;pointer-events:none}
+/* html2canvas는 이 문서 body에 숨긴 div(글자 + 1px 그림)를 넣어 글자 기준선을 재요. 사이트의 body 줄 간격·img{display:block}을 받으면 글자가 아래로 밀려서 그 div만 기본값으로 돌려요 */
+body>div[style*="visibility: hidden"]{line-height:normal;letter-spacing:normal;font-weight:400}body>div[style*="visibility: hidden"]>img{display:inline}
+.shot{width:1200px;box-sizing:border-box;padding:22px;background:#eef2f7;color:#1b2433;font-family:"Pretendard Variable",Pretendard,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.01em;word-break:keep-all;line-height:1.45;-webkit-font-smoothing:antialiased}
+.shot *{box-sizing:border-box}
+.shot-hd{position:relative;background:#111b2e;border-radius:16px;padding:24px 32px 24px 38px;display:flex;justify-content:space-between;align-items:center;overflow:hidden}
+.shot-hd:before{content:"";position:absolute;left:0;top:0;bottom:0;width:7px;background:#5fb3d0}
+.shot-brand{display:flex;align-items:baseline;gap:12px}.shot-brand b{color:#7fd0f0;font-size:26px;font-weight:800;letter-spacing:-.02em}.shot-brand span{color:#a9bdd3;font-size:15px}
+.shot-hd h1{margin:4px 0 0;color:#fff;font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1.2}
+.shot-hd-r{text-align:right}.shot-hd-r b{display:block;color:#fff;font-size:20px;font-weight:800;letter-spacing:.01em}.shot-hd-r span{display:block;color:#9fb2c8;font-size:15px;margin-top:8px}
+.shot-card{background:#fff;border:1px solid #dfe6ee;border-radius:14px;padding:20px 22px}
+.shot-who{margin-top:12px;display:flex;align-items:center;gap:18px;padding:16px 22px}
+.shot-av{width:52px;height:52px;border-radius:12px;background:#e3f1f7;color:#2f5f78;font-size:22px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.shot-who h2{margin:0;font-size:28px;font-weight:800;line-height:1.2}.shot-who p{margin:2px 0 0;color:#6b7685;font-size:16px}
+.shot-badge{margin-left:auto;background:#e3f1f7;color:#2f5f78;font-weight:700;font-size:16px;padding:8px 16px;border-radius:10px;white-space:nowrap}
+.shot-kpis{margin-top:12px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.shot-kpi{background:#fff;border:1px solid #dfe6ee;border-radius:14px;padding:16px 20px}
+.shot-kpi span{display:block;color:#6b7685;font-size:17px}.shot-kpi b{display:block;margin-top:4px;font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1.15;color:#1f2f4a}.shot-kpi b small{font-size:20px;font-weight:700;margin-left:2px}
+.shot-kpi.dk{background:#1f2f4a;border-color:#1f2f4a}.shot-kpi.dk span{color:#c5d3e3}.shot-kpi.dk b{color:#8fd3f0}
+.shot-grid{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.shot-col{display:flex;flex-direction:column;gap:12px}
+.shot-h{display:flex;align-items:center;justify-content:space-between;margin:0 0 14px}.shot-h h3{margin:0;font-size:22px;font-weight:800;padding-left:14px;border-left:5px solid #5aa0b8;line-height:1.1}.shot-h small{color:#6b7685;font-size:15px}
+.shot-ox{display:grid;grid-template-columns:repeat(10,1fr);gap:7px}.shot-ox div{background:#e9f0fb;border-radius:8px;text-align:center;padding:6px 0 8px;color:#5a6a85;font-size:14px}
+.shot-ox div i{display:block;margin:5px auto 0;width:18px;height:18px;border:2px solid #4766a8;border-radius:50%}.shot-ox div.x{background:#f7e4e4}.shot-ox div.x i{border:0;border-radius:0;width:auto;height:18px;line-height:18px;font-style:normal;color:#b34a4a;font-size:20px;font-weight:700}
+.shot-leg{margin-top:12px;color:#5a6a85;font-size:15px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}.shot-leg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}.shot-leg b{color:#3e7a5a}
+.shot-tbl{width:100%;border-collapse:collapse;font-size:18px}.shot-tbl th{background:#eef2f6;color:#5a6a85;font-weight:500;font-size:15px;text-align:left;padding:9px 12px}.shot-tbl td{padding:11px 12px;border-bottom:1px solid #e6ebf1}.shot-tbl tr.hi td:first-child{font-weight:800}
+.shot-tip{background:#eaf4f7;border:1px solid #cfe5ec;border-radius:12px;padding:14px 18px;font-size:18px;white-space:pre-wrap}.shot-tip b{display:block;color:#2f5f78;font-weight:800;margin-bottom:3px}
+.shot-p{margin:0;font-size:18px;white-space:pre-wrap}.shot-dim{color:#7a8594;font-size:15px;margin:10px 0 0}
+.shot-chk{list-style:none;margin:0;padding:0;display:grid;gap:9px;font-size:18px}.shot-chk li{display:flex;align-items:flex-start;gap:10px}.shot-chk li:before{content:"";flex:none;width:21px;height:21px;margin-top:3px;border:2px solid #7d9fb4;border-radius:5px;background:#fff}
+.shot-chk li.done:before{content:"✓";color:#3e7a5a;font-weight:800;font-size:15px;text-align:center;line-height:18px}.shot-chk li.part:before{content:"·";color:#c07a3a;font-weight:800;text-align:center;line-height:14px}
+.shot-pill{display:inline-block;font-size:13px;font-weight:700;padding:3px 9px;border-radius:7px;margin-left:8px;background:#e4f1e8;color:#3e7a5a;white-space:nowrap}.shot-pill.part{background:#fbeadc;color:#b0652a}.shot-pill.no{background:#f7e4e4;color:#b34a4a}
+.shot-bars{display:grid;gap:12px}.shot-bar{display:grid;grid-template-columns:190px 1fr 64px;align-items:center;gap:14px;font-size:18px}.shot-bar>i{height:11px;border-radius:6px;background:#e7ebf1;position:relative;overflow:hidden}.shot-bar>i>i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:#5b9bb5}.shot-bar>i>i.bad{background:#c0705a}.shot-bar b{text-align:right}
+.shot-rows{display:grid}.shot-rows div{display:grid;grid-template-columns:100px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid #e6ebf1;font-size:18px}.shot-rows div:last-child{border-bottom:0}.shot-rows b{color:#3f6c86}
+.shot-q{display:grid;gap:12px}.shot-q .shot-card{padding:16px 20px}.shot-q h4{margin:0 0 6px;font-size:19px;font-weight:800;display:flex;align-items:center;gap:10px}.shot-q h4 span{background:#e3f1f7;color:#2f5f78;font-size:14px;font-weight:700;padding:3px 10px;border-radius:7px}
+.shot-q p{margin:0;font-size:17px}.shot-q em{font-style:normal;color:#6b7685;font-size:15px;display:block;margin-top:6px}
+.shot-ban{margin-top:12px;background:#eaf4f7;border:1px solid #cfe5ec;border-radius:14px;padding:16px 22px;display:flex;justify-content:space-between;align-items:center;gap:16px}.shot-ban b{display:block;color:#2f5f78;font-size:18px}.shot-ban p{margin:2px 0 0;font-size:18px}.shot-ban span{background:#dcebf1;color:#2f5f78;font-size:14px;font-weight:700;padding:5px 11px;border-radius:7px;white-space:nowrap}
+.shot-sign{display:flex;justify-content:space-between;align-items:center;margin-top:14px}.shot-sign span{background:#e3f1f7;color:#2f5f78;font-size:14px;font-weight:700;padding:5px 11px;border-radius:7px}.shot-sign b{font-size:17px}
+.shot-ft{display:flex;justify-content:space-between;color:#8a94a3;font-size:14px;margin-top:14px;padding:0 4px}
+.shot-dlg .shot-pv{max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#eef2f7;-webkit-overflow-scrolling:touch}.shot-dlg .shot-pv img{display:block;width:100%;height:auto;-webkit-touch-callout:default;user-select:auto}
+.shot-dlg .shot-opts{display:grid;gap:8px}.shot-dlg .shot-opts button{justify-content:flex-start;text-align:left;display:grid;gap:2px;padding:12px 14px;height:auto}.shot-dlg .shot-opts small{opacity:.7;font-size:12.5px}`;
+const pad2 = v => String(v).padStart(2, '0');
+const shotDate = s => { if (!s) return ''; const [y, m, d] = String(s).slice(0, 10).split('-'); return `${y}.${pad2(+m)}.${pad2(+d)}`; };
+const IS_KAKAO = /KAKAOTALK/i.test(navigator.userAgent);
+let h2cLoad;
+function loadH2C() {
+  if (window.html2canvas) return Promise.resolve(window.html2canvas);
+  return h2cLoad ||= new Promise((ok, no) => {
+    const urls = ['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', 'https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js'];
+    const next = i => { if (i >= urls.length) { h2cLoad = null; no(new Error('html2canvas')); return; }
+      const s = document.createElement('script'); s.src = urls[i]; s.onload = () => window.html2canvas ? ok(window.html2canvas) : next(i + 1); s.onerror = () => { s.remove(); next(i + 1); }; document.head.appendChild(s); };
+    next(0);
+  });
+}
+/* 사진 틀: 머리(브랜드·제목·영문·날짜) → 학생 줄 → 숫자 4칸 → 본문 → 바닥글 */
+function shotFrame({ ac = {}, title, en, date, student, sub, badge, kpis = [], body = '' }) {
+  const teacher = ac.teacher || '오준석';
+  return `<div class="shot">
+    <div class="shot-hd"><div><div class="shot-brand"><b>5CIENCE</b><span>${esc(teacher)}T</span></div><h1>${esc(title)}</h1></div>
+      <div class="shot-hd-r"><b>${esc(en)}</b><span>${esc(date)}</span></div></div>
+    <div class="shot-card shot-who"><div class="shot-av">${esc(String(student || '?').trim().slice(0, 1))}</div><div><h2>${esc(student || '')} 학생</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>${badge ? `<span class="shot-badge">${esc(badge)}</span>` : ''}</div>
+    ${kpis.length ? `<div class="shot-kpis">${kpis.map(([l, v, u], i) => `<div class="shot-kpi${i ? '' : ' dk'}"><span>${esc(l)}</span><b>${v == null || v === '' ? '-' : esc(v)}${v == null || v === '' || !u ? '' : `<small>${esc(u)}</small>`}</b></div>`).join('')}</div>` : ''}
+    ${body}
+    <div class="shot-ft"><span>5CIENCE · ${esc(ac.academy || '오준석 과학연구소')}</span><span>${esc(teacher)} 선생님</span></div>
+  </div>`;
+}
+const shotCard = (title, small, body) => `<section class="shot-card"><div class="shot-h"><h3>${esc(title)}</h3>${small ? `<small>${esc(small)}</small>` : ''}</div>${body}</section>`;
+const shotLines = s => String(s || '').split(/\n+/).map(x => x.replace(/^\s*(?:[-·•*]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+/* 사진용 꺾은선: 바깥 CSS 없이 속성만으로 그려요 */
+function shotChart(pts, { max = 100 } = {}) {
+  const W = 540, H = 220, L = 52, R = 30, T = 30, B = 34, n = pts.length;
+  const vals = pts.flatMap(p => [p.v, p.v2]).filter(v => v != null);
+  if (!vals.length) return '';
+  let lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = Math.min(max, Math.ceil((Math.max(...vals) + 5) / 10) * 10);
+  if (hi - lo < 20) { lo = Math.max(0, hi - 20); }
+  const xs = i => L + (W - L - R) * (n === 1 ? .5 : i / (n - 1)), ys = v => H - B - (H - T - B) * ((v - lo) / Math.max(1, hi - lo));
+  const F = 'font-family="Pretendard Variable, Pretendard, sans-serif"';
+  const line = (k, attr) => { const s = pts.map((p, i) => p[k] != null ? `${xs(i)},${ys(p[k])}` : null).filter(Boolean); return s.length > 1 ? `<polyline fill="none" points="${s.join(' ')}" ${attr}/>` : ''; };
+  const mid = Math.round((lo + hi) / 2);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto">
+    ${[lo, mid, hi].map(v => `<line x1="${L}" x2="${W - R}" y1="${ys(v)}" y2="${ys(v)}" stroke="#e3e8ee" stroke-width="1"/><text x="${L - 8}" y="${ys(v) + 4}" text-anchor="end" font-size="12" fill="#8a94a3" ${F}>${v}</text>`).join('')}
+    ${line('v2', 'stroke="#9aa6b6" stroke-width="2" stroke-dasharray="5 4"')}${line('v', 'stroke="#4f86a6" stroke-width="3.5" stroke-linejoin="round"')}
+    ${pts.map((p, i) => `${p.v != null ? `<circle cx="${xs(i)}" cy="${ys(p.v)}" r="5" fill="#4f86a6"/><text x="${xs(i)}" y="${ys(p.v) - 11}" text-anchor="middle" font-size="14" font-weight="700" fill="#2c3e55" ${F}>${esc(fmtScore(p.v))}</text>` : ''}<text x="${xs(i)}" y="${H - 10}" text-anchor="middle" font-size="12.5" fill="#6b7685" ${F}>${esc(p.x)}${p.v == null ? '(결시)' : ''}</text>`).join('')}
+  </svg>`;
+}
+const shotLegend = extra => `<div class="shot-leg"><span><i style="background:#4f86a6"></i>내 점수</span><span style="color:#8a94a3">- - - 반 평균</span>${extra ? `<b>${extra}</b>` : ''}</div>`;
+const shotBars = list => `<div class="shot-bars">${list.map(u => { const p = Math.round(u.ok / u.n * 100); return `<div class="shot-bar"><span>${esc(u.name)}</span><i><i class="${p < 60 ? 'bad' : ''}" style="width:${p}%"></i></i><b>${p}%</b></div>`; }).join('')}</div>`;
+const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmtScore(Math.abs(v));
+
+/* 그린 다음 저장 창 띄우기 */
+async function shotSave(html, fileName) {
+  if (!document.getElementById('shot-css')) { const s = document.createElement('style'); s.id = 'shot-css'; s.textContent = SHOT_CSS; document.head.appendChild(s); }
+  const host = document.createElement('div'); host.className = 'shot-host'; host.setAttribute('aria-hidden', 'true'); host.innerHTML = html;
+  document.body.appendChild(host);
+  try {
+    const h2c = await loadH2C();
+    try { await document.fonts?.ready; } catch {}
+    await new Promise(r => setTimeout(r, 60));
+    const el = host.firstElementChild, area = el.offsetWidth * el.offsetHeight;
+    const scale = Math.max(1, Math.min(2, Math.sqrt(15e6 / Math.max(1, area))));   /* 아이폰 캔버스 한도 아래로 */
+    const canvas = await h2c(el, { scale, backgroundColor: '#eef2f7', logging: false, useCORS: true });
+    const url = canvas.toDataURL('image/png');
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    shotDialog(url, blob, fileName);
+  } finally { host.remove(); }
+}
+function shotDialog(url, blob, fileName) {
+  const v = document.createElement('div'); v.className = 'modal-veil';
+  const shareOk = !!(blob && navigator.canShare && window.File && (() => { try { return navigator.canShare({ files: [new File([blob], fileName, { type: 'image/png' })] }); } catch { return false; } })());
+  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  v.innerHTML = `<div class="modal shot-dlg" style="width:min(560px,100%)" role="dialog" aria-modal="true" aria-label="사진으로 저장">
+    <h3>사진으로 저장</h3>
+    <div class="shot-pv"><img src="${url}" alt="${esc(fileName)}"></div>
+    <p style="margin:0;font-size:14px;color:var(--ink-2)">${IS_KAKAO ? '카카오톡 안에서는 바로 저장이 안 될 수 있어요. 위 사진을 길게 눌러 \'이미지 저장\'을 누르거나, 다른 브라우저로 열어 저장해 주세요.' : mobile ? '저장이 안 되면 위 사진을 길게 눌러 \'사진에 저장\'(이미지 저장)을 눌러 주세요.' : '저장 버튼을 누르면 PNG 파일로 내려받아요.'}</p>
+    <div class="bar" style="justify-content:flex-end;flex-wrap:wrap">
+      ${IS_KAKAO ? '<button type="button" class="btn" data-ext>다른 브라우저로 열기</button>' : ''}
+      <button type="button" class="btn" data-x>닫기</button><button type="button" class="btn solid" data-save>${ico('save')}${shareOk && mobile ? '사진 저장 · 공유' : '사진 저장'}</button></div></div>`;
+  const close = () => { v.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  v.addEventListener('click', async e => {
+    if (e.target === v || e.target.closest('[data-x]')) return close();
+    if (e.target.closest('[data-ext]')) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); return; }
+    if (!e.target.closest('[data-save]')) return;
+    if (shareOk && mobile) {
+      try { await navigator.share({ files: [new File([blob], fileName, { type: 'image/png' })], title: fileName }); return; }
+      catch (err) { if (err?.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.download = fileName; a.href = blob ? URL.createObjectURL(blob) : url; document.body.appendChild(a); a.click(); a.remove();
+    if (blob) setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    if (mobile) toast('저장되지 않았다면 사진을 길게 눌러 저장해 주세요.', 4200);
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(v);
+}
+async function shotRun(btn, make) {
+  if (btn.disabled) return;
+  const label = btn.innerHTML; btn.disabled = true; btn.innerHTML = `${ico('save')}사진 만드는 중…`;
+  try { const [html, name] = await make(); await shotSave(html, name); }
+  catch (e) { console.error(e); toast('사진을 만들지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4200); }
+  finally { btn.disabled = false; btn.innerHTML = label; }
+}
+/* 파일 이름은 영문만 (일부 브라우저가 한글 이름을 'download'로 바꿔요) */
+const shotFile = (kind, day) => `5CIENCE_${kind}_${shotDate(day).replace(/\./g, '')}.png`;
+
+/* ---------- 성적표 링크(?r): 주간 성적표 · 개인 학습 리포트 · 약점 집중 복습 ---------- */
+function reportShotData(d) {
+  const t = d.test || {}, key = t.answers || [], n = key.length, mine = d.answers || [], units = Array.isArray(t.units) ? t.units : [];
+  const all = d.class_answers || [], st = d.stats || {}, pts = testPoints(t);
+  const full = Math.round(pts.reduce((a, b) => a + b, 0) * 10) / 10;
+  const rate = key.map((k, i) => all.length ? all.filter(a => isRight(k, (a || [])[i] || '')).length / all.length : 0);
+  const qs = key.map((k, i) => ({ no: i + 1, ok: isRight(k, mine[i] || ''), mine: mine[i] || '', key: String(k).replace(/\|/g, ', '), unit: String(units[i] || '').trim(), rate: rate[i] }));
+  const wrong = d.absent ? [] : qs.filter(q => !q.ok);
+  const hist = (d.history || []).filter(h => h.score != null || h.absent);
+  const idx = hist.findIndex(h => h.round_no === d.round_no && String(h.held_on) === String(d.held_on));
+  const before = (idx >= 0 ? hist.slice(0, idx) : hist.filter(h => String(h.held_on) < String(d.held_on))).filter(h => !h.absent && h.score != null);
+  /* 반에서 본 시험 전체의 단원별 누적 정답률 */
+  const uni = {};
+  hist.forEach(h => { if (h.absent) return; const k = h.key || [], u = Array.isArray(h.units) ? h.units : [], a = h.answers || [];
+    k.forEach((kk, i) => { const name = String(u[i] || '').trim(); if (!name) return; const x = uni[name] ||= { name, n: 0, ok: 0, miss: [] }; x.n++; if (isRight(kk, a[i] || '')) x.ok++; else x.miss.push(`${h.round_no}회 ${i + 1}번`); }); });
+  return { t, n, full, st, qs, wrong, hist, before, uni, sub: [d.grade, d.school, d.class].filter(Boolean).join(' · ') };
+}
+function shotScoreCard(d, x, L) {
+  const { t, n, full, st, qs, wrong, hist } = x, all = L.all || {};
+  const sc = v => fmtScore(v) + (Math.abs(full - 100) > .05 ? '' : '');
+  const allKpi = all.n && st.n && +all.n > +st.n && all.avg != null ? ['전체 수강생 평균', fmtScore(+all.avg), '점'] : ['맞은 문항', d.correct ?? '-', `/ ${n}`];
+  const kpis = d.absent ? [['복습 TEST', '결시', ''], ['반 평균', st.avg ?? '-', '점'], ['응시 인원', st.n ?? '-', '명'], ['문항 수', n, '문항']]
+    : [['복습 TEST', sc(d.score), Math.abs(full - 100) > .05 ? `/ ${fmtScore(full)}점` : '점'], ['반 평균', st.avg ?? '-', '점'], allKpi, ['반 내 석차', st.rank ?? '-', st.rank ? `/ ${st.n}명` : '']];
+  const ox = shotCard('문항별 정오표', `${n}문항 · ${fmtScore(full)}점`, d.absent ? '<p class="shot-p">결시한 회차예요.</p>'
+    : `<div class="shot-ox">${qs.map(q => `<div class="${q.ok ? '' : 'x'}">${pad2(q.no)}${q.ok ? '<i></i>' : '<i>✕</i>'}</div>`).join('')}</div>
+       <div class="shot-leg"><span><i style="background:#4766a8"></i>정답 ${n - wrong.length}문항</span><span><i style="background:#c0605a"></i>오답 ${wrong.length}문항</span></div>`);
+  const hp = hist.slice(-6), firstOk = hist.find(h => !h.absent && h.score != null);
+  const growth = !d.absent && firstOk && hist.length > 1 && firstOk !== hist[hist.length - 1] ? `첫 시험 대비 ${sgn(+d.score - +firstOk.score)}점` : '';
+  const trend = shotCard('점수 추이', hp.length ? `최근 ${hp.length}회` : '', hp.length >= 2 ? shotChart(hp.map(h => ({ x: `${h.round_no}회`, v: h.absent ? null : +h.score, v2: h.avg != null ? +h.avg : null })), { max: Math.max(100, full) }) + shotLegend(growth) : '<p class="shot-p">시험을 두 번 이상 보면 그래프가 나와요.</p>');
+  const wl = wrong.slice(0, 9);
+  const wtab = shotCard('오답 문항 분석', `오답 ${wrong.length}개`, d.absent ? '<p class="shot-p">결시한 회차예요.</p>' : wrong.length ? `<table class="shot-tbl"><thead><tr><th>문항</th><th>관련 단원</th><th>내 답 → 정답</th><th>반 정답률</th></tr></thead><tbody>
+      ${wl.map(q => `<tr class="${q.rate >= .6 ? 'hi' : ''}"><td>${q.no}번</td><td>${esc(q.unit || '-')}</td><td>${esc(q.mine || '-')} → ${esc(q.key)}</td><td>${Math.round(q.rate * 100)}%</td></tr>`).join('')}</tbody></table>${wrong.length > wl.length ? `<p class="shot-dim">외 ${wrong.length - wl.length}문항</p>` : ''}<p class="shot-dim">굵은 번호는 반 정답률 60% 이상 문항이에요.</p>` : '<p class="shot-p">틀린 문항이 없어요. 모두 맞혔어요!</p>');
+  const pri = [...wrong].sort((a, b) => b.rate - a.rate).slice(0, 2), pu = [...new Set(pri.map(q => q.unit).filter(Boolean))];
+  const tip = shotCard('우선 복습 안내', '', d.absent ? '<div class="shot-tip"><b>보충 일정 안내 예정</b>다음 수업 때 보충 일정을 안내해 드릴게요.</div>'
+    : pri.length ? `<div class="shot-tip"><b>${pri.map(q => q.no + '번').join(' · ')} 먼저 복습</b>${pri[0].rate >= .6 ? '반 친구들 대부분이 맞힌 문항이에요. ' : ''}${pu.length ? `${esc(pu.join(', '))} 개념을 확인한 뒤 ` : '풀이 과정을 처음부터 다시 써 보며 '}다시 풀어 보세요.</div>`
+    : '<div class="shot-tip"><b>모든 문항 정답</b>지금처럼 꾸준히 복습을 이어 가요.</div>');
+  return shotFrame({ ac: d.academy, title: '주간 성적표', en: 'WEEKLY SCORE REPORT', date: shotDate(d.held_on), student: d.student, sub: x.sub,
+    badge: [L.lesson?.week ? `${L.lesson.week}주차` : '', `${d.round_no}회차`].filter(Boolean).join(' · '), kpis,
+    body: `<div class="shot-grid"><div class="shot-col">${ox}${trend}</div><div class="shot-col">${wtab}${tip}</div></div>` });
+}
+function shotLearnCard(d, x, L) {
+  const { qs, wrong, before } = x, note = L.note || {}, prev = L.prev_note, lesson = L.lesson || {}, hw = L.homework || [];
+  const hwWord = !hw.length ? '-' : hw.every(h => h.status === 'good') ? '양호' : hw.some(h => h.status === 'missing') ? (hw.every(h => h.status === 'missing') ? '미제출' : '일부 미제출') : '미흡';
+  const last = before[before.length - 1], diff = !d.absent && last ? +d.score - +last.score : null;
+  const kpis = [['출결', L.attendance ? attLabel(L.attendance) : '-', ''], ['숙제 이행', hwWord, ''], ['복습 TEST', d.absent ? '결시' : fmtScore(d.score), d.absent ? '' : '점'], ['지난 시험 대비', diff == null ? '-' : sgn(diff), diff == null ? '' : '점']];
+  /* 단원별: 이번 시험에서 다 맞힌 단원 / 틀린 단원 */
+  const byU = {}; qs.forEach(q => { if (!q.unit) return; const u = byU[q.unit] ||= { n: 0, ok: 0 }; u.n++; if (q.ok) u.ok++; });
+  const good = Object.entries(byU).filter(([, u]) => u.ok === u.n).map(([k]) => k), bad = Object.entries(byU).filter(([, u]) => u.ok < u.n).sort((a, b) => (a[1].ok / a[1].n) - (b[1].ok / b[1].n));
+  const goodTxt = d.absent ? '이번 회차는 결시했어요.' : good.length ? `${good.slice(0, 3).join(', ')} 문항을 모두 맞혔어요.` : `${x.n}문항 중 ${x.n - wrong.length}문항을 맞혔어요.`;
+  const badTxt = d.absent ? '다음 수업 때 보충 일정을 안내해 드릴게요.' : bad.length ? `${bad.slice(0, 2).map(([k, u]) => `${k}(${u.n - u.ok}문항)`).join(', ')}에서 오답이 나왔어요.` : wrong.length ? `${wrong.map(q => q.no + '번').slice(0, 4).join('·')} 문항을 다시 확인해요.` : '틀린 문항이 없어요.';
+  const diag = shotCard('오늘의 학습 진단', '', `<div class="shot-tip"><b>${d.absent ? '이번 회차' : '잘한 점'}</b>${esc(goodTxt)}</div><p class="shot-p" style="margin-top:12px"><b>${d.absent ? '보충' : '보완할 점'}</b>&nbsp;&nbsp;${esc(badTxt)}</p>${lesson.learned ? `<p class="shot-p" style="margin-top:10px"><b>오늘 배운 내용</b>&nbsp;&nbsp;${esc(lesson.learned)}</p>` : ''}`);
+  const GS = { done: ['완료', 'done', ''], partial: ['일부 완료', 'part', 'part'], pending: ['확인 전', '', 'no'] };
+  const prevCard = prev && shotLines(prev.goal).length ? shotCard('지난 학습 목표 확인', shotDate(prev.day), `<ul class="shot-chk">${shotLines(prev.goal).slice(0, 5).map(g => { const s = GS[prev.goal_status] || GS.pending; return `<li class="${s[1]}"><span>${esc(g)}<span class="shot-pill ${s[2]}">${s[0]}</span></span></li>`; }).join('')}</ul>`) : '';
+  let goals = [...shotLines(note.goal), ...shotLines(lesson.next_task).map(s => '과제: ' + s)];
+  const auto = !goals.length;
+  if (auto) { const w = [...wrong].sort((a, b) => b.rate - a.rate).slice(0, 2); if (w.length) goals.push(`${w.map(q => q.no + '번').join('·')} 오답 풀이 과정 다시 정리`); if (bad.length) goals.push(`${bad[0][0]} 개념 복습`); if (!goals.length) goals.push('오늘 배운 내용 복습'); }
+  const goalCard = shotCard('다음 수업까지 학습 목표', auto ? '추천' : '', `<ul class="shot-chk">${goals.slice(0, 6).map(g => `<li>${esc(g)}</li>`).join('')}</ul><p class="shot-dim">다음 수업에서 목표를 했는지 확인해요.</p>`);
+  const fb = String(note.feedback || '').trim(), teacher = (d.academy || {}).teacher || '오준석';
+  const fbCard = fb ? shotCard('선생님 개별 피드백', '', `<p class="shot-p">${esc(fb)}</p><div class="shot-sign">${bad.length ? `<span>다음 관리: ${esc(bad[0][0])} 집중 복습</span>` : '<span></span>'}<b>${esc(teacher)}T</b></div>`) : '';
+  const notice = String(lesson.notice || '').trim() ? shotCard('공지', '', `<p class="shot-p">${esc(lesson.notice.trim())}</p>`) : '';
+  return shotFrame({ ac: d.academy, title: '개인 학습 리포트', en: 'PERSONAL LEARNING REPORT', date: shotDate(d.held_on), student: d.student, sub: x.sub,
+    badge: [lesson.week ? `${lesson.week}주차` : '', `${d.round_no}회차`].filter(Boolean).join(' · '), kpis,
+    body: `<div class="shot-grid"><div class="shot-col">${diag}${prevCard}</div><div class="shot-col">${goalCard}${fbCard}${notice}</div></div>` });
+}
+function shotWeakCard(d, x, L) {
+  const { wrong, uni } = x;
+  const units = Object.values(uni), wu = [...new Set(wrong.map(q => q.unit).filter(Boolean))];
+  const pick = (wu.length ? units.filter(u => wu.includes(u.name)) : units.filter(u => u.ok < u.n)).sort((a, b) => a.ok / a.n - b.ok / b.n)[0];
+  const focus = pick ? wrong.filter(q => q.unit === pick.name) : [];
+  const list = [...focus, ...wrong.filter(q => !focus.includes(q)).sort((a, b) => b.rate - a.rate)].slice(0, 6);
+  const tag = q => q.rate >= .6 ? '기본 확인' : q.rate >= .4 ? '유형 적용' : '심화 적용';
+  const hint = q => q.rate >= .6 ? '반 대부분이 맞힌 문항이에요. 개념을 확인하고 가장 먼저 다시 풀어 보세요.' : q.rate >= .4 ? '조건을 다시 읽고 풀이 과정을 처음부터 써 보세요.' : '반 전체가 어려워한 문항이에요. 해설을 보며 풀이 흐름을 따라가 보세요.';
+  const pct = pick ? Math.round(pick.ok / pick.n * 100) : null;
+  const ban = `<div class="shot-ban"><div><b>${esc(d.student)} 학생 맞춤 보완 자료</b><p>${pick ? `${esc(pick.name)} · 누적 정답률 ${pct}% / ` : ''}${(focus.length ? focus : list).slice(0, 4).map(q => q.no).join('·')}번 오답 기반</p></div><span>다시 풀기 · ${list.length}문항</span></div>`;
+  const qcards = `<div class="shot-q">${list.map((q, i) => `<section class="shot-card"><h4><span>${pad2(i + 1)} ${tag(q)}</span>${q.no}번${q.unit ? ` · ${esc(q.unit)}` : ''}</h4>
+      <p>내 답 <b>${esc(q.mine || '미기입')}</b> → 정답 <b>${esc(q.key)}</b> · 반 정답률 ${Math.round(q.rate * 100)}%</p><em>${hint(q)}</em></section>`).join('')}</div>`;
+  const why = shotCard('왜 이 문제가 배정됐나요?', '', `<p class="shot-p">${pick ? `이번 시험에서 ${esc(pick.name)} 단원 문항을 ${focus.length}개 틀렸어요.` : `이번 시험에서 ${wrong.length}문항을 틀렸어요.`}</p>
+      ${pick ? `<div class="shot-bars" style="margin:14px 0"><div class="shot-bar" style="grid-template-columns:110px 1fr 64px"><span>단원 정답률</span><i><i class="${pct < 60 ? 'bad' : ''}" style="width:${pct}%"></i></i><b>${pct}%</b></div></div>` : ''}
+      <div class="shot-tip" style="margin-top:12px"><b>보완 목표</b>${pick ? `${esc(pick.name)} 개념을 다시 정리하고, 틀린 문항을 풀이 과정까지 다시 써 보기` : '틀린 문항을 풀이 과정까지 다시 써 보기'}</div>
+      ${pick && pick.miss.length > focus.length ? `<p class="shot-dim">같은 단원 누적 오답: ${esc(pick.miss.slice(-6).join(', '))}</p>` : ''}`);
+  const ulist = units.filter(u => u.n).sort((a, b) => a.ok / a.n - b.ok / b.n).slice(0, 5);
+  const ucard = ulist.length ? shotCard('단원별 누적 정답률', `${x.hist.filter(h => !h.absent).length}회 기준`, shotBars(ulist)) : '';
+  const check = shotCard('학습 점검', '', `<ul class="shot-chk"><li>틀린 이유를 한 줄로 적기</li><li>풀이 과정을 처음부터 다시 쓰기</li><li>채점 후 다시 틀린 문항 표시하기</li></ul><p class="shot-dim">다음 수업에서 풀이를 확인해요.</p>`);
+  return shotFrame({ ac: d.academy, title: '개인별 약점 집중 복습', en: 'TARGETED PRACTICE', date: shotDate(d.held_on), student: d.student, sub: x.sub,
+    badge: [L.lesson?.week ? `${L.lesson.week}주차` : '', `${d.round_no}회차`].filter(Boolean).join(' · '),
+    body: `${ban}<div class="shot-grid" style="grid-template-columns:1.25fr 1fr"><div class="shot-col">${qcards}</div><div class="shot-col">${why}${ucard}${check}</div></div>` });
+}
+/* 성적표 링크의 '사진으로 다운로드': 세 가지 중 고르기 */
+function reportShotMenu(btn, d) {
+  const x = reportShotData(d);
+  let lessonP;
+  const lesson = () => lessonP ||= sb.rpc('get_report_lesson', { t: REPORT_TOKEN }).then(r => r.data && !r.error ? r.data
+    : sb.rpc('get_report_extra', { t: REPORT_TOKEN }).then(e => ({ lesson: e.data ? { week: e.data.week, learned: e.data.learned } : null }), () => ({})), () => ({}));
+  const opts = [
+    ['score', '주간 성적표', '점수·반 평균·석차, 문항별 정오표, 오답 분석, 점수 추이', !d.absent],
+    ['learn', '개인 학습 리포트', '출결·숙제, 오늘의 학습 진단, 학습 목표, 선생님 피드백', true],
+    ['weak', '개인별 약점 집중 복습', x.wrong.length ? '약한 단원과 다시 풀 오답 문항, 학습 점검' : '틀린 문항이 없어서 만들 수 없어요', x.wrong.length > 0]];
+  const v = document.createElement('div'); v.className = 'modal-veil';
+  v.innerHTML = `<div class="modal shot-dlg" style="width:min(440px,100%)" role="dialog" aria-modal="true" aria-label="사진으로 다운로드"><h3>사진으로 다운로드</h3><p style="margin:0">어떤 리포트를 사진 한 장으로 저장할까요?</p>
+    <div class="shot-opts">${opts.map(([k, l, s, ok]) => `<button type="button" class="btn" data-k="${k}"${ok ? '' : ' disabled'}><b>${l}</b><small>${s}</small></button>`).join('')}</div>
+    <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>닫기</button></div></div>`;
+  const close = () => v.remove();
+  v.addEventListener('click', e => {
+    if (e.target === v || e.target.closest('[data-x]')) return close();
+    const b = e.target.closest('[data-k]'); if (!b || b.disabled) return;
+    close();
+    const k = b.dataset.k, [fn, kind] = { score: [shotScoreCard, 'score'], learn: [shotLearnCard, 'learning'], weak: [shotWeakCard, 'practice'] }[k];
+    shotRun(btn, async () => [fn(d, x, await lesson()), shotFile(kind, d.held_on)]);
+  });
+  document.body.appendChild(v);
+}
+/* 월간 리포트 링크(?m) 사진 */
+function monthShotCard(m) {
+  const { d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra } = m;
+  const last = new Date(y, mo, 0).getDate(), md = s => { const [, a, b] = String(s).split('-'); return `${+a}/${+b}`; };
+  const first = took[0], lastT = took[took.length - 1];
+  const vs = diff != null ? ['지난 달 대비', sgn(diff), '점'] : first && lastT && first !== lastT ? ['첫 시험 대비', sgn(norm(lastT) - norm(first)), '점'] : ['응시', took.length, '회'];
+  const kpis = [['월간 평균', myAvg == null ? null : fmtScore(myAvg), '점'], vs, ['출석', att.length ? attOk : null, `/${att.length}회`], ['숙제 양호', hw.length ? hwN('good') : null, `/${hw.length}회`]];
+  const pts = tests.filter(t => t.absent || t.score != null).slice(-8);
+  const growth = first && lastT && first !== lastT ? `${fmtScore(norm(first))} → ${fmtScore(norm(lastT))}점` : '';
+  const trend = shotCard('월간 점수 추이', '100점 환산', pts.length >= 2 ? shotChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) }))) + shotLegend(growth) : '<p class="shot-p">테스트를 두 번 이상 보면 그래프가 나와요.</p>');
+  const units = shotCard('단원별 정답률', uList.length ? `이번 달 ${uList.reduce((a, u) => a + u.n, 0)}문항 기준` : '', uList.length ? shotBars(uList.slice(0, 7)) : '<p class="shot-p">시험지에 단원이 등록되면 여기에 나와요.</p>');
+  const rows = lessons.length ? lessons.slice(0, 7).map(l => { const t = cur.find(z => z.held_on === l.day && norm(z) != null);
+      return [l.week ? `${l.week}주차` : md(l.day), [l.learned, t ? `테스트 ${fmtScore(norm(t))}점` : ''].filter(Boolean).join(' · ') || '-']; })
+    : cur.slice(0, 7).map(t => [md(t.held_on), `${t.title || '복습 테스트'} · ${t.absent ? '결시' : norm(t) == null ? '-' : fmtScore(norm(t)) + '점'}`]);
+  const hist = shotCard('한 달간 관리 이력', '', rows.length ? `<div class="shot-rows">${rows.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div>` : '<p class="shot-p">이번 달 기록이 아직 없어요.</p>');
+  const focusU = weak.length ? weak : uList.slice(0, 2);
+  const clinicN = (d.clinic || []).filter(c => c.status === 'attended').length;
+  const foot = [(d.clinic || []).length ? `클리닉 참석 ${clinicN}회` : '', extra?.goals ? `학습 목표 완료 ${extra.goals_done}/${extra.goals}건` : ''].filter(Boolean).join(' · ');
+  const next = shotCard('다음 달 집중 관리', '', `<div class="shot-tip"><b>${focusU.length ? esc(focusU.map(u => u.name).join(' · ')) : '복습 흐름 유지'}</b>${focusU.length ? '누적 정답률이 상대적으로 낮은 단원을 중심으로 다음 달에 집중해서 복습해요.' : '이번 달 흐름을 유지하며 복습 테스트를 이어 가요.'}</div>${foot ? `<p class="shot-dim">${esc(foot)}</p>` : ''}`);
+  const cmt = d.comment ? shotCard('선생님 한마디', '', `<p class="shot-p">${esc(d.comment)}</p>`) : '';
+  return shotFrame({ ac: d.academy, title: `${mo}월 월간 리포트`, en: 'MONTHLY LEARNING REPORT', date: `${y}.${pad2(mo)}.01 – ${pad2(mo)}.${pad2(last)}`, student: d.student,
+    sub: [d.grade, d.school, d.class].filter(Boolean).join(' · '), badge: `${mo}월 종합 평가`, kpis,
+    body: `<div class="shot-grid"><div class="shot-col">${trend}${units}</div><div class="shot-col">${hist}${next}${cmt}</div></div>` });
 }
 
 async function loadReportSettings() {
