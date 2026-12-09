@@ -3411,6 +3411,13 @@ const MSG_SERVER = 'https://sms-production-5a4a6c4a.up.railway.app';
 /* 솔라피에 승인된 알림톡 템플릿 → 앱 템플릿·변수 연결 (설정 화면 없이 자동)
    새 템플릿이 승인되면 여기에 이름으로 한 줄 추가해요. 변수 값 키는 msgSources/valsFor 참고 */
 const ALIM_TPL = {
+  /* 아래 6개는 2026-12-09 검수 신청안(/mnt/project-files/alimtalk/알림톡_전체_검수신청.md). 솔라피 템플릿 이름이 똑같아야 자동 연결돼요 */
+  '월말 종합 평가': { app: 'monthly', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 평가월: '월이름', 출석률: '출석률', 과제율: '과제율', 테스트평균: '테스트평균', 전달사항: 'note', 리포트링크: '링크' } },
+  '수업 리포트': { app: 'lesson', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 수업날짜: 'day', 배운내용: 'content', 과제: 'hw', 전달사항: 'note' } },
+  '과제 안내': { app: 'hw', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 과제: 'hw', 기한: 'due', 참고: 'note' } },
+  '클리닉 보강 안내': { app: 'clinic', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 일시: 'when', 장소: 'where', 내용: 'content', 참고: 'note' } },
+  '시험 결과 안내': { app: 'test', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 시험명: '시험', 점수: '점수표기', 반평균: '평균표기', 결과요약: 'summary', 안내사항: 'note', 리포트링크: '링크' } },
+  '준비물 안내': { app: 'supply', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 날짜: 'day', 준비물: 'items', 참고: 'note' } },
   '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '월간링크' } },
   '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '월간코드', 리포트링크: '월간링크' } },
 };
@@ -3478,6 +3485,8 @@ function msgValue(key, t, v, cfg) {
   else if (key === '리포트코드') out = (/[?&][rm]=([^&#]+)/.exec(v.링크 || '') || [])[1] || '';
   else if (key === '월간코드') out = (/[?&]m=([^&#]+)/.exec(v.월간링크 || '') || [])[1] || '';
   else if (key === '점수안내') out = comboScore(v);
+  else if (key === '점수표기') out = v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점` : '';
+  else if (key === '평균표기') out = v.평균 && v.평균 !== '-' ? `${v.평균}점` : '';
   else if (key === 'memo') out = String(v.memo || '').trim() || '없음';
   else if (key === '과제이행' || key === '출결') out = v[key] || '기록 없음';
   else if (f?.[2] === 'date') out = v[key] ? fmtDay(v[key]) : '';
@@ -3622,7 +3631,7 @@ async function smsView(main, rid) {
       return { 월이름: /^\d{4}-\d{2}$/.test(st.v.month || '') ? `${+st.v.month.slice(5)}월` : '이번 달', ...m, 링크: r ? monthUrl(r.token) : monthUrl('…') }; }
     return {};
   };
-  const valsFor = s => ({ ...st.v, 이름: s ? s.name : '홍길동', 반: clsName(st.cls), 시험: st.test ? `${rd()?.round_no}회차 ${st.test.title}` : '', 평균: avg(),
+  const valsFor = s => ({ ...st.v, 지점: branchTag(st.cls), 수업명: CLASSES.find(c => c.id === st.cls)?.name || '', 이름: s ? s.name : '홍길동', 반: clsName(st.cls), 시험: st.test ? `${rd()?.round_no}회차 ${st.test.title}` : '', 평균: avg(),
     ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : ''), ...extraVals(s) });
   const targets = () => st.target === 'both' ? ['student','parent'] : [st.target];
   const phoneOf = (s,target) => digits(target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone);
@@ -3851,7 +3860,7 @@ async function smsView(main, rid) {
     ata.disabled = !!why; ata.closest('.seg-opt').title = why ? '이 템플릿은 알림톡이 승인되지 않아 문자로 보내요' : '';
     ata.checked = st.chan === 'ata'; sms.checked = st.chan === 'sms';
     const okNames = NOTICE_TPL.filter(x => mcfg.tpl?.[x.id]?.templateId && !alimProblem(mcfg.tpl[x.id], x, h)).map(x => `'${x.name}'`);
-    const autoNote = why && (st.want || 'ata') === 'ata' ? `<br>${okNames.length ? `카카오 알림톡은 지금 ${okNames.join(', ')}만 승인돼 있어요.` : '아직 승인된 카카오 알림톡 템플릿이 없어요.'} '${esc(tpl().name)}'는 문자로 보내요.` : '';
+    const autoNote = why && (st.want || 'ata') === 'ata' ? `<br>${okNames.length ? `카카오 알림톡은 지금 ${okNames.join(', ')}만 승인돼 있어요.` : '아직 승인된 카카오 알림톡 템플릿이 없어요.'} '${esc(tpl().name)}' 템플릿은 문자로 보내요.` : '';
     $('sbhelp').innerHTML = esc(S[2]) + (live && autoNote ? autoNote : live && st.chan === 'ata' ? '<br>카카오 알림톡으로 보내고, 알림톡을 못 받는 번호는 같은 내용을 문자로 보내요.' : live ? '<br>문자(SMS·LMS)로 보내요.' : '');
     const btn = $('nsend');
     btn.disabled = !live || st.busy || !n;
