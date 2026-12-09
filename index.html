@@ -172,6 +172,8 @@ main{max-width:1080px;width:100%;margin:0 auto;padding:48px max(24px,env(safe-ar
 .msg{margin:0;font-size:14px;min-height:1.3em}
 .msg.bad{color:var(--danger)}.msg.ok{color:var(--ok)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.unit-chips{display:flex;flex-wrap:wrap;gap:6px}.unit-chips .chip{padding:5px 12px;font-size:13px;gap:6px}
+.cur-big{margin:14px 0 6px;font-size:14px;font-weight:600}.cur-big:first-child{margin-top:4px}
 .chip{position:relative;display:inline-flex;align-items:center;padding:7px 16px;border:1px solid var(--hair);border-radius:var(--pill);font-size:14px;font-weight:400;background:var(--surface);color:var(--ink);cursor:pointer;user-select:none;transition:transform .12s}
 :root[data-theme=dark] .chip{background:var(--surface-2)}
 .chip:active{transform:scale(.97)}
@@ -950,6 +952,7 @@ const NAV = [
   ['files',    '수업 준비',  '자료 목록',       'folder', ['admin','ta'], 1],
   ['files-new','수업 준비',  '자료 등록',       'up',     ['admin'],      1],
   ['tests',    '수업 준비',  '시험지·정답',     'sheet',  ['admin'],      1],
+  ['units',    '수업 준비',  '과목·단원',       'book',   ['admin','ta'], 1],
   ['bank',     '수업 준비',  '문제은행',       'bank',   ['admin'],      0],
   ['exam',     '수업 준비',  '시험지 작업장',   'exam',   ['admin'],      0],
   ['sheets',   '수업 준비',  '양식 인쇄',       'print',  ['admin','ta'], 0],
@@ -1103,6 +1106,7 @@ function route() {
   if (k === 'worklog' || k === 'payroll') return payrollView(main);
   if (k === 'reports') return acadGuard(main,k,()=>monthlyReportView(main));
   if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0]));
+  if (k === 'units') return unitsView(main);
   if (k === 'attend') return acadGuard(main, k, () => attGate(main, sub));
   if (k === 'clinic') return acadGuard(main, k, () => clinicGate(main));
   if (k === 'export') return acadGuard(main, k, () => exportView(main, sub[0]));
@@ -1332,7 +1336,7 @@ async function filesNewView(main, editId) {
   if (!isT) { main.innerHTML = head + `<div class="lock">${ico('lock')}<b>자료실 선생님 계정만 등록할 수 있어요</b><p>자료는 '자료 목록'에서 볼 수 있어요.</p></div>`; return; }
   if (!editId && !DESK) { main.innerHTML = head + `<div class="lock">${ico('up')}<b>새 자료 등록은 5CIENCE 데스크톱 앱에서 해요</b><p>웹에서는 '자료 목록'의 수정·삭제만 할 수 있어요.</p></div>`; return; }
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  let items; try { items = await matLoad(); } catch (e) { if (ok()) main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
+  let items; try { [items] = await Promise.all([matLoad(), curLoad()]); } catch (e) { if (ok()) main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
   if (!ok()) return;
   const editing = editId ? items.find(x => x.id === editId) : null;
   if (editId && !editing) { main.innerHTML = head + '<p class="empty">자료를 찾지 못했어요. 이미 지웠을 수 있어요.</p>'; return; }
@@ -1350,8 +1354,9 @@ async function filesNewView(main, editId) {
     ${editing ? `<div class="row two"><label class="f">제목<input name="title" required autocomplete="off" value="${esc(editing.title)}"></label><label class="f">Drive 링크<input name="url" type="url" required autocomplete="off" value="${esc(editing.url)}"></label></div>` : '<h2 class="h2">2. 분류 정하기</h2>'}
     <div class="f"><span>자료 종류</span><div class="chips" id="mf-cat" role="radiogroup" aria-label="자료 종류">${cats.map(c => `<label class="chip"><input type="radio" name="category" value="${esc(c)}"${c === curCat ? ' checked' : ''}>${esc(c)}</label>`).join('')}</div></div>
     <div class="f" id="mf-mc" hidden><span>수업 (여러 반을 고르면 반마다 등록돼요)</span><div class="mc-grid">${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<section class="cp-g" style="--bc:${brColor(b.id)}"><h4><i></i>${esc(b.name)}</h4><div class="cp-grid">${cs.map(c => `<button type="button" class="cp-opt" data-mc="${esc(c.id)}" aria-pressed="false"><b>${esc(c.name)}</b>${c.start_day ? `<small>${esc(fmtDay(c.start_day))} 개강</small>` : (c.subject ? `<small>${esc(c.subject)}</small>` : '')}</button>`).join('')}</div></section>` : ''; }).join('')}</div></div>
-    <div class="row two" id="mf-su"><label class="f">과목<input name="subject" list="mat-subjects" required placeholder="예: 화학" value="${esc(editing?.subject || '')}"><datalist id="mat-subjects">${[...new Set(['통합과학1', '통합과학2', '화학', '물질과 에너지', '화학 반응의 세계', '지구과학', ...items.map(x => x.subject)])].map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
-      <label class="f">단원<input name="unit" list="mat-units" required placeholder="예: 화학 결합" value="${esc(editing?.unit || '')}"><datalist id="mat-units">${[...new Set(items.map(x => x.unit))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></label></div>
+    <div class="row two" id="mf-su"><label class="f">과목<input name="subject" list="mat-subjects" required placeholder="예: 화학" value="${esc(editing?.subject || '')}"><datalist id="mat-subjects">${subjList(items.map(x => x.subject)).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <label class="f">단원<input name="unit" list="mat-units" required placeholder="예: 화학 결합" value="${esc(editing?.unit || '')}"><datalist id="mat-units"></datalist></label></div>
+    <p class="help" id="mf-uhelp" style="margin-top:-6px"></p>
     <div class="row"><label class="f" id="mf-uo">단원 순서<input name="unit_order" type="number" min="0" max="9999" value="${esc(String(editing?.unit_order ?? 999))}" required></label>
       <label class="f" id="mf-cl" style="grid-column:span 2">보여 줄 반<select name="class_id" data-cls>${clsOpts(editing?.class_id || '')}</select></label>
       <label class="f" id="mf-wk"><span id="mf-wk-l">주차 (선택)</span><select name="week"><option value="">주차 없음</option>${Array.from({ length: 30 }, (_, i) => i + 1).map(w => `<option value="${w}"${editing?.week === w ? ' selected' : ''}>${w}주차</option>`).join('')}</select></label></div>
@@ -1391,6 +1396,16 @@ async function filesNewView(main, editId) {
   main.querySelector('#mf-mc').addEventListener('click', e => { const b = e.target.closest('[data-mc]'); if (!b) return;
     const id = b.dataset.mc, on = !mcSel.has(id); on ? mcSel.add(id) : mcSel.delete(id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (on) suggestWeek(id); });
   f.class_id.addEventListener('change', () => { if (isWeekly()) suggestWeek(f.class_id.value); });
+  /* 과목을 정하면 미리 등록한 단원이 단원 칸 추천에 뜨고, 그 단원을 고르면 단원 순서가 자동으로 채워져요 */
+  const unitHints = () => {
+    const sub = f.subject.value.trim(), cu = curUnits(sub);
+    main.querySelector('#mat-units').innerHTML = [...new Set([...cu.map(u => u.name), ...items.filter(x => !sub || x.subject === sub).map(x => x.unit)])].map(x => `<option value="${esc(x)}">`).join('');
+    main.querySelector('#mf-uhelp').innerHTML = cu.length ? `${esc(sub)} 단원 ${cu.length}개가 등록돼 있어요. 단원 칸에서 고르면 단원 순서가 자동으로 채워져요.` : '';
+  };
+  const unitOrder = () => { const u = curUnits(f.subject.value.trim()).find(x => curNorm(x.name) === curNorm(f.unit.value)); if (u) f.unit_order.value = String(u.order); };
+  f.subject.addEventListener('input', () => { unitHints(); unitOrder(); });
+  f.unit.addEventListener('input', unitOrder); f.unit.addEventListener('change', unitOrder);
+  unitHints();
   layout();
 
   if (editing) {
@@ -1998,7 +2013,7 @@ async function testsView(main, editId) {
   const ok = live();
   const head = chapHead('수업 준비', '', '시험지·정답', '시험지마다 정답과 배점을 등록해 두면, 반별 성적에서 답만 넣어도 자동으로 채점돼요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  const [t, r] = await Promise.all([sb.from('tests').select('*').order('created_at', { ascending: false }), sb.from('rounds').select('test_id')]);
+  const [t, r] = await Promise.all([sb.from('tests').select('*').order('created_at', { ascending: false }), sb.from('rounds').select('test_id'), curLoad()]);
   if (!ok()) return;
   if (t.error) { main.querySelector('.empty').textContent = '불러오지 못했어요: ' + t.error.message; return; }
   const tests = t.data || [], used = {}; (r.data || []).forEach(x => used[x.test_id] = (used[x.test_id] || 0) + 1);
@@ -2038,7 +2053,7 @@ async function testsView(main, editId) {
         <label class="f">객관식 선지<select name="choices">${[4, 5].map(c => `<option${c === st.choices ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
       <div class="bar" style="margin-top:14px;gap:20px"><label class="tog"><input type="checkbox" name="usepts"${st.pts ? ' checked' : ''}> 문항마다 배점 따로 (끄면 100점 만점에 똑같이 나눠요)</label>
         <label class="tog"><input type="checkbox" name="useunits"${st.units ? ' checked' : ''}> 문항마다 단원 입력 (성적표의 '자주 틀리는 단원'에 쓰여요)</label></div>
-      <div id="unit-quick"${st.units ? '' : ' hidden'} style="margin-top:12px"><label class="f">단원 한 번에 넣기<input name="uquick" placeholder="예: 1-5 화학 반응식, 6-12 몰, 13-20 화학 결합" autocomplete="off"></label></div>
+      <div id="unit-quick"${st.units ? '' : ' hidden'} style="margin-top:12px"><label class="f">단원 한 번에 넣기<input name="uquick" placeholder="예: 1-5 화학 반응식, 6-12 몰 · 단원 번호로 1-5 1, 6-12 2도 돼요" autocomplete="off"></label><div id="unit-ref"></div></div>
       <datalist id="unit-dl"></datalist>
       <div class="akey${st.units ? ' units' : ''}" id="akey"></div>
       <div class="bar"><button class="btn solid" id="tf-go">저장</button><button type="button" class="btn" id="tf-x">닫기</button><p class="msg" id="tf-msg" role="status"></p></div></form>`;
@@ -2052,7 +2067,10 @@ async function testsView(main, editId) {
       if (st.pts) { while (st.pts.length < st.n) st.pts.push(st.pts.at(-1) ?? 4); st.pts.length = st.n; }
       if (st.units) { while (st.units.length < st.n) st.units.push(st.units.at(-1) ?? ''); st.units.length = st.n; }
       ak.classList.toggle('units', !!st.units);
-      document.getElementById('unit-dl').innerHTML = [...new Set((st.units || []).filter(Boolean))].map(u => `<option value="${esc(u)}">`).join('');
+      const cu = curUnits(tf.subject.value);
+      document.getElementById('unit-dl').innerHTML = [...new Set([...cu.map(u => u.name), ...(st.units || []).filter(Boolean)])].map(u => `<option value="${esc(u)}">`).join('');
+      document.getElementById('unit-ref').innerHTML = cu.length ? `<p class="help" style="margin:8px 0 6px">${esc(tf.subject.value)} 단원 순서 · 단원을 누르면 넣을 문항 번호를 물어봐요</p><div class="unit-chips">${cu.map(u => `<button type="button" class="chip" data-un="${u.no}" title="${esc(u.big)}"><b class="num">${u.no}</b> ${esc(u.name)}</button>`).join('')}</div>`
+        : (tf.subject.value ? `<p class="help" style="margin-top:8px">'${esc(tf.subject.value)}' 과목은 단원 순서가 등록돼 있지 않아요. <a href="#units">과목·단원</a>에서 추가할 수 있어요.</p>` : '<p class="help" style="margin-top:8px">과목을 고르면 그 과목의 단원 순서가 여기 떠요.</p>');
       ak.innerHTML = st.ans.map((a, i) => `<label class="ak"><span class="num">${i + 1}</span><input data-k="${i}" value="${esc(a)}" inputmode="numeric" aria-label="${i + 1}번 정답" autocomplete="off">${st.pts ? `<input data-p="${i}" class="pt" type="number" step="0.5" min="0" value="${st.pts[i]}" aria-label="${i + 1}번 배점">` : ''}${st.units ? `<input data-u="${i}" class="un" list="unit-dl" value="${esc(st.units[i] || '')}" placeholder="단원" aria-label="${i + 1}번 단원">` : ''}</label>`).join('')
         + `<p class="help ak-sum">입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num" id="ak-tot">${fmtScore(total())}</b>점</p>`;
     };
@@ -2065,9 +2083,22 @@ async function testsView(main, editId) {
     });
     tf.useunits.addEventListener('change', () => { sync(); st.units = tf.useunits.checked ? Array(st.n).fill('') : null; document.getElementById('unit-quick').hidden = !st.units; paint(); });
     tf.uquick.addEventListener('change', () => { sync(); if (!st.units) return;
+      const cu = curUnits(tf.subject.value);
       tf.uquick.value.split(',').forEach(part => { const m = part.trim().match(/^(\d+)\s*(?:[-~]\s*(\d+))?\s+(.+)$/); if (!m) return; const a = +m[1], b = +(m[2] || m[1]);
-        for (let i = Math.max(1, a); i <= Math.min(st.n, b); i++) st.units[i - 1] = m[3].trim(); });
+        let u = m[3].trim(); if (/^\d+$/.test(u) && cu[+u - 1]) u = cu[+u - 1].name;   // 단원 번호로 넣기
+        for (let i = Math.max(1, a); i <= Math.min(st.n, b); i++) st.units[i - 1] = u; });
       paint(); });
+    tf.subject.addEventListener('change', () => { sync(); paint(); });
+    document.getElementById('unit-ref').addEventListener('click', async e => {
+      const b = e.target.closest('[data-un]'); if (!b || !st.units) return; sync();
+      const u = curUnits(tf.subject.value)[+b.dataset.un - 1]; if (!u) return;
+      const first = st.units.findIndex(x => !x) + 1 || 1;
+      const v = await dialog({ title: `'${u.name}' 넣을 문항`, text: '예: 1-5 또는 7 (여러 범위는 쉼표로)', input: { label: '문항 번호', value: `${first}-${st.n}` }, ok: '넣기' });
+      if (!v) return;
+      String(v).split(',').forEach(part => { const m = part.trim().match(/^(\d+)\s*(?:[-~]\s*(\d+))?$/); if (!m) return; const a = +m[1], c = +(m[2] || m[1]);
+        for (let i = Math.max(1, a); i <= Math.min(st.n, c); i++) st.units[i - 1] = u.name; });
+      paint();
+    });
     tf.usepts.addEventListener('change', () => { sync(); st.pts = tf.usepts.checked ? Array(st.n).fill(Math.round(100 / st.n * 10) / 10) : null; paint(); });
     ak.addEventListener('input', () => { sync(); const p = ak.querySelector('.ak-sum'); if (p) p.innerHTML = `입력 ${st.ans.filter(Boolean).length}/${st.n} · 만점 <b class="num">${fmtScore(total())}</b>점`; });
     document.getElementById('tf-x').onclick = () => { box.innerHTML = ''; };
@@ -3277,7 +3308,7 @@ async function smsView(main, rid) {
   const ok = live();
   const head = chapHead('학생 관리', '', '공지사항 발송', '템플릿을 고르고 내용을 채우면 학생마다 문자가 만들어져요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  const [cfg, , mcfg0] = await Promise.all([loadReportSettings(), loadClasses(), loadMsgSettings().catch(() => ({ server: '', tpl: {} }))]);
+  const [cfg, , mcfg0] = await Promise.all([loadReportSettings(), loadClasses(), loadMsgSettings().catch(() => ({ server: '', tpl: {} })), curLoad()]);
   let mcfg = mcfg0, preRound = null;
   if (rid) { const { data } = await sb.from('rounds').select('id, class_id').eq('id', rid).maybeSingle(); preRound = data; }
   if (!ok()) return;
@@ -3345,6 +3376,10 @@ async function smsView(main, rid) {
       if (type === 'round0') return `<label class="f">${label}<select data-k="${k}"><option value="">${st.cls ? '시험 결과 넣지 않음' : '받는 학생(반)을 먼저 골라 주세요'}</option>${st.rounds.map(r => `<option value="${r.id}"${r.id === st.v[k] ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('')}</select></label>`;
       if (type === 'level') return `<label class="f">${label}<select data-k="${k}"><option value="">자동 (반 평균으로 판정)</option>${Object.entries(LEVEL).map(([v, l]) => `<option value="${v}"${st.v[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
       if (type === 'month') return `<label class="f">${label}<input data-k="${k}" type="month" value="${esc(st.v[k] || '')}" placeholder="2026-12" pattern="\\d{4}-\\d{2}"></label>`;
+      if (type === 'area' && k === 'content' && st.cls && st.tpl !== 'clinic') {   // 오늘 배운 내용: 반 과목의 단원을 눌러 넣기
+        const sub = CLASSES.find(c => c.id === st.cls)?.subject || '', cu = curUnits(sub);
+        return `<div class="f"><label class="f">${label}<textarea data-k="${k}" rows="${rows || 2}" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>${cu.length ? `<details class="cur-pick"><summary class="help">${esc(sub)} 단원에서 고르기</summary><div class="unit-chips" style="margin-top:6px">${cu.map(u => `<button type="button" class="chip" data-ins="${esc(u.name)}" title="${esc(u.big)}">${esc(u.name)}</button>`).join('')}</div></details>` : ''}</div>`;
+      }
       if (type === 'area') return `<label class="f">${label}<textarea data-k="${k}" rows="${rows || 2}" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>`;
       return `<label class="f">${label}<input data-k="${k}" type="${type}" value="${esc(st.v[k] || '')}" placeholder="${esc(ph || '')}"></label>`;
     }).join('');
@@ -3466,6 +3501,10 @@ async function smsView(main, rid) {
   $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; if (st.tpl === 'free') st.chan = 'sms'; drawTpls(); loadRound(); });
   $('pkbtn').onclick = async () => { const r = await pickStudents({ cls: st.cls, picked: [...st.pick] }); if (!r) return; st.cls = r.cls; await loadClass(r.ids); };
   $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
+  $('nfields').addEventListener('click', e => { const b = e.target.closest('[data-ins]'); if (!b) return;
+    const ta = $('nfields').querySelector('[data-k=content]'); if (!ta) return;
+    const v = ta.value.trim(); ta.value = v ? (v.split(/,\s*/).includes(b.dataset.ins) ? v : v + ', ' + b.dataset.ins) : b.dataset.ins;
+    ta.dispatchEvent(new Event('input', { bubbles: true })); });
   $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value;
     if (k === 'course' && st.cls) try { localStorage.setItem('5c-course:' + st.cls, st.v.course); } catch {}
     if ((k === 'content' || k === 'level') && st.tpl === 'combo') saveLesson();
@@ -3703,9 +3742,109 @@ function openClsPicker(sel, btn) {
 /* ---------- 과목 고르기: 직접 입력 대신 타일+검색 (시험지 등) ----------
    목록 = 기본 과목 + 반에 지정된 과목 + 지금까지 쓴 과목(extra). 쓴 횟수가 많은 순. 목록에 없으면 검색어로 새 과목을 쓸 수 있어요. */
 const SUBJECTS_BASE = ['통합과학1', '통합과학2', '화학', '물질과 에너지', '화학 반응의 세계', '지구과학'];
+/* ---------- 과목별 단원 순서 (2022 개정 교육과정, 미리 등록) ----------
+   [과목, [[대단원, [중단원…]], …]]. 관리자가 '과목·단원' 메뉴에서 고치면 app_settings 'curriculum'에 저장되고 그게 우선이에요.
+   시험지 문항 단원, 자료 등록의 단원·단원 순서, 수업 리포트의 '오늘 배운 내용'에서 골라 써요. */
+const CURRICULUM_BASE = [
+  ['통합과학1', [
+    ['Ⅰ. 과학의 기초', ['자연 세계의 이해']],
+    ['Ⅱ. 물질과 규칙성', ['우주 초기 원소의 형성', '별의 진화와 다양한 원소의 형성', '자연의 규칙성', '화학 결합과 물질의 성질', '지각과 생명체를 구성하는 물질의 규칙성', '물질의 전기적 성질']],
+    ['Ⅲ. 시스템과 상호작용', ['지구시스템과 상호작용', '지권의 변화와 판의 운동', '중력이 작용하는 물체의 운동', '운동량과 충격량', '생명 시스템의 기본 단위와 물질대사', '유전 정보와 세포 내 정보의 흐름']]]],
+  ['통합과학2', [
+    ['Ⅰ. 변화와 다양성', ['지질 시대 환경과 생물', '자연 선택과 생물 다양성', '산화·환원 반응', '산과 염기, 중화 반응', '물질 변화에서 에너지의 출입']],
+    ['Ⅱ. 환경과 에너지', ['생태계 구성 요소와 환경', '생태계 평형', '기후 변화와 지구 환경 변화', '태양 에너지의 생성과 전환', '전기 에너지의 생산', '에너지 효율과 지속 가능한 에너지']],
+    ['Ⅲ. 과학과 미래 사회', ['과학의 유용성과 필요성', '빅데이터와 과학기술사회', '과학기술 발전과 미래 사회', '과학의 사회적 쟁점과 과학 윤리']]]],
+  ['화학', [
+    ['Ⅰ. 화학의 언어', ['화학과 우리 생활', '물질 양의 단위, 몰', '화학 반응의 양적 관계']],
+    ['Ⅱ. 물질의 구조와 성질', ['화학 결합의 전기적 성질', '전기 음성도와 결합의 극성', '루이스 전자점식과 분자의 구조', '분자의 구조와 물질의 성질']],
+    ['Ⅲ. 화학 평형', ['화학 평형', '평형 상수와 반응의 진행 방향', '화학 평형 이동']],
+    ['Ⅳ. 역동적인 화학 반응', ['몰 농도', '물의 자동 이온화와 pH', '중화 반응과 중화 적정']]]],
+  ['물질과 에너지', [
+    ['Ⅰ. 물질의 세 가지 상태', ['기체', '액체', '고체']],
+    ['Ⅱ. 용액의 성질', ['물의 성질', '용액의 끓는점과 어는점', '삼투 현상']],
+    ['Ⅲ. 화학 변화의 자발성', ['반응 엔탈피와 열화학 반응식', '헤스 법칙', '화학 변화의 자발성']],
+    ['Ⅳ. 반응 속도', ['반응 속도', '유효 충돌과 활성화 에너지', '반응 속도에 영향을 주는 요인']]]],
+  ['화학 반응의 세계', [
+    ['Ⅰ. 산 염기 평형', ['산과 염기', '중화 적정 곡선', '염의 가수 분해', '완충 작용']],
+    ['Ⅱ. 산화·환원 반응', ['산화·환원 반응', '화학 전지', '전기 분해', '산화·환원 반응과 우리 생활']],
+    ['Ⅲ. 탄소 화합물과 반응', ['탄소 화합물', '탄소 화합물의 반응', '고분자', '탄소 화합물과 과학·기술·사회']]]],
+  ['지구과학', [
+    ['Ⅰ. 대기와 해양의 상호작용', ['해수의 순환과 대기의 변화', '대기와 해양의 상호작용과 기후 변화']],
+    ['Ⅱ. 지구의 역사와 한반도의 암석', ['지구의 역사', '한반도의 암석']],
+    ['Ⅲ. 태양계 천체와 별과 우주의 진화', ['태양계 천체', '별과 우주의 진화']]]],
+];
+let CUR = null;   // 불러온 단원표 (없으면 기본값)
+const curList = () => CUR || CURRICULUM_BASE;
+async function curLoad(force) {
+  if (CUR && !force) return CUR;
+  try { const { data } = await sb.from('app_settings').select('value').eq('key', 'curriculum').maybeSingle();
+    const l = data?.value?.list; CUR = Array.isArray(l) && l.length ? l : CURRICULUM_BASE; } catch { CUR = CUR || CURRICULUM_BASE; }
+  return CUR;
+}
+const curNorm = v => String(v || '').replace(/[\s·.]/g, '').toLowerCase();
+/* 과목 이름으로 단원표 찾기. 정확히 같지 않으면 '통합과학' → 통합과학1+2처럼 이름이 겹치는 과목을 모아요 */
+function curFor(subject) {
+  const k = curNorm(subject); if (!k) return [];
+  const L = curList(), ex = L.find(x => curNorm(x[0]) === k); if (ex) return [ex];
+  return L.filter(x => { const n = curNorm(x[0]); return n.startsWith(k) || k.startsWith(n); });
+}
+/* 고른 과목의 중단원을 순서대로: [{ name, big, order(대단원×10+중단원), no(전체 순번), subject }] */
+function curUnits(subject) {
+  const out = []; curFor(subject).forEach(([sub, bigs]) => (bigs || []).forEach(([big, smalls], bi) => (smalls || []).forEach((name, si) => out.push({ name, big, subject: sub, order: (bi + 1) * 10 + si + 1, no: out.length + 1 }))));
+  return out;
+}
+/* ===== 과목·단원: 과목별 단원 순서 보기·고치기 (고치기는 관리자) ===== */
+async function unitsView(main) {
+  const ok = live(), admin = ME.role === 'admin';
+  const head = chapHead('수업 준비', '', '과목·단원', '선생님이 가르치는 과목의 단원 순서예요. 시험지 문항 단원, 자료 등록, 수업 리포트에서 여기 단원을 골라 써요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  await curLoad(true); if (!ok()) return;
+  let list = JSON.parse(JSON.stringify(curList())), editing = null;
+  const toText = bigs => bigs.map(([b, ss]) => (b ? '# ' + b + '\n' : '') + ss.join('\n')).join('\n\n');
+  const fromText = t => { const out = []; String(t).split('\n').map(x => x.trim()).filter(Boolean).forEach(l => {
+    if (l.startsWith('#')) out.push([l.replace(/^#+\s*/, ''), []]); else { if (!out.length) out.push(['', []]); out.at(-1)[1].push(l); } }); return out.filter(x => x[1].length || x[0]); };
+  const save = async (next, okMsg) => {
+    const r = await sb.from('app_settings').upsert({ key: 'curriculum', value: { list: next }, updated_at: new Date().toISOString() });
+    if (r.error) { toast(r.error.message, 4000); return false; }
+    list = next; CUR = next; toast(okMsg); return true;
+  };
+  main.innerHTML = head + '<div id="cu"></div>'; const box = main.querySelector('#cu');
+  const draw = () => {
+    box.innerHTML = `<div class="stack">${admin ? `<div class="bar"><button class="btn sm solid" id="cu-add">+ 과목 추가</button><button class="btn sm" id="cu-reset">2022 개정 기본값으로 되돌리기</button><span class="help">단원 이름을 바꿔도 이미 저장한 시험지·자료의 단원은 그대로예요.</span></div>` : ''}
+      ${list.map(([sub, bigs], i) => { let n = 0; return `<section class="card" data-i="${i}"><h2 class="h2">${esc(sub)} <small>${bigs.reduce((a, b) => a + b[1].length, 0)}개 단원</small></h2>
+        ${editing === i ? `<form class="stack cu-f" style="gap:10px"><label class="f">과목 이름<input name="sub" value="${esc(sub)}" required autocomplete="off"></label>
+          <label class="f">단원 순서 (한 줄에 한 단원 · '#'으로 시작하면 대단원)<textarea name="body" rows="14" class="mono">${esc(toText(bigs))}</textarea></label>
+          <div class="bar"><button class="btn solid">저장</button><button type="button" class="btn" data-a="cancel">취소</button><span style="flex:1"></span><button type="button" class="btn danger" data-a="del">과목 지우기</button></div></form>`
+        : bigs.map(([b, ss]) => `${b ? `<p class="cur-big">${esc(b)}</p>` : ''}<div class="unit-chips">${ss.map(x => `<span class="chip"><b class="num">${++n}</b>&nbsp;${esc(x)}</span>`).join('')}</div>`).join('') + (admin ? `<div class="bar" style="margin-top:12px"><button class="btn sm" data-a="edit">고치기</button>${i ? '<button class="btn sm" data-a="up">위로</button>' : ''}</div>` : '')}</section>`; }).join('')}</div>`;
+    if (!admin) return;
+    box.querySelector('#cu-add').onclick = async () => { const v = (await dialog({ title: '과목 추가', input: { label: '과목 이름', value: '' }, ok: '추가' }) || '').trim(); if (!v) return;
+      if (list.some(x => curNorm(x[0]) === curNorm(v))) return toast('이미 있는 과목이에요');
+      list.push([v, []]); editing = list.length - 1; draw(); box.querySelector(`[data-i="${editing}"]`).scrollIntoView({ behavior: 'smooth' }); };
+    box.querySelector('#cu-reset').onclick = async () => { if (!await dialog({ title: '기본값으로 되돌리기', text: '직접 고친 단원과 추가한 과목이 모두 2022 개정 교육과정 기본 목록으로 바뀌어요.', ok: '되돌리기', danger: true })) return;
+      if (await save(JSON.parse(JSON.stringify(CURRICULUM_BASE)), '기본값으로 되돌렸어요')) { editing = null; draw(); } };
+  };
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('button[data-a]'); if (!b || !admin) return; const i = +b.closest('[data-i]').dataset.i;
+    if (b.dataset.a === 'edit') { editing = i; draw(); box.querySelector('.cu-f textarea').focus(); }
+    if (b.dataset.a === 'cancel') { if (!list[i][1].length && !CUR.some(x => x[0] === list[i][0])) list.splice(i, 1); editing = null; draw(); }
+    if (b.dataset.a === 'up') { const next = list.slice(); [next[i - 1], next[i]] = [next[i], next[i - 1]]; if (await save(next, '순서를 바꿨어요')) draw(); }
+    if (b.dataset.a === 'del') { if (!await dialog({ title: '과목 지우기', text: `'${list[i][0]}' 과목의 단원 순서를 지울까요? 이미 저장한 시험지·자료는 그대로예요.`, ok: '지우기', danger: true })) return;
+      const next = list.filter((_, j) => j !== i); if (await save(next, '지웠어요')) { editing = null; draw(); } }
+  });
+  box.addEventListener('submit', async e => {
+    if (!e.target.classList.contains('cu-f')) return; e.preventDefault();
+    const i = +e.target.closest('[data-i]').dataset.i, sub = e.target.sub.value.trim(), bigs = fromText(e.target.body.value);
+    if (!sub) return toast('과목 이름을 넣어 주세요');
+    if (list.some((x, j) => j !== i && curNorm(x[0]) === curNorm(sub))) return toast('같은 이름의 과목이 있어요');
+    if (!bigs.some(x => x[1].length)) return toast('단원을 한 줄 이상 넣어 주세요');
+    const next = list.slice(); next[i] = [sub, bigs];
+    if (await save(next, '단원 순서를 저장했어요')) { editing = null; draw(); }
+  });
+  draw();
+}
 function subjList(extra = []) {
   const n = new Map(), add = (v, k) => { v = String(v || '').trim(); if (v) n.set(v, (n.get(v) || 0) + k); };
-  SUBJECTS_BASE.forEach(v => add(v, 0)); CLASSES.forEach(c => add(c.subject, 1)); extra.forEach(v => add(v, 1));
+  SUBJECTS_BASE.forEach(v => add(v, 0)); curList().forEach(x => add(x[0], 0)); CLASSES.forEach(c => add(c.subject, 1)); extra.forEach(v => add(v, 1));
   return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko')).map(x => x[0]);
 }
 function subjPicker(inp, extra = []) {
