@@ -753,6 +753,19 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .cp-veil.sheet .dp-l{font-size:0;padding:0;height:5px;border-radius:3px;background:var(--bc)}
 .cp-veil.sheet .dp-l::before,.cp-veil.sheet .dp-l em,.cp-veil.sheet .dp-l b{display:none}
 .cp-veil.sheet .dp-l.dim{opacity:.35}
+.lr-title{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13px;color:var(--ink-2)}
+.lr-title i{flex:none;width:8px;height:8px;border-radius:50%}
+.lr-pop .dp-d:disabled{opacity:.28;cursor:default}
+.lr-pop .dp-d:disabled .dp-l{display:none}
+.dp-d.lr-in{background:color-mix(in srgb,var(--accent) 7%,transparent);border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.dp-d.lr-in.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.lr-trig .lr-txt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.lr-trig .lr-txt small{font:12px var(--mono);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-trig.lr-trig{height:auto;min-height:44px;padding-top:6px;padding-bottom:6px}
+.lr-pop .dp-head{flex-wrap:wrap;row-gap:8px}
+.cp-veil.sheet .lr-pop .dp-l{font-size:10px;height:auto;padding:1px 2px;text-align:center;background:color-mix(in srgb,var(--bc) 22%,transparent)}
+.cp-veil.sheet .lr-pop .dp-l b{display:inline;font-size:9.5px;margin:0}
+.cp-veil.sheet .lr-pop .dp-l.dim{opacity:.5}
 
 .teacher-schedule{margin-bottom:18px}
 .teacher-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -4712,6 +4725,70 @@ function openDatePicker(inp, btn) {
 }
 new MutationObserver(() => document.querySelectorAll('input[type=date]:not([data-dp])').forEach(datePicker)).observe(document.documentElement, { childList: true, subtree: true });
 
+/* ---------- 리포트 기간: 그 반 수업만 보이는 캘린더에서 시작 수업 → 끝 수업 고르기 ----------
+   수업 = 반 개강일과 같은 요일 매주(015 start_day) + 기록이 있는 날(보강 등). 다른 날은 누를 수 없어요. */
+function lessonRangeDays(cid, recorded) {
+  const c = CLASSES.find(x => x.id === cid), set = new Set(recorded || []), t = today();
+  if (c?.start_day) { const last = [...set].sort().at(-1); const stop = addDays(last && last > t ? last : t, 7 * 8); for (let d = c.start_day; d <= stop; d = addDays(d, 7)) set.add(d); }
+  return [...set].filter(Boolean).sort();
+}
+const lessonDayName = (cid, d) => { const w = weekOf(cid, d); return w ? `${w}주차 수업` : '수업'; };
+function openLessonRange(btn, { cid, days, recorded, from, end, onPick }) {
+  if (CP_CLOSE) CP_CLOSE(); if (DP_CLOSE) DP_CLOSE();
+  const t = today(), all = new Set(days), rec = new Set(recorded || []), bc = brColor(CLASSES.find(x => x.id === cid)?.branch_id);
+  const past = days.filter(d => d <= t);
+  let a = from || '', b = end || '', step = 0, hover = '', focus = b || past.at(-1) || days[0] || t, ym = focus.slice(0, 7);
+  const veil = document.createElement('div'); veil.className = 'cp-veil';
+  veil.innerHTML = `<div class="cp-pop dp-pop lr-pop" role="dialog" aria-label="리포트 기간 고르기">
+    <div class="dp-head"><button type="button" class="dp-nav" data-m="-1" aria-label="이전 달">‹</button><b class="dp-ym num" aria-live="polite"></b><button type="button" class="dp-nav" data-m="1" aria-label="다음 달">›</button>
+      <span class="dp-sp"></span><button type="button" class="btn sm" data-q="last">지난 수업</button><button type="button" class="btn sm" data-q="month">이번 달</button><button type="button" class="btn sm" data-q="all">전체</button></div>
+    <p class="lr-title"><i style="background:${bc}"></i>${esc(lessonName(cid))} 수업만 보여요</p>
+    <div class="dp-dow">${CAL_DOW.map((d, i) => `<span${i === 0 ? ' class="sun"' : i === 6 ? ' class="sat"' : ''}>${d}</span>`).join('')}</div>
+    <div class="dp-grid" role="grid"></div>
+    <div class="dp-info lr-info" aria-live="polite"></div></div>`;
+  document.body.appendChild(veil);
+  const pop = veil.firstElementChild, grid = pop.querySelector('.dp-grid'), info = pop.querySelector('.lr-info'), sheet = innerWidth < 640;
+  const place = () => { if (sheet) { veil.classList.add('sheet'); return; }
+    const r = btn.getBoundingClientRect(), w = Math.min(760, innerWidth - 24), below = innerHeight - r.bottom - 16, above = r.top - 16, down = below >= 440 || below >= above;
+    Object.assign(pop.style, { width: w + 'px', left: Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px', maxHeight: Math.max(300, down ? below : above) + 'px' });
+    if (down) pop.style.top = r.bottom + 6 + 'px'; else pop.style.bottom = innerHeight - r.top + 6 + 'px'; };
+  const lbl = d => `${lessonDayName(cid, d)} (${fmtDay(d).slice(5)})`;
+  const span = () => { if (step === 1) { const h = hover && all.has(hover) ? hover : a; return h < a ? [h, a] : [a, h]; } return [a, b]; };
+  const render = () => {
+    const [y, m] = ym.split('-').map(Number), first = `${ym}-01`, start = addDays(first, -dowOf(first)), [s, e] = span();
+    pop.querySelector('.dp-ym').textContent = `${y}년 ${m}월`;
+    grid.innerHTML = Array.from({ length: 42 }, (_, i) => { const d = addDays(start, i), out = d.slice(0, 7) !== ym, on = all.has(d), dw = i % 7, inr = s && e && d >= s && d <= e, w = weekOf(cid, d);
+      return `<button type="button" class="dp-d${out ? ' out' : ''}${d === t ? ' now' : ''}${inr ? ' lr-in' : ''}${d === s || d === e ? ' on' : ''}${d === focus ? ' fx' : ''}${dw === 0 ? ' sun' : dw === 6 ? ' sat' : ''}" data-d="${d}" tabindex="${d === focus ? 0 : -1}"${on ? '' : ' disabled'} aria-label="${esc(dpLabel(d) + (on ? ' · ' + lessonDayName(cid, d) : ''))}">
+        <span class="n num">${+d.slice(8)}</span>${on ? `<span class="dp-l me${d > t ? ' dim' : ''}" style="--bc:${bc}" title="${esc(lessonName(cid, w) + ' 수업')}"><b class="num">${w ? w + '주차' : '수업'}</b><em>${rec.has(d) ? '기록 있음' : d > t ? '예정' : '수업'}</em></span>` : ''}</button>`; }).join('');
+    const n = s && e ? days.filter(d => d >= s && d <= e).length : 0;
+    info.innerHTML = step === 1
+      ? `<p class="dp-day">시작: <b>${esc(lbl(a))}</b></p><p class="help" style="margin:0">끝 수업을 눌러 주세요. 같은 수업을 한 번 더 누르면 그 수업 하나만 봐요.</p>`
+      : `<p class="dp-day">${s ? esc(s === e ? lbl(s) : lbl(s) + ' ~ ' + lbl(e)) + ` · 수업 ${n}번` : '기간을 아직 고르지 않았어요'}</p><p class="help" style="margin:0">시작 수업을 누르고, 끝 수업을 눌러요.</p>`;
+  };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); btn.focus(); return; }
+    const mv = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (mv && pop.contains(document.activeElement)) { e.preventDefault(); focus = addDays(focus, mv); ym = focus.slice(0, 7); if (step === 1) hover = focus; render(); grid.querySelector('.fx')?.focus(); } };
+  const close = () => { veil.remove(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('resize', close); window.removeEventListener('hashchange', close); DP_CLOSE = null; };
+  DP_CLOSE = close;
+  window.addEventListener('keydown', onKey, true); window.addEventListener('resize', close); window.addEventListener('hashchange', close);
+  const done = (s, e) => { close(); btn.focus(); onPick(s, e); };
+  const tap = d => { if (!all.has(d)) return; focus = d;
+    if (step === 0) { a = d; b = ''; step = 1; hover = d; render(); grid.querySelector('.fx')?.focus(); return; }
+    done(d < a ? d : a, d < a ? a : d); };
+  veil.addEventListener('click', e => {
+    if (e.target === veil) return close();
+    const nav = e.target.closest('[data-m]'); if (nav) { const [y, m] = ym.split('-').map(Number), x = new Date(y, m - 1 + +nav.dataset.m, 1); ym = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; return render(); }
+    const q = e.target.closest('[data-q]');
+    if (q) { const pool = past.length ? past : days; if (!pool.length) return;
+      if (q.dataset.q === 'last') return done(pool.at(-1), pool.at(-1));
+      if (q.dataset.q === 'all') return done(pool[0], pool.at(-1));
+      const mon = pool.filter(d => d.slice(0, 7) === t.slice(0, 7)); return mon.length ? done(mon[0], mon.at(-1)) : toast('이번 달 수업이 아직 없어요'); }
+    const c = e.target.closest('.dp-d'); if (c && !c.disabled) tap(c.dataset.d); });
+  grid.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const c = e.target.closest('.dp-d'); if (c && !c.disabled) { e.preventDefault(); tap(c.dataset.d); } } });
+  if (!sheet) grid.addEventListener('mouseover', e => { const c = e.target.closest('.dp-d'); if (step === 1 && c && all.has(c.dataset.d) && hover !== c.dataset.d) { hover = c.dataset.d; render(); } });
+  render(); place(); grid.querySelector('.fx')?.focus();
+}
+
 /* ---------- 받는 학생 고르기 창 (반 → 학생) ---------- */
 function pickStudents({ cls = '', picked = [] } = {}) {
   return new Promise(res => {
@@ -5364,43 +5441,47 @@ async function monthlyReportView(main){
   const unitStats=(rounds,taken,id)=>{const groups=new Map();rounds.forEach(r=>{const key=r.tests?.answers||[],units=r.tests?.units||[];taken(r).filter(x=>!id||x.student_id===id).forEach(x=>key.forEach((k,i)=>{const u=String(units[i]||'').trim();if(!u)return;const g=groups.get(u)||{n:0,w:0};g.n++;if(!isRight(k,(x.answers||[])[i]||''))g.w++;groups.set(u,g);}));});return table(['단원','오답 / 전체','오답률'],[...groups].sort((a,b)=>b[1].w/b[1].n-a[1].w/a[1].n).map(([u,g])=>[E(u),E(g.w+'/'+g.n),E(pc(g.w/g.n*100))+progress(g.w/g.n*100,'var(--danger)')]));};
   const full=t=>testPoints(t||{}).reduce((a,b)=>a+b,0);
   function show(){
-    main.innerHTML=head+`<div class="stack"><section class="card"><div class="mat-tools"><button class="btn ${mode==='class'?'solid':''}" data-mode="class">반별 통계</button><button class="btn ${mode==='student'?'solid':''}" data-mode="student">개별 학생 통계</button></div>${mode?`<div class="row" style="margin-top:14px"><label class="f">반<select id="mr-class" data-cls><option value="">반을 선택해 주세요</option>${classes.map(c=>`<option value="${E(c.id)}"${c.id===cid?' selected':''}>${E(clsName(c.id))}</option>`).join('')}</select></label><label class="f">수업<select id="mr-lesson" disabled><option value="">반을 먼저 선택해 주세요</option></select></label>${mode==='student'?'<label class="f">학생<select id="mr-student"><option value="">학생 선택</option></select></label>':''}</div>`:'<p class="help" style="margin-top:12px">반 전체 통계 또는 개별 학생 통계를 선택해 주세요.</p>'}</section><div id="mr-body" class="stack"></div></div>`;
+    main.innerHTML=head+`<div class="stack"><section class="card"><div class="mat-tools"><button class="btn ${mode==='class'?'solid':''}" data-mode="class">반별 통계</button><button class="btn ${mode==='student'?'solid':''}" data-mode="student">개별 학생 통계</button></div>${mode?`<div class="row" style="margin-top:14px"><label class="f">반<select id="mr-class" data-cls><option value="">반을 선택해 주세요</option>${classes.map(c=>`<option value="${E(c.id)}"${c.id===cid?' selected':''}>${E(clsName(c.id))}</option>`).join('')}</select></label><label class="f">리포트 기간 (수업)<button type="button" class="cp-trig dp-trig lr-trig" id="mr-range" disabled aria-haspopup="dialog">${CAL_ICO}<span class="lr-txt"><span class="cp-ph">반을 먼저 선택해 주세요</span></span>${CHEV}</button></label>${mode==='student'?'<label class="f">학생<select id="mr-student"><option value="">학생 선택</option></select></label>':''}</div>`:'<p class="help" style="margin-top:12px">반 전체 통계 또는 개별 학생 통계를 선택해 주세요.</p>'}</section><div id="mr-body" class="stack"></div></div>`;
     main.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;show();load();});
     if(!mode)return;
     main.querySelector('#mr-class').onchange = event => { cid = event.target.value; sid = ''; loadLessonChoices(); };
     if (cid) loadLessonChoices();
     if(mode==='student')main.querySelector('#mr-student').onchange=e=>{sid=e.target.value;render();};
   }
+  let lessonDays=[],recordDays=[];
+  function drawRange(){
+    const b=main.querySelector('#mr-range');if(!b)return;const txt=b.querySelector('.lr-txt');
+    if(!cid||!lessonDays.length){b.disabled=true;txt.innerHTML=`<span class="cp-ph">${cid?(b.dataset.state==='loading'?'수업을 불러오는 중…':b.dataset.state==='error'?'수업을 불러오지 못했어요':'수업 날짜가 없어요 (반 개강일을 정해 주세요)'):'반을 먼저 선택해 주세요'}</span>`;return;}
+    b.disabled=false;const n=lessonDays.filter(d=>d>=from&&d<=end).length,nm=d=>lessonDayName(cid,d);
+    const wa=weekOf(cid,from),wb=weekOf(cid,end),md=d=>fmtDay(d).slice(5);
+    txt.innerHTML=`<b>${E(from===end?nm(from):wa&&wb?(wa===wb?wa:wa+'~'+wb)+'주차 수업':'수업 '+n+'번')}</b><small>${E(from===end?fmtDay(from):md(from)+' ~ '+md(end))} · 수업 ${n}번</small>`;b.title=lessonName(cid)+' · '+fmtDay(from)+(from===end?'':' ~ '+fmtDay(end));
+  }
   async function loadLessonChoices() {
-    const picker = main.querySelector('#mr-lesson'), area = main.querySelector('#mr-body');
+    const b = main.querySelector('#mr-range'), area = main.querySelector('#mr-body');
     const generation = ++request, selectedClass = cid;
-    cache = null;
-    picker.disabled = true;
-    picker.innerHTML = selectedClass ? '<option value="">수업을 불러오는 중…</option>' : '<option value="">반을 먼저 선택해 주세요</option>';
+    cache = null; lessonDays = []; recordDays = [];
+    b.dataset.state = selectedClass ? 'loading' : ''; drawRange();
     area.innerHTML = '';
     if (!selectedClass) return;
     try {
-      const byDay = table => fetchAll(() => sb.from(table).select('day').eq('class_id', selectedClass).order('day'));
       const [records, attendance, exams] = await Promise.all([
-        byDay('lesson_logs'),
+        fetchAll(() => sb.from('lesson_logs').select('day').eq('class_id', selectedClass).order('day')),
         fetchAll(() => sb.from('attendance').select('day').eq('class_id', selectedClass).order('day').order('student_id')),
         fetchAll(() => sb.from('rounds').select('held_on').eq('class_id', selectedClass).order('held_on').order('id')),
       ]);
       if (!alive() || request !== generation) return;
-      const days = [...new Set([...records.map(r => r.day), ...attendance.map(r => r.day), ...exams.map(r => r.held_on)].filter(Boolean))].sort().reverse();
-      if (!days.length) { picker.innerHTML = '<option value="">기록된 수업이 없어요</option>'; return; }
-      picker.innerHTML = days.map(day => `<option value="${E(day)}">${E(lessonName(selectedClass, weekOf(selectedClass, day)))} · ${E(fmtDay(day))}</option>`).join('')
-        + '<option value="all">기록된 전체 수업</option>';
-      picker.disabled = false;
-      picker.onchange = () => {
-        from = picker.value === 'all' ? days.at(-1) : picker.value;
-        end = picker.value === 'all' ? days[0] : picker.value;
-        load();
-      };
-      picker.onchange();
+      recordDays = [...new Set([...records.map(r => r.day), ...attendance.map(r => r.day), ...exams.map(r => r.held_on)].filter(Boolean))].sort();
+      lessonDays = lessonRangeDays(selectedClass, recordDays);
+      b.dataset.state = '';
+      const past = lessonDays.filter(d => d <= today());
+      if (!lessonDays.length) { drawRange(); area.innerHTML = '<p class="empty">이 반은 수업 날짜가 없어요. 반 설정에서 개강일을 정하면 수업이 캘린더에 나와요.</p>'; return; }
+      const last = recordDays.at(-1) || past.at(-1) || lessonDays[0];
+      from = last; end = last; drawRange();
+      b.onclick = () => openLessonRange(b, { cid: selectedClass, days: lessonDays, recorded: recordDays, from, end, onPick: (s, e) => { from = s; end = e; drawRange(); load(); } });
+      load();
     } catch (error) {
       if (alive() && request === generation) {
-        picker.innerHTML = '<option value="">수업을 불러오지 못했어요</option>';
+        b.dataset.state = 'error'; drawRange();
         area.textContent = '수업 기록을 불러오지 못했어요. ' + error.message;
       }
     }
@@ -6042,10 +6123,10 @@ const TOURS = [
     { go: 'scan/{c}', el: ['#sf'], t: '1. 답안지 인쇄', d: '회차 화면에서 "답안지 인쇄"를 누르면 A4 세로 한 장에 답안지 두 장(A5)이 위아래로 나와요. 반으로 잘라 나눠 줘요.' },
     { go: 'scan/{c}', el: ['#sf'], t: '2. 올리고 3. 확인', d: '마킹한 답안지를 찍은 사진이나 A4 스캔 PDF로 올리면 반쪽씩 읽어요. 읽은 답을 확인·수정하고 "성적 저장"을 눌러요.', try: '보기 번호 밖 답(서술형 등)은 따로 입력란에 넣으면 배점대로 합산돼요.' },
   ]},
-  { id: 'reports', icon: 'chart', title: '리포트', desc: '반·학생별 학습 현황을 수업이나 전체 기록으로 봐요.', steps: [
+  { id: 'reports', icon: 'chart', title: '리포트', desc: '반·학생별 학습 현황을 고른 수업 기간으로 봐요.', steps: [
     { go: 'reports', el: [R('reports')], t: '리포트', d: '반 전체 또는 학생 한 명의 성적·출결·숙제를 모아 봐요.' },
     { go: 'reports', el: ['[data-mode="class"]', '[data-mode]'], t: '통계 종류', d: '"반별 통계" 또는 "개별 학생 통계"를 골라요.' },
-    { go: 'reports', el: ['#mr-class', '[data-mode]'], t: '반과 수업', d: '반을 고른 뒤 기록이 있는 수업(날짜) 하나나 그 반의 전체 기록을 골라요. 아래에 그래프와 표가 나와요.' },
+    { go: 'reports', el: ['#mr-range', '#mr-class', '[data-mode]'], t: '반과 리포트 기간', d: '반을 고른 뒤 리포트 기간을 눌러요. 캘린더에 그 반 수업만 "N주차"로 떠요. 시작 수업과 끝 수업을 차례로 누르면 그 기간 리포트가 아래에 나와요.' },
   ]},
   { id: 'sms', icon: 'chat', title: '공지사항 발송', desc: '템플릿으로 학부모·학생에게 알림톡이나 문자를 보내요.', steps: [
     { go: 'sms', el: [R('sms')], t: '공지사항 발송', d: '1→4 순서대로 채우면 학생마다 문구가 만들어져요.' },
