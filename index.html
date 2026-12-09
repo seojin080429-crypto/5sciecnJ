@@ -1822,7 +1822,9 @@ async function studentsView(main) {
       <div class="tbl-wrap"><table class="tbl st"><thead><tr><th>이름</th><th>수강 반</th><th>학교</th><th>학년</th><th>학부모 번호</th><th>학생 번호</th><th>등록일</th><th></th></tr></thead><tbody id="sb"></tbody></table></div></div></div>`;
   const f = document.getElementById('sf'), tb = document.getElementById('sb');
   const msg = (t, k) => { const m = document.getElementById('sf-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
-  [f.phone, f.parent_phone].forEach(i => i.addEventListener('input', () => { i.value = liveFmt(i.value); }));
+  let sameOk = '';   // 학생·학부모 같은 번호를 확인받은 번호
+  const goLabel = t => { document.getElementById('sf-go').textContent = t; };
+  [f.phone, f.parent_phone].forEach(i => i.addEventListener('input', () => { i.value = liveFmt(i.value); if (sameOk) { sameOk = ''; goLabel('저장'); msg(''); } }));
 
   function draw() {
     const rows = students.filter(s => (showOff || s.active) && (!fcls || (fcls === '-' ? !(cls[s.id] || []).length : (cls[s.id] || []).includes(fcls)))
@@ -1845,6 +1847,7 @@ async function studentsView(main) {
     f.name.value = s?.name || ''; f.school.value = s?.school || ''; f.grade.value = s?.grade || ''; f.memo.value = s?.memo || '';
     f.phone.value = fmtPhone(contact[s?.id]?.phone || ''); f.parent_phone.value = fmtPhone(contact[s?.id]?.parent_phone || '');
     document.getElementById('sf-cls').innerHTML = classChips('cls', s ? (cls[s.id] || []) : (fcls && fcls !== '-' ? [fcls] : []));
+    sameOk = ''; goLabel('저장');
     msg(''); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); f.name.focus({ preventScroll: true });
   }
   document.getElementById('sq').addEventListener('input', e => { q = e.target.value; draw(); });
@@ -1856,8 +1859,11 @@ async function studentsView(main) {
     e.preventDefault();
     const name = f.name.value.trim(); if (!name) return msg('이름을 넣어 주세요.', 'bad');
     const ph = digits(f.phone.value), pp = digits(f.parent_phone.value);
-    if (ph && pp && ph === pp) { f.parent_phone.focus(); return msg('학생 번호와 학부모 번호는 서로 달라야 해요.', 'bad'); }
     if ((ph && !/^01\d{8,9}$/.test(ph)) || (pp && !/^01\d{8,9}$/.test(pp))) return msg('번호를 확인해 주세요.', 'bad');
+    if (ph && pp && ph === pp && sameOk !== ph) {
+      sameOk = ph; goLabel('같은 번호로 저장');
+      return msg('학생 번호와 학부모 번호가 같아요. 맞으면 \'같은 번호로 저장\'을 한 번 더 눌러 주세요.', 'bad');
+    }
     const row = { name, school: f.school.value.trim() || null, grade: f.grade.value.trim() || null, memo: f.memo.value.trim() || null };
     const picked = [...f.querySelectorAll('input[name=cls]:checked')].map(x => x.value);
     const go = document.getElementById('sf-go'); go.disabled = true; msg('저장하는 중…');
@@ -1934,10 +1940,16 @@ async function studentsView(main) {
       return digits(ph) && digits(ph) === digits(pp);
     });
     if (samePhones.length) {
-      box.innerHTML = `<h2 class="h2">엑셀 업로드 확인</h2><p class="msg bad">학생 번호와 학부모 번호가 같은 학생이 ${samePhones.length}명 있어요: ${esc(samePhones.map(r => r.name).join(', '))}. 엑셀에서 번호를 수정한 뒤 다시 올려 주세요.</p><div class="bar"><button class="btn" data-x>닫기</button></div>`;
+      box.innerHTML = `<h2 class="h2">엑셀 업로드 확인</h2><p class="msg bad">학생 번호와 학부모 번호가 같은 학생이 ${samePhones.length}명 있어요: ${esc(samePhones.map(r => r.name).join(', '))}. 맞으면 같은 번호 그대로 올리고, 틀렸으면 엑셀에서 고친 뒤 다시 올려 주세요.</p><div class="bar"><button class="btn solid" data-ok>같은 번호 그대로 올리기</button><button class="btn" data-x>취소</button></div>`;
       box.querySelector('[data-x]').onclick = () => box.hidden = true;
+      box.querySelector('[data-ok]').onclick = () => showUpload(items);
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
+    showUpload(items);
+  }
+  function showUpload(items) {
+    const box = document.getElementById('up');
     const nNew = items.filter(r => !r.dup).length, bad = items.filter(r => r.badCls.length);
     box.innerHTML = `<h2 class="h2">엑셀 업로드 확인 <small>새 학생 ${nNew}명, 이미 있는 학생 ${items.length - nNew}명(정보를 덮어써요)</small></h2>
       ${bad.length ? `<p class="msg bad" style="margin-bottom:10px">반 이름을 못 찾은 줄이 ${bad.length}개 있어요: ${esc([...new Set(bad.flatMap(r => r.badCls))].join(', '))}. 그 반은 빼고 올려요. 반 이름은 '${esc(CLASSES[0] ? clsName(CLASSES[0].id) : '')}'처럼 써 주세요.</p>` : ''}
