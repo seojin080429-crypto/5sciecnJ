@@ -321,7 +321,7 @@ label.btn{cursor:pointer}
 #omr-print{display:none}
 @media print{body.omr-printing>*:not(#omr-print){display:none!important}body.omr-printing #omr-print{display:block}
   body.omr-printing{margin:0;padding:0;background:#fff}
-  .omr-pg{width:297mm;height:210mm;page-break-after:always;break-after:page;overflow:hidden;display:flex;align-items:center;justify-content:center}.omr-pg:last-child{page-break-after:auto;break-after:auto}.omr-pg svg{display:block;width:297mm;height:209.3mm}}
+  .omr-pg{width:210mm;height:296mm;page-break-after:always;break-after:page;overflow:hidden}.omr-pg:last-child{page-break-after:auto;break-after:auto}.omr-half{width:210mm;height:148mm;overflow:hidden}.omr-half svg{display:block;width:210mm;height:148mm}}
 .dash-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .dash-h a{font-size:14px;white-space:nowrap}
 .dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
@@ -1101,7 +1101,7 @@ function toggleNav(on) {
   if (!on && v) v.remove();
 }
 function route() {
-  if (lessonNavigationGuard && !lessonNavigationGuard()) return;
+  if (pendingEditsGuard && !pendingEditsGuard()) return;
   ++VIEW_SEQ;
   const [k, ...sub] = decodeURIComponent((location.hash || '#home').slice(1)).split('/');
   document.querySelectorAll('.rail a[href^="#"]').forEach(a => a.getAttribute('href') === '#' + k ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
@@ -2923,12 +2923,18 @@ async function scanClass(main, cid) {
 }
 
 /* 답안지 인쇄: 화면 안에 인쇄용 묶음을 넣고 그것만 인쇄 (앱 창에서도 똑같이 돼요) */
-function omrPrint(svgs) {
+function omrPrint(fronts, backs) {
   document.getElementById('omr-print')?.remove();
   const box = document.createElement('div'); box.id = 'omr-print';
-  box.innerHTML = svgs.map(s => `<div class="omr-pg">${s}</div>`).join('');
+  const sheets = [];
+  const side = (top, bottom) => `<div class="omr-pg"><div class="omr-half">${top || ''}</div><div class="omr-half">${bottom || ''}</div></div>`;
+  for (let i = 0; i < fronts.length; i += 2) {
+    sheets.push(side(fronts[i], fronts[i + 1]));
+    if (backs) sheets.push(side(backs[i], backs[i + 1]));
+  }
+  box.innerHTML = sheets.join('');
   const pg = document.createElement('style'); pg.id = 'omr-page';   // 인쇄하는 동안만: A4 가로, 여백 0 (A5 양식을 그대로 키워 꽉 채움) (여백이 없으면 머리글·바닥글도 안 나와요)
-  pg.textContent = '@page{size:297mm 210mm;margin:0}@media print{html,body{margin:0!important;padding:0!important;width:297mm}}';
+  pg.textContent = '@page{size:210mm 297mm;margin:0}@media print{html,body{margin:0!important;padding:0!important;width:210mm}}';
   document.getElementById('omr-page')?.remove(); document.head.appendChild(pg);
   document.body.appendChild(box); document.body.classList.add('omr-printing');
   const done = () => { document.body.classList.remove('omr-printing'); box.remove(); pg.remove(); window.removeEventListener('afterprint', done); window.removeEventListener('hashchange', done); };
@@ -2984,6 +2990,31 @@ function omrPreview(res, L, s) {
   return c.toDataURL('image/jpeg', 0.82);
 }
 
+function readOmrSheet(image, layout) {
+  const single = OMR.read(image, layout);
+  if (single.ok) return [single];
+  const vertical = image.height >= image.width;
+  const cross = vertical ? image.width : image.height;
+  const length = vertical ? image.height : image.width;
+  if (length / cross < 1.18 || length / cross > 1.7) return [single];
+  const first = Math.round(length / 2);
+  const crop = (from, span) => {
+    const width = vertical ? image.width : span, height = vertical ? span : image.height;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let row = 0; row < height; row++) {
+      const offset = ((row + (vertical ? from : 0)) * image.width + (vertical ? 0 : from)) * 4;
+      data.set(image.data.subarray(offset, offset + width * 4), row * width * 4);
+    }
+    return { width, height, data };
+  };
+  const results = [crop(0, first), crop(first, length - first)].map(half => ({
+    response: OMR.read(half, layout),
+    hasContent: half.data.some((value, i) => i % 16 === 0 && value < 160)
+  }));
+  if (!results.some(x => x.response.ok)) return [single];
+  return results.map(x => x.hasContent || x.response.ok ? x.response : null);
+}
+
 async function scanRound(main, rid) {
   const ok = live();
   main.innerHTML = '<p class="empty">불러오는 중…</p>';
@@ -3007,16 +3038,16 @@ async function scanRound(main, rid) {
   const odd = (t.answers || []).map((k, i) => String(k).split('|').every(x => /^[1-9]$/.test(x) && +x <= ch) ? 0 : i + 1).filter(Boolean);
   const FL = { m: '두 개 이상 칠함', u: '흐리거나 지운 자국', k: '보기 번호가 아닌 정답', '': '' };
   main.innerHTML = back + head + `<div class="stack">
-    <div class="card"><h2 class="h2">1. 답안지 인쇄 <small>${n}문항 · ${ch}지선다 · A4 가로${L.np > 1 ? ` · 학생마다 ${L.np}장` : ''}</small></h2>
+    <div class="card"><h2 class="h2">1. 답안지 인쇄 <small>${n}문항 · ${ch}지선다 · A4 세로 한 면에 A5 2장${L.np > 1 ? ` · 학생마다 ${L.np}장` : ''}</small></h2>
       ${L.np > 1 ? `<p class="help">문항이 많아서 한 학생 답안지가 ${L.np}장(${L.pages.map(p => `${p.start + 1}~${p.start + p.count}번`).join(', ')})으로 나뉘어요. 올릴 때는 순서 상관없이 올리면 쪽을 알아서 합쳐요.</p>` : ''}
       <p class="help">학생이 성명란에 칠한 이름으로 반 명단에서 학생을 자동으로 찾아요.</p>
       <div class="row" style="margin-top:14px"><label class="f">답안지 수 (명)<input id="op-blank" type="number" min="1" max="200" value="${studs.length || 5}"></label>
         <label class="f">뒷면 서술형 칸<select id="op-back">${[0, 2, 3, 4, 6].map(k => `<option value="${k}"${k === 4 ? ' selected' : ''}>${k ? `${k}문항 (양면)` : '없음 (단면)'}</option>`).join('')}</select></label>
 </div>
-      <p class="help" style="margin-top:10px">A4 가로 용지에 여백 없이 답안지만 꽉 차게 인쇄돼요. 뒷면이 있으면 인쇄 창에서 '양면 인쇄'를 켜 주세요. 머리글·바닥글이 보이면 인쇄 창 '설정 더보기'에서 끄면 돼요.</p>
+      <p class="help" style="margin-top:10px">A4 세로 한 면에 이름 없는 A5 가로 답안지 두 장을 위아래로 인쇄해요. 뒷면이 있으면 인쇄 창에서 양면 인쇄와 긴 쪽 넘김을 선택해 주세요.</p>
       ${odd.length ? `<p class="help" style="margin-top:10px">${odd.join(', ')}번은 정답이 1~${ch} 보기 번호가 아니라서 올린 뒤 직접 넣어야 해요.</p>` : ''}
       <div class="bar" style="margin-top:14px"><button class="btn" id="op-go">${ico('print')}답안지 인쇄</button><p class="msg" id="op-msg"></p></div></div>
-    <div class="card"><h2 class="h2">2. 답안지 올리기 <small>사진·스캔 그림이나 PDF · 여러 개를 한 번에</small></h2>
+    <div class="card"><h2 class="h2">2. 답안지 올리기 <small>사진·스캔 그림이나 PDF · A5 낱장 또는 A4 두 장 묶음</small></h2>
       <label class="omr-drop" id="od"><input type="file" id="of" accept="image/*,application/pdf,.pdf" multiple hidden>
         ${ico('scan')}<b>여기로 끌어 놓거나 눌러서 고르세요</b><span>네 모서리의 검은 네모가 모두 보이게, 그림자 없이 찍어 주세요. 기울어져도 괜찮아요.</span></label>
       <p class="msg" id="od-msg" role="status"></p></div>
@@ -3029,13 +3060,16 @@ async function scanRound(main, rid) {
 
   /* 인쇄 */
   $('op-go').onclick = () => {
-    const list = Array(Math.max(0, Math.min(200, +$('op-blank').value || 0))).fill(null);
-    if (!list.length) { $('op-msg').textContent = '인쇄할 답안지가 없어요.'; $('op-msg').className = 'msg bad'; return; }
+    const count = Math.floor(Math.max(0, Math.min(200, +$('op-blank').value || 0)));
+    if (!count) { $('op-msg').textContent = '인쇄할 답안지가 없어요.'; $('op-msg').className = 'msg bad'; return; }
     const sub = `${clsName(r.class_id)} · ${fmtDay(r.held_on)}`;
-    const k = +$('op-back').value;
-    omrPrint(list.flatMap(s => L.pages.flatMap((Lp, i) => [OMR.sheetSVG(Lp, { title: t.title, sub, name: s?.name || '', school: s?.school || '', grade: s?.grade || '', subject: t.subject || t.title, bits: OMR.idBits(rid, s?.id) }),   // 양면이면 앞쪽 장 뒤는 비우고 마지막 장 뒤에 서술형
-      ...(k ? [i === L.np - 1 ? OMR.backSVG({ name: s?.name || '', k }) : ''] : [])])));
-    $('op-msg').textContent = `${list.length * L.np}장${L.np > 1 ? `(${list.length}명분 × ${L.np}장)` : ''}${k ? ' · 뒷면 서술형 포함' : ''}을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
+    const k = +$('op-back').value, fronts = [], backs = k ? [] : null;
+    for (let copy = 0; copy < count; copy++) for (const page of L.pages) {
+      fronts.push(OMR.sheetSVG(page, { sub, subject: t.subject || t.title, bits: OMR.idBits(rid) }));
+      backs?.push(page.page === L.np - 1 ? OMR.backSVG({ k }) : '');
+    }
+    omrPrint(fronts, backs);
+    $('op-msg').textContent = `A4 ${Math.ceil(fronts.length / 2)}장에 답안지 ${fronts.length}개${k ? ' · 뒷면 서술형 포함' : ''}을 인쇄 창으로 보냈어요.`; $('op-msg').className = 'msg ok';
   };
 
   /* 올리기 · 인식 */
@@ -3050,27 +3084,34 @@ async function scanRound(main, rid) {
       catch (e) { bad++; toast(`${f.name}: ${e.message}`, 5000); continue; }
       for (const p of pages) {
         if (!ok()) return;
-        m.textContent = `읽는 중… ${++done}장`; await new Promise(res => setTimeout(res, 0));
-        const res = OMR.read(p.img, L);
-        const sh = { key: ++seq, label: p.label, sid: '', ok: res.ok, err: res.err || '', flag: [], note: '', saved: false, page: 0, start: 0, count: n };
-        if (res.ok) {
-          const Lp = res.L || L; sh.page = res.page || 0; sh.start = Lp.start || 0; sh.count = Lp.count || n;
-          if (L.np > 1) sh.label += ` · ${sh.page + 1}/${L.np}쪽`;
-          (t.answers || []).forEach((k, i) => { if (odd.includes(i + 1) && i >= sh.start && i < sh.start + sh.count) res.flag[i - sh.start] = 'k'; });
-          sh.flag = res.flag; sh.text = ansText(res.ans);
-          sh.thumb = omrPreview(res, Lp, 1.2); sh.big = omrPreview(res, Lp, 3.2); sh.nameImg = omrName(res);
-          if (!res.code) sh.note = '인식 코드를 못 읽었어요. 학생을 골라 주세요.';
-          else if (res.code.round && res.code.round !== rCode) sh.note = '다른 회차 답안지 같아요. 확인해 주세요.';   // 0 = 회차 없는 공용 답안지
-          else if (res.code.student) { const m2 = byCode(res.code.student); if (m2.length === 1) sh.sid = m2[0].id; else sh.note = '반 명단에서 학생을 찾지 못했어요. 골라 주세요.'; }
-          sh.mname = res.name;
-          if (!sh.sid && res.name && !(res.code?.round && res.code.round !== rCode)) {   // 성명란에 칠한 이름으로 찾기 (? = 못 읽은 글자)
-            const re = new RegExp('^' + [...res.name].map(ch => ch === '?' ? '.' : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$');
-            const hit = studs.filter(st => re.test(st.name.replace(/\s/g, '')));
-            if (hit.length === 1) { sh.sid = hit[0].id; sh.note = res.name.includes('?') ? `칠한 이름 일부를 못 읽었어요(${res.name}). ${hit[0].name} 맞는지 봐 주세요.` : ''; sh.byName = true; }
-            else sh.note = hit.length ? `칠한 이름(${res.name})과 비슷한 학생이 여럿이에요. 골라 주세요.` : `칠한 이름(${res.name})인 학생이 이 반에 없어요. 골라 주세요.`;
-          } else if (!sh.sid && !sh.note) sh.note = '이름 없는 답안지예요. 성명란을 보고 학생을 골라 주세요.';
-        } else { rejected++; sh.text = ''; sh.thumb = ''; }
-        sheets.push(sh); draw();
+        m.textContent = `읽는 중… ${done + 1}장`; await new Promise(res => setTimeout(res, 0));
+        const results = readOmrSheet(p.img, L);
+        for (const [i, res] of results.entries()) {
+          if (!res) continue;
+          done++;
+          const sh = { key: ++seq, label: p.label + (results.length > 1 ? ' · ' + (i + 1) + '번 답안지' : ''), sid: '', ok: res.ok, err: res.err || '', flag: [], note: '', saved: false, page: 0, start: 0, count: n };
+          if (res.ok) {
+            const Lp = res.L || L; sh.page = res.page || 0; sh.start = Lp.start || 0; sh.count = Lp.count || n;
+            if (L.np > 1) sh.label += ` · ${sh.page + 1}/${L.np}쪽`;
+            (t.answers || []).forEach((k, i) => { if (odd.includes(i + 1) && i >= sh.start && i < sh.start + sh.count) {
+              res.flag[i - sh.start] = 'k'; res.ans[i - sh.start] = '';
+            } });
+            sh.flag = res.flag; sh.text = ansText(res.ans); sh.manual = {};
+            sh.thumb = omrPreview(res, Lp, 1.2); sh.big = omrPreview(res, Lp, 3.2); sh.nameImg = omrName(res);
+            if (!res.code) sh.note = '인식 코드를 못 읽었어요. 학생을 골라 주세요.';
+            else if (res.code.round && res.code.round !== rCode) sh.note = '다른 회차 답안지 같아요. 확인해 주세요.';   // 0 = 회차 없는 공용 답안지
+            else if (res.code.student) { const m2 = byCode(res.code.student); if (m2.length === 1) sh.sid = m2[0].id; else sh.note = '반 명단에서 학생을 찾지 못했어요. 골라 주세요.'; }
+            sh.mname = res.name;
+            if (!sh.sid && res.name && !(res.code?.round && res.code.round !== rCode)) {   // 성명란에 칠한 이름으로 찾기 (? = 못 읽은 글자)
+              const re = new RegExp('^' + [...res.name].map(ch => ch === '?' ? '.' : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$');
+              const hit = studs.filter(st => re.test(st.name.replace(/\s/g, '')));
+              if (hit.length === 1) { sh.sid = hit[0].id; sh.note = res.name.includes('?') ? `칠한 이름 일부를 못 읽었어요(${res.name}). ${hit[0].name} 맞는지 봐 주세요.` : ''; sh.byName = true; }
+              else sh.note = hit.length ? `칠한 이름(${res.name})과 비슷한 학생이 여럿이에요. 골라 주세요.` : `칠한 이름(${res.name})인 학생이 이 반에 없어요. 골라 주세요.`;
+            } else if (!sh.sid && !sh.note) sh.note = '이름 없는 답안지예요. 성명란을 보고 학생을 골라 주세요.';
+          } else { rejected++; sh.text = ''; sh.thumb = ''; }
+          sheets.push(sh);
+        }
+        draw();
       }
     }
     m.className = bad || rejected ? 'msg bad' : 'msg ok';
@@ -3084,16 +3125,22 @@ async function scanRound(main, rid) {
 
   /* 확인 표 */
   const keyOf = sh => (t.answers || []).slice(sh.start, sh.start + sh.count);
-  const gradeOf = sh => { const a = parseAns(sh.text, sh.count); return { a, has: a.some(Boolean), ...grade({ answers: keyOf(sh), points: testPoints(t).slice(sh.start, sh.start + sh.count) }, a) }; };
+  const manualQuestions = sh => odd.filter(n => n > sh.start && n <= sh.start + sh.count);
+  const gradeOf = sh => {
+    const a = parseAns(sh.text, sh.count);
+    manualQuestions(sh).forEach(question => { a[question - sh.start - 1] = sh.manual[question] || ''; });
+    return { a, has: a.some(Boolean), ...grade({ answers: keyOf(sh), points: testPoints(t).slice(sh.start, sh.start + sh.count) }, a) };
+  };
   const flagText = sh => { const g = {}; sh.flag.forEach((f, i) => { if (f) (g[f] ||= []).push(sh.start + i + 1); }); return Object.entries(g).map(([f, qs]) => `${qs.join(', ')}번 ${FL[f]}`).join(' · '); };
   const stuOpts = sid => `<option value="">학생 고르기</option>${studs.map(s => `<option value="${s.id}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}${s.school ? ` · ${esc(s.school)}` : ''}${saved[s.id] ? ' (저장됨)' : ''}</option>`).join('')}`;
   const tb = $('ob');
   function row(sh) {
     if (!sh.ok) return `<tr data-k="${sh.key}" class="omr-bad"><td>${esc(sh.label)}</td><td colspan="4"><span class="msg bad">${esc(sh.err)}</span><small class="dim"> · 다시 찍어 올리거나 반별 성적에서 직접 넣어 주세요.</small></td><td><button class="btn sm" data-del>빼기</button></td></tr>`;
     const fl = flagText(sh);
+    const manual = manualQuestions(sh).map(question => `<label class="f">${question}번 직접 입력<input type="text" data-manual="${question}" maxlength="200" value="${esc(sh.manual[question] || '')}" autocomplete="off"></label>`).join('');
     return `<tr data-k="${sh.key}"><td><button type="button" class="omr-thumb" data-big title="크게 보기"><img src="${sh.thumb}" alt="${esc(sh.label)}"></button><small class="dim omr-lab">${esc(sh.label)}</small></td>
       <td><select data-sid aria-label="학생">${stuOpts(sh.sid)}</select>${sh.nameImg ? `<img class="omr-name" src="${sh.nameImg}" alt="답안지에 쓴 이름">` : ''}${sh.mname && !sh.note ? `<small class="dim omr-lab">칠한 이름: ${esc(sh.mname)}${sh.byName ? ' · 자동으로 찾음' : ''}</small>` : ''}${sh.note ? `<small class="omr-note">${esc(sh.note)}</small>` : ''}</td>
-      <td><input class="ans mono" data-ans value="${esc(sh.text)}" autocomplete="off" spellcheck="false" aria-label="답"><div class="marks" data-marks></div>${fl ? `<small class="omr-note">${esc(fl)}</small>` : ''}</td>
+      <td><input class="ans mono" data-ans value="${esc(sh.text)}" autocomplete="off" spellcheck="false" aria-label="객관식 답"><div class="marks" data-marks></div>${manual ? `<div class="row two">${manual}</div>` : ''}${fl ? `<small class="omr-note">${esc(fl)}</small>` : ''}</td>
       <td class="num" data-c></td><td class="num" data-s></td><td><button class="btn sm" data-del>빼기</button></td></tr>`;
   }
   function calc(sh) {
@@ -3120,7 +3167,9 @@ async function scanRound(main, rid) {
     sheets.forEach(calc); kpis();
   }
   tb.addEventListener('input', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
-    if (e.target.matches('[data-ans]')) { sh.text = e.target.value; sh.saved = false; calc(sh); kpis(); } });
+    if (e.target.matches('[data-ans]')) { sh.text = e.target.value; sh.saved = false; calc(sh); kpis(); }
+    if (e.target.matches('[data-manual]')) { sh.manual[e.target.dataset.manual] = e.target.value.replace(/\s/g, ''); sh.saved = false; calc(sh); kpis(); }
+  });
   tb.addEventListener('change', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
     if (e.target.matches('[data-sid]')) { sh.sid = e.target.value; sh.note = ''; sh.byName = false; sh.saved = false; draw(); } });
   tb.addEventListener('click', e => { const tr = e.target.closest('tr'); const sh = tr && sheets.find(s => s.key === +tr.dataset.k); if (!sh) return;
@@ -3141,7 +3190,7 @@ async function scanRound(main, rid) {
     if (!good.length) { m.textContent = empty ? '읽은 답이 하나도 없어요. 답을 넣거나 다시 찍어 주세요.' : '학생을 고른 답안지가 없어요.'; m.className = 'msg bad'; return; }
     if (dupIds.length) { m.textContent = `${[...new Set(dupIds)].map(id => studs.find(s => s.id === id)?.name).join(', ')} 답안지가 ${L.np > 1 ? '같은 쪽으로 ' : ''}두 장 이상이에요.`; m.className = 'msg bad'; return; }
     const per = byStudent(good), sids = Object.keys(per);
-    const left = good.reduce((a, s) => a + s.flag.filter(Boolean).length, 0), over = sids.filter(id => saved[id] && per[id].some(s => !s.saved)).length, noSid = sheets.filter(s => s.ok && !s.sid).length;
+    const left = good.reduce((a, s) => a + s.flag.filter((flag, i) => flag && (flag !== 'k' || !s.manual[s.start + i + 1])).length, 0), over = sids.filter(id => saved[id] && per[id].some(s => !s.saved)).length, noSid = sheets.filter(s => s.ok && !s.sid).length;
     const miss = L.np > 1 ? sids.filter(id => per[id].length < L.np) : [];
     if (left || over || noSid || empty || miss.length) {
       const txt = [miss.length ? `${miss.map(id => studs.find(s => s.id === id)?.name).join(', ')}은(는) ${L.np}장 중 일부만 올렸어요. 없는 쪽 문항은 빈칸으로 저장돼요.` : '', empty ? `답이 하나도 없는 ${empty}장은 저장하지 않아요.` : '', left ? `확인 필요 칸이 ${left}개 남았어요(주황색). 지금 답대로 저장돼요.` : '', over ? `${over}명은 이미 저장된 성적이 있어서 새 답으로 바뀌어요.` : '', noSid ? `학생을 고르지 않은 ${noSid}장은 저장하지 않아요.` : ''].filter(Boolean).join(' ');
@@ -3222,6 +3271,38 @@ function textDialog({ title, text = '', value = '', ok = '저장' }) {
 /* 학부모용 월말 종합 평가 리포트: ?m=<token> (DB: 016_monthly_eval.sql) */
 const HW_ST = { good: ['양호', 'var(--ok)'], poor: ['미흡', '#e0912b'], missing: ['미제출', 'var(--danger)'] };
 const hwSt = h => h.status || (h.completed ? 'good' : 'missing');
+const CLINIC_VOTE_TOKEN = (new URLSearchParams(location.search).get('clinic') || '').match(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] || '';
+const clinicVoteUrl = token => 'https://seojin080429-crypto.github.io/5sciecnJ/?clinic=' + encodeURIComponent(token);
+
+async function clinicVotePage() {
+  document.title = '클리닉 참여 투표 · 5CIENCE';
+  app.innerHTML = '<div class="boot">투표를 불러오는 중…</div>';
+  const { data, error } = await sb.rpc('get_clinic_vote', { t: CLINIC_VOTE_TOKEN });
+  if (error || !data) {
+    app.innerHTML = '<main class="rp-in"><p class="empty">투표 링크를 열 수 없어요. 날짜가 지났거나 링크가 바뀌었는지 확인해 주세요.</p></main>';
+    return;
+  }
+  const options = data.slots.map(slot => `<label class="tog"><input name="slot" type="radio" value="${esc(slot.id)}"${slot.id === data.session ? ' checked' : ''}> ${esc([slot.start + (slot.end ? ' ~ ' + slot.end : ''), slot.name, slot.place].filter(Boolean).join(' · '))}</label>`).join('');
+  app.innerHTML = `<main class="rp-in"><form class="card stack" id="clinic-vote">
+    <h1>클리닉 참여 투표</h1><p>${esc(data.class_name)} · ${esc(fmtDay(data.day))}</p>
+    <fieldset class="stack"><legend>참여할 시간대를 하나 골라 주세요</legend>${options}
+    <label class="tog"><input name="slot" type="radio" value="none"${data.answered && !data.session ? ' checked' : ''}> 참여하지 않아요</label></fieldset>
+    <button class="btn solid">응답 저장</button><p class="msg" role="status">${data.answered ? '이미 응답했어요. 여기서 바꿀 수 있어요.' : ''}</p>
+    </form></main>`;
+  const form = app.querySelector('form');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const slot = new FormData(form).get('slot'), status = form.querySelector('[role="status"]'), btn = form.querySelector('button');
+    if (!slot) { status.textContent = '참여 시간 또는 불참을 골라 주세요.'; return; }
+    btn.disabled = true;
+    try {
+      const result = await sb.rpc('submit_clinic_vote', { t: CLINIC_VOTE_TOKEN, slot: slot === 'none' ? null : slot });
+      status.textContent = result.data && !result.error ? '응답을 저장했어요.' : '응답을 저장하지 못했어요. 링크와 일정을 확인해 주세요.';
+    } catch { status.textContent = '서버에 연결하지 못했어요. 다시 시도해 주세요.'; }
+    finally { btn.disabled = false; }
+  };
+}
+
 async function monthlyPage() {
   document.title = '월간 리포트 · 오준석T';
   app.innerHTML = '<div class="boot">리포트를 불러오는 중…</div>';
@@ -4446,6 +4527,7 @@ async function attClass(main, cid, day, wsub) {
     ]);
   } catch (e) { if (ok()) main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
   if (!ok()) return;
+  if (en.error) { main.querySelector('.empty').textContent = '학생 명단을 불러오지 못했어요.'; return; }
   const studs = (en.data || []).map(e => e.students).filter(s => s && s.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const cur = {}; recs.filter(r => r.day === day).forEach(r => cur[r.student_id] = r);
   const wkKey = r => r.week || weekOf(cid, r.day);
@@ -4454,7 +4536,7 @@ async function attClass(main, cid, day, wsub) {
   const wkDay = ['일', '월', '화', '수', '목', '금', '토'][new Date(day + 'T00:00:00').getDay()];
   const nowWk = weekOf(cid, today()), nW = weekCount(cid, wk, ...recs.map(wkKey));
   const doneW = new Set(recs.map(wkKey).filter(Boolean));
-  const tools = `<span style="flex:1"></span><button class="btn sm solid" id="aall">모두 출석</button>${ME.role === 'admin' ? `<a class="btn sm" href="#export/${encodeURIComponent(cid)}">${ico('down')}엑셀</a>` : ''}`;
+  const tools = `<span style="flex:1"></span><button class="btn sm" id="aall">모두 출석</button><button class="btn sm" id="aexceptions" aria-pressed="false">미출석 인원만 체크</button><button class="btn sm solid" id="asave" disabled>저장</button>${ME.role === 'admin' ? `<a class="btn sm" href="#export/${encodeURIComponent(cid)}">${ico('down')}엑셀</a>` : ''}`;
   const startEdit = ME.role === 'admin' && 'start_day' in c ? `<label class="f" style="margin:0;flex-direction:row;align-items:center;gap:6px"><span class="help" style="margin:0;white-space:nowrap">개강일(1주차)</span><input type="date" id="astart" value="${esc(c.start_day || '')}" aria-label="개강일"></label>` : '';
   const bar = hasWk
     ? `<div class="card" style="padding:0"><nav class="wk-bar" aria-label="주차">${Array.from({ length: nW }, (_, i) => i + 1).map(w => `<a class="wk${w === wk ? ' on' : ''}${w === nowWk ? ' now' : ''}" href="${href(weekDay(cid, w), w)}"${w === wk ? ' aria-current="page"' : ''}>${w}주차${doneW.has(w) ? ' ✓' : ''}</a>`).join('')}</nav>
@@ -4464,7 +4546,7 @@ async function attClass(main, cid, day, wsub) {
       <a class="btn sm" href="${href(shift(1))}" aria-label="다음날">›</a>${day !== today() ? `<a class="btn sm" href="#attend/${encodeURIComponent(cid)}">오늘</a>` : ''}${startEdit}${tools}</div>`;
   main.innerHTML = back + head + `<div class="stack">${bar}
     ${!hasWk && 'start_day' in c ? `<p class="help">${ME.role === 'admin' ? '개강일을 넣으면 주차별로 체크할 수 있어요.' : '개강일이 정해지면 주차별로 체크할 수 있어요.'}</p>` : ''}
-    <div class="card"><h2 class="h2">${wk ? `${esc(lessonName(cid, wk))} 수업 <small class="num">${fmtDay(day)} (${wkDay})</small>` : `${fmtDay(day)} 출결`} <small id="asum"></small></h2>
+    <div class="card"><h2 class="h2">${wk ? `${esc(lessonName(cid, wk))} 수업 <small class="num">${fmtDay(day)} (${wkDay})</small>` : `${fmtDay(day)} 출결`} <small id="asum"></small></h2><p class="help" id="adraft" role="status">출결을 체크한 뒤 저장해 주세요.</p>
       ${studs.length ? `<div class="att-list">${studs.map(s => `<div class="att" data-id="${s.id}"><div class="who"><b>${esc(s.name)}</b>${s.school ? `<small>${esc(s.school)}</small>` : ''}</div>
         <div class="att-seg" role="radiogroup" aria-label="${esc(s.name)} 출결">${ATT.map(([k, l]) => `<button type="button" class="as ${k}${cur[s.id]?.status === k ? ' on' : ''}" data-s="${k}" role="radio" aria-checked="${cur[s.id]?.status === k}">${l}</button>`).join('')}</div>
         <input class="att-memo" data-memo placeholder="메모" value="${esc(cur[s.id]?.memo || '')}" aria-label="${esc(s.name)} 메모"></div>`).join('')}</div>` : '<p class="empty">이 반에 학생이 없어요.</p>'}</div>
@@ -4474,10 +4556,11 @@ async function attClass(main, cid, day, wsub) {
     location.hash = href(v, w); });
   const st = document.getElementById('astart');
   if (st) st.addEventListener('change', async () => {
+    if (dirty()) { st.value = c.start_day || ''; return toast('출결을 먼저 저장해 주세요.'); }
     const v = st.value || null;
     const { error } = await sb.from('classes').update({ start_day: v }).eq('id', cid);
     if (error) return toast('개강일을 바꾸지 못했어요: ' + error.message, 4000);
-    toast(v ? `개강일을 ${fmtDay(v)}로 정했어요` : '개강일을 지웠어요'); attClass(main, cid, v || undefined, v ? 1 : undefined);
+    toast(v ? `개강일을 ${fmtDay(v)}로 정했어요` : '개강일을 지웠어요'); if (ok()) route();
   });
   const drawSum = () => {
     const n = {}; ATT.forEach(a => n[a[0]] = 0); Object.values(cur).forEach(r => n[r.status]++);
@@ -4495,32 +4578,92 @@ async function attClass(main, cid, day, wsub) {
       <p class="help" style="margin-top:8px">○ 출석 · △ 지각 · ▽ 조퇴 · ✕ 결석 · ◇ 사유 결석</p>` : `<p class="empty">${hasWk ? '아직 체크한 주차가 없어요.' : '이 달에 체크한 기록이 없어요.'}</p>`;
   };
   drawSum();
-  const save = async rows => {
-    const q = await sb.from('attendance').upsert(rows.map(r => ({ class_id: cid, day, ...(hasWk ? { week: wk } : {}), updated_at: new Date().toISOString(), ...r })));
-    if (q.error) { toast('저장하지 못했어요: ' + q.error.message, 4000); return false; } return true;
-  };
   const list = main.querySelector('.att-list');
-  if (list) {
-    list.addEventListener('click', async e => {
-      const b = e.target.closest('[data-s]'); if (!b) return;
-      const row = b.closest('.att'), sid = row.dataset.id, memo = row.querySelector('[data-memo]').value.trim() || null;
-      if (await save([{ student_id: sid, status: b.dataset.s, memo }])) {
-        cur[sid] = { student_id: sid, day, status: b.dataset.s, memo };
-        row.querySelectorAll('.as').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); drawSum();
-      }
+  const saveButton = main.querySelector('#asave'), allButton = main.querySelector('#aall');
+  const exceptionsButton = main.querySelector('#aexceptions'), status = main.querySelector('#adraft');
+  const dateInput = main.querySelector('#ad'), pageHash = location.hash;
+  const draft = new Map(studs.map(s => [s.id, { student_id: s.id, status: cur[s.id]?.status || '', memo: cur[s.id]?.memo || '' }]));
+  let busy = false, exceptions = false;
+  const changes = () => [...draft.values()].filter(r => r.status !== (cur[r.student_id]?.status || '') ||
+    r.memo.trim() !== (cur[r.student_id]?.memo || '').trim());
+  const dirty = () => list?.isConnected && changes().length > 0;
+  const drawDraft = message => {
+    const edits = changes();
+    saveButton.disabled = !edits.length || busy;
+    allButton.disabled = exceptionsButton.disabled = !studs.length || busy;
+    if (message) status.textContent = message;
+    else if (exceptions) status.textContent = '기록이 없는 학생은 출석으로 채웠어요. 결석·지각·조퇴 등 예외만 바꾼 뒤 저장해 주세요.';
+    else status.textContent = edits.length ? `저장하지 않은 변경 ${edits.length}명` : '출결을 체크한 뒤 저장해 주세요.';
+    exceptionsButton.setAttribute('aria-pressed', String(exceptions));
+    list?.querySelectorAll('.att').forEach(row => {
+      const record = draft.get(row.dataset.id);
+      row.querySelectorAll('[data-s]').forEach(btn => {
+        const on = btn.dataset.s === record.status;
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-checked', String(on));
+        btn.disabled = busy;
+      });
+      row.querySelector('[data-memo]').disabled = busy;
     });
-    list.addEventListener('change', async e => {
-      if (!e.target.matches('[data-memo]')) return;
-      const sid = e.target.closest('.att').dataset.id;
-      if (!cur[sid]) { toast('먼저 출결 상태를 눌러 주세요'); return; }
-      const memo = e.target.value.trim() || null; if (await save([{ student_id: sid, status: cur[sid].status, memo }])) { cur[sid].memo = memo; toast('메모를 저장했어요'); }
-    });
-  }
-  document.getElementById('aall').onclick = async () => {
-    const rows = studs.filter(s => !cur[s.id]).map(s => ({ student_id: s.id, status: 'present', memo: null }));
-    if (!rows.length) return toast('이미 모두 체크했어요');
-    if (await save(rows)) { rows.forEach(r => cur[r.student_id] = { ...r, day }); main.querySelectorAll('.att').forEach(row => { if (rows.some(r => r.student_id === row.dataset.id)) row.querySelector('.as.present').classList.add('on'); }); drawSum(); toast(`${rows.length}명을 출석으로 체크했어요`); }
   };
+  list?.addEventListener('click', event => {
+    const btn = event.target.closest('[data-s]');
+    if (!btn || busy) return;
+    draft.get(btn.closest('.att').dataset.id).status = btn.dataset.s;
+    drawDraft();
+  });
+  list?.addEventListener('input', event => {
+    if (!event.target.matches('[data-memo]') || busy) return;
+    draft.get(event.target.closest('.att').dataset.id).memo = event.target.value;
+    drawDraft();
+  });
+  allButton.onclick = () => {
+    exceptions = false;
+    draft.forEach(row => { row.status = 'present'; });
+    drawDraft();
+  };
+  exceptionsButton.onclick = () => {
+    exceptions = true;
+    draft.forEach(row => { if (!row.status) row.status = 'present'; });
+    drawDraft();
+  };
+  saveButton.onclick = async () => {
+    const edits = changes();
+    if (busy || !edits.length) return;
+    if (edits.some(r => !r.status)) { drawDraft('메모를 입력한 학생의 출결 상태도 체크해 주세요.'); return; }
+    const updated_at = new Date().toISOString();
+    const rows = edits.map(r => ({ student_id: r.student_id, status: r.status, memo: r.memo.trim() || null, class_id: cid, day, ...(hasWk ? { week: wk } : {}), updated_at }));
+    busy = true;
+    drawDraft('저장 중…');
+    try {
+      const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'class_id,student_id,day' });
+      if (error) throw error;
+      rows.forEach(row => { cur[row.student_id] = row; });
+      if (ok()) { drawSum(); drawDraft(`${rows.length}명의 출결을 저장했어요.`); }
+    } catch (error) {
+      if (ok()) drawDraft('저장하지 못했어요. ' + error.message);
+    } finally {
+      busy = false;
+      if (ok()) saveButton.disabled = !changes().length;
+      if (ok()) {
+        allButton.disabled = exceptionsButton.disabled = !studs.length;
+        list?.querySelectorAll('button,input').forEach(el => { el.disabled = false; });
+      }
+    }
+  };
+  const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
+  window.addEventListener('beforeunload', beforeUnload);
+  pendingEditsGuard = () => {
+    if (list?.isConnected && (busy || (dirty() && !window.confirm('저장하지 않은 출결 기록이 있어요. 화면을 이동할까요?')))) {
+      history.replaceState(history.state, '', pageHash || href(day, wk));
+      dateInput.value = day;
+      return false;
+    }
+    window.removeEventListener('beforeunload', beforeUnload);
+    pendingEditsGuard = null;
+    return true;
+  };
+  drawDraft();
 }
 
 /* =========================================================
@@ -4559,7 +4702,7 @@ async function clinicView(main) {
   const isAdmin = ME.role === 'admin';
   const st = { past: false, sessions: [], books: {}, stu: {} };
   main.innerHTML = head + `<div class="bar cln-top"><button class="btn solid" id="cnew">${ico('clock')}새 클리닉</button>
-    <label class="tog"><input type="checkbox" id="cpast"> 지난 일정도 보기</label></div><div id="clist" class="stack"><p class="empty">불러오는 중…</p></div>`;
+    <button class="btn" id="cvotes">학생 참여 투표</button><label class="tog"><input type="checkbox" id="cpast"> 지난 일정도 보기</label></div><div id="clist" class="stack"><p class="empty">불러오는 중…</p></div>`;
   const $ = id => document.getElementById(id);
   const canEdit = s => isAdmin || (s.class_id && mine.some(c => c.id === s.class_id));
   async function load() {
@@ -4657,6 +4800,55 @@ async function clinicView(main) {
     q('#ms-all').onclick = async () => { if (await copy(bk.map(b => `▶ ${b.students?.name} (${fmtPhone(phone(b) || '') || '번호 없음'})\n${buildNotice(tpl, vals(b), cfg)}`).join('\n\n'))) { log(bk); bk.forEach(b => sent.add(b.student_id)); drawM(); } };
     drawM();
   }
+  $('cvotes').onclick = () => {
+    if (!mine.length) return toast('담당 반이 없어요.');
+    const pane = modalBox('클리닉 투표', `<div class="stack">
+      <label class="f">반<select name="cls" data-cls aria-label="클리닉 투표 반">${mine.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select></label>
+      <label class="f">클리닉 날짜<input type="date" name="day" value="${today()}"></label>
+      <div class="bar"><button class="btn solid" data-create>학생별 링크 만들기</button><button class="btn" data-summary>시간대별 집계</button><button class="btn" data-x>닫기</button></div>
+      <div data-output class="stack" aria-live="polite"></div></div>`);
+    const cls = pane.querySelector('[name=cls]'), day = pane.querySelector('[name=day]'), output = pane.querySelector('[data-output]');
+    const changed = () => { output.innerHTML = ''; };
+    cls.onchange = day.onchange = changed;
+    const copyVoteText = async (value, message) => {
+      try { await navigator.clipboard.writeText(value); toast(message); }
+      catch { window.prompt('복사해 주세요.', value); }
+    };
+    const controls = [...pane.querySelectorAll('[data-create], [data-summary]')];
+    const run = async links => {
+      const cid = cls.value, date = day.value;
+      if (!cid || !date) { output.textContent = '반과 날짜를 골라 주세요.'; return; }
+      const check = () => pane.isConnected && cls.value === cid && day.value === date;
+      controls.forEach(b => { b.disabled = true; });
+      output.textContent = '불러오는 중…';
+      try {
+        const { data, error } = await sb.rpc(links ? 'clinic_vote_links' : 'clinic_vote_counts', { cid, vote_day: date });
+        if (error) throw error;
+        if (!check()) return;
+        if (links) {
+          output.innerHTML = data.length ? '<p class="help">각 링크는 학생 한 명에게 보내 주세요.</p>' + data.map((row, index) => `<div class="bar"><b>${esc(row.name)}</b><button class="btn sm" data-link="${index}">링크 복사</button></div>`).join('') : '<p class="empty">대상 학생이 없어요.</p>';
+          output.querySelectorAll('[data-link]').forEach(btn => btn.onclick = async () => {
+            const row = data[Number(btn.dataset.link)];
+            await copyVoteText(clinicVoteUrl(row.token), '투표 링크를 복사했어요.');
+          });
+          return;
+        }
+        const { data: slots, error: slotError } = await sb.from('clinic_sessions').select('id,title,start_time,end_time')
+          .eq('class_id', cid).eq('day', date).order('start_time').order('id');
+        if (slotError) throw slotError;
+        if (!check()) return;
+        const counts = new Map();
+        for (const id of data.slots) counts.set(id, (counts.get(id) || 0) + 1);
+        const summary = [`${clsName(cid)} ${fmtDay(date)} 클리닉 참여 예상`, ...slots.map(slot => `${hm(slot.start_time)}${slot.end_time ? '~' + hm(slot.end_time) : ''} · ${slot.title} · ${counts.get(slot.id) || 0}명`),
+          `불참 ${data.declined}명 · 미응답 ${data.invited - data.answered}명`].join('\n');
+        output.innerHTML = `<ul>${summary.split('\n').map(line => `<li>${esc(line)}</li>`).join('')}</ul><button class="btn sm" data-copy-summary>조교 공유용 문구 복사</button>`;
+        output.querySelector('[data-copy-summary]').onclick = async () => { await copyVoteText(summary, '집계를 복사했어요.'); };
+      } catch (error) { if (check()) output.textContent = '투표 정보를 불러오지 못했어요. ' + error.message; }
+      finally { controls.forEach(b => { b.disabled = false; }); }
+    };
+    controls[0].onclick = () => run(true);
+    controls[1].onclick = () => run(false);
+  };
   $('cnew').onclick = () => form(null);
   $('cpast').onchange = e => { st.past = e.target.checked; load(); };
   $('clist').addEventListener('click', async e => {
@@ -4740,16 +4932,46 @@ async function monthlyReportView(main){
   const unitStats=(rounds,taken,id)=>{const groups=new Map();rounds.forEach(r=>{const key=r.tests?.answers||[],units=r.tests?.units||[];taken(r).filter(x=>!id||x.student_id===id).forEach(x=>key.forEach((k,i)=>{const u=String(units[i]||'').trim();if(!u)return;const g=groups.get(u)||{n:0,w:0};g.n++;if(!isRight(k,(x.answers||[])[i]||''))g.w++;groups.set(u,g);}));});return table(['단원','오답 / 전체','오답률'],[...groups].sort((a,b)=>b[1].w/b[1].n-a[1].w/a[1].n).map(([u,g])=>[E(u),E(g.w+'/'+g.n),E(pc(g.w/g.n*100))+progress(g.w/g.n*100,'var(--danger)')]));};
   const full=t=>testPoints(t||{}).reduce((a,b)=>a+b,0);
   function show(){
-    main.innerHTML=head+`<div class="stack"><section class="card"><div class="mat-tools"><button class="btn ${mode==='class'?'solid':''}" data-mode="class">반별 통계</button><button class="btn ${mode==='student'?'solid':''}" data-mode="student">개별 학생 통계</button></div>${mode?`<div class="row" style="margin-top:14px"><label class="f">시작일<input id="mr-from" type="date" value="${E(from)}"></label><label class="f">종료일<input id="mr-end" type="date" value="${E(end)}"></label><label class="f">반<select id="mr-class" data-cls><option value="">반을 선택해 주세요</option>${classes.map(c=>`<option value="${E(c.id)}"${c.id===cid?' selected':''}>${E(clsName(c.id))}</option>`).join('')}</select></label>${mode==='student'?'<label class="f">학생<select id="mr-student"><option value="">학생 선택</option></select></label>':''}</div>`:'<p class="help" style="margin-top:12px">반 전체 통계 또는 개별 학생 통계를 선택해 주세요.</p>'}</section><div id="mr-body" class="stack"></div></div>`;
+    main.innerHTML=head+`<div class="stack"><section class="card"><div class="mat-tools"><button class="btn ${mode==='class'?'solid':''}" data-mode="class">반별 통계</button><button class="btn ${mode==='student'?'solid':''}" data-mode="student">개별 학생 통계</button></div>${mode?`<div class="row" style="margin-top:14px"><label class="f">반<select id="mr-class" data-cls><option value="">반을 선택해 주세요</option>${classes.map(c=>`<option value="${E(c.id)}"${c.id===cid?' selected':''}>${E(clsName(c.id))}</option>`).join('')}</select></label><label class="f">수업<select id="mr-lesson" disabled><option value="">반을 먼저 선택해 주세요</option></select></label>${mode==='student'?'<label class="f">학생<select id="mr-student"><option value="">학생 선택</option></select></label>':''}</div>`:'<p class="help" style="margin-top:12px">반 전체 통계 또는 개별 학생 통계를 선택해 주세요.</p>'}</section><div id="mr-body" class="stack"></div></div>`;
     main.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;show();load();});
     if(!mode)return;
-    const dateRow=main.querySelector('#mr-from').closest('.row');
-    dateRow.insertAdjacentHTML('afterend','<div class="bar" style="margin-top:10px"><button class="btn sm" data-period="month">이번 달</button><button class="btn sm" data-period="last">지난 달</button><button class="btn sm" data-period="30">최근 30일</button><button class="btn sm" data-period="90">최근 90일</button><button class="btn sm" data-period="year">올해</button></div>');
-    const changeDates=()=>{from=main.querySelector('#mr-from').value;end=main.querySelector('#mr-end').value;load();};
-    main.querySelector('#mr-from').onchange=changeDates;main.querySelector('#mr-end').onchange=changeDates;
-    main.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{const t=today(),m=t.slice(0,7)+'-01',p=b.dataset.period;end=t;from=p==='year'?t.slice(0,4)+'-01-01':p==='30'?shift(t,-29):p==='90'?shift(t,-89):m;if(p==='last'){end=shift(m,-1);from=end.slice(0,7)+'-01';}main.querySelector('#mr-from').value=from;main.querySelector('#mr-end').value=end;load();});
-    main.querySelector('#mr-class').onchange=e=>{cid=e.target.value;sid='';load();};
+    main.querySelector('#mr-class').onchange = event => { cid = event.target.value; sid = ''; loadLessonChoices(); };
+    if (cid) loadLessonChoices();
     if(mode==='student')main.querySelector('#mr-student').onchange=e=>{sid=e.target.value;render();};
+  }
+  async function loadLessonChoices() {
+    const picker = main.querySelector('#mr-lesson'), area = main.querySelector('#mr-body');
+    const generation = ++request, selectedClass = cid;
+    cache = null;
+    picker.disabled = true;
+    picker.innerHTML = selectedClass ? '<option value="">수업을 불러오는 중…</option>' : '<option value="">반을 먼저 선택해 주세요</option>';
+    area.innerHTML = '';
+    if (!selectedClass) return;
+    try {
+      const byDay = table => fetchAll(() => sb.from(table).select('day').eq('class_id', selectedClass).order('day'));
+      const [records, attendance, exams] = await Promise.all([
+        byDay('lesson_logs'),
+        fetchAll(() => sb.from('attendance').select('day').eq('class_id', selectedClass).order('day').order('student_id')),
+        fetchAll(() => sb.from('rounds').select('held_on').eq('class_id', selectedClass).order('held_on').order('id')),
+      ]);
+      if (!alive() || request !== generation) return;
+      const days = [...new Set([...records.map(r => r.day), ...attendance.map(r => r.day), ...exams.map(r => r.held_on)].filter(Boolean))].sort().reverse();
+      if (!days.length) { picker.innerHTML = '<option value="">기록된 수업이 없어요</option>'; return; }
+      picker.innerHTML = days.map(day => `<option value="${E(day)}">${E(lessonName(selectedClass, weekOf(selectedClass, day)))} · ${E(fmtDay(day))}</option>`).join('')
+        + '<option value="all">기록된 전체 수업</option>';
+      picker.disabled = false;
+      picker.onchange = () => {
+        from = picker.value === 'all' ? days.at(-1) : picker.value;
+        end = picker.value === 'all' ? days[0] : picker.value;
+        load();
+      };
+      picker.onchange();
+    } catch (error) {
+      if (alive() && request === generation) {
+        picker.innerHTML = '<option value="">수업을 불러오지 못했어요</option>';
+        area.textContent = '수업 기록을 불러오지 못했어요. ' + error.message;
+      }
+    }
   }
   async function load(){
     const n=++request;cache=null;if(!mode)return;const body=main.querySelector('#mr-body');if(!cid){body.innerHTML='<p class="empty">반을 선택해 주세요.</p>';return;}
@@ -4812,7 +5034,7 @@ async function monthlyReportView(main){
 
 
 /* ===== 수업 통합 관리 ===== */
-let lessonNavigationGuard = null;
+let pendingEditsGuard = null;
 const lessonGoalLabels = { pending: '확인 전', done: '달성', partial: '일부 달성' };
 
 async function lessonsView(main, requestedClass, requestedDay) {
@@ -4927,7 +5149,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
   const dirty = () => body.isConnected && editors.some(editor => editor.dirty());
   const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
   window.addEventListener('beforeunload', beforeUnload);
-  lessonNavigationGuard = () => {
+  pendingEditsGuard = () => {
     if (body.isConnected && (editors.some(editor => editor.saving()) || (dirty() && !window.confirm('저장하지 않은 수업 기록이 있어요. 화면을 이동할까요?')))) {
       history.replaceState(history.state, '', pageHash || '#lessons');
       classInput.value = cid;
@@ -4935,7 +5157,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
       return false;
     }
     window.removeEventListener('beforeunload', beforeUnload);
-    lessonNavigationGuard = null;
+    pendingEditsGuard = null;
     return true;
   };
 }
@@ -5122,7 +5344,7 @@ async function showAppVersion() {
   document.body.appendChild(el);
   document.documentElement.style.setProperty('--ver-w', (el.offsetWidth + 12) + 'px');
 }
-if (DESK && !REPORT_TOKEN && !MONTH_TOKEN) {
+if (DESK && !REPORT_TOKEN && !MONTH_TOKEN && !CLINIC_VOTE_TOKEN) {
   showAppVersion();
   setTimeout(() => { showWhatsNew(); checkUpdate(); }, 1500);
   setInterval(checkUpdate, 5 * 60 * 1000);   // 켜 둔 동안 5분마다
@@ -5130,6 +5352,7 @@ if (DESK && !REPORT_TOKEN && !MONTH_TOKEN) {
   window.addEventListener('focus', again); document.addEventListener('visibilitychange', again);   // 창으로 돌아오면 바로 (1분에 한 번까지)
 }
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
+else if (CLINIC_VOTE_TOKEN) clinicVotePage();
 else if (MONTH_TOKEN) monthlyPage();   // 학부모용 월말 종합 평가 링크
 else if (!DESK && !STAFF_WEB_LOGIN) appOnlyPage();
 else sb.auth.onAuthStateChange((ev, session) => {
@@ -5360,7 +5583,7 @@ const TOURS = [
   { id: 'reports', icon: 'chart', title: '리포트', desc: '반·학생별 학습 현황을 기간별로 분석해요.', steps: [
     { go: 'reports', el: [R('reports')], t: '리포트', d: '반 전체 또는 학생 한 명의 성적·출결·숙제를 기간별로 모아 봐요.' },
     { go: 'reports', el: ['[data-mode="class"]', '[data-mode]'], t: '통계 종류', d: '"반 전체 통계" 또는 "개별 학생 통계"를 골라요.' },
-    { go: 'reports', el: ['#mr-from', '[data-mode]'], t: '기간과 반', d: '시작일·종료일과 반(학생)을 고르면 아래에 그래프와 표가 나와요. 학부모용 종합 리포트 링크도 여기서 만들어요.' },
+    { go: 'reports', el: ['#mr-lesson', '[data-mode]'], t: '반과 수업', d: '반과 수업(개별 통계라면 학생도)을 고르면 아래에 그래프와 표가 나와요. 학부모용 종합 리포트 링크도 여기서 만들어요.' },
   ]},
   { id: 'sms', icon: 'chat', title: '공지사항 발송', desc: '템플릿으로 학부모·학생 문자를 만들어요.', steps: [
     { go: 'sms', el: [R('sms')], t: '공지사항 발송', d: '학부모·학생에게 보낼 문구를 만들어요.' },
