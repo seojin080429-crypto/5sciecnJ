@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
 
 const seen = [];
+let senders = ['021234567'];
 const fake = createServer(async (req, res) => {
   let body = ''; for await (const c of req) body += c;
   const send = (s, o) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -18,15 +19,16 @@ const fake = createServer(async (req, res) => {
       messageList: msgs.filter(m => m.to !== '01000000000').map((m, i) => ({ messageId: 'M' + i, statusCode: '2000', statusMessage: '정상 접수', customFields: m.customFields })) });
   }
   if (req.url.startsWith('/messages/v4/list')) { if (/limit=(\d+)/.exec(req.url)[1] > 500) return send(400, { errorCode: 'ValidationError', errorMessage: 'limit must not be greater than 500' }); return send(200, { messageList: { M0: { messageId: 'M0', to: '01012345678', type: 'ATA', statusCode: '4000', customFields: { ref: 'a' } }, M1: { messageId: 'M1', to: '01087654321', type: 'LMS', statusCode: '3059', statusMessage: '수신 거부', replacement: true, customFields: { ref: 'b' } } } }); }
+  if (req.url === '/senderid/v1/numbers/active') return send(200, senders.map(phoneNumber => ({ phoneNumber, status: 'ACTIVE' })));
   if (req.url.startsWith('/kakao/v2/templates/sendable')) return send(200, [{ templateId: 'KA01TP1', name: '시험 결과', content: '#{이름} 학생 점수 #{점수}점', variables: [{ name: '이름' }, { name: '점수' }] }]);
   send(404, {});
 });
-let base, srv;
+let base, srv, resetSenderCache;
 before(async () => {
   await new Promise(r => fake.listen(0, r));
   const f = `http://127.0.0.1:${fake.address().port}`;
   Object.assign(process.env, { SOLAPI_API_KEY: 'K', SOLAPI_API_SECRET: 'S', SOLAPI_PFID: 'KA01PFX', SOLAPI_SENDER: '02-123-4567', SUPABASE_URL: f, SUPABASE_ANON_KEY: 'anon', SOLAPI_BASE: f });
-  ({ server: srv } = await import('./server.mjs'));
+  ({ server: srv, resetSenderCache } = await import('./server.mjs'));
   await new Promise(r => srv.listen(0, r));
   base = `http://127.0.0.1:${srv.address().port}`;
 });
@@ -49,7 +51,7 @@ test('알림톡: 변수·pfId·발신번호·서명', async () => {
     { ref: 'b', to: '01000000000', templateId: 'KA01TP1', variables: { 이름: '김', 점수: 1 } },
     { ref: 'c', to: '123', templateId: 'KA01TP1' }] } })).json();
   assert.equal(r.groupId, 'G4V20261208TEST');
-  const m = seen[0].body.messages;
+  const m = seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages;
   assert.equal(m.length, 2);
   assert.deepEqual(m[0].kakaoOptions, { pfId: 'KA01PFX', templateId: 'KA01TP1', variables: { '#{이름}': '홍길동', '#{점수}': '85' }, disableSms: false });
   assert.equal(m[0].from, '021234567'); assert.equal(m[0].to, '01012345678');
@@ -62,7 +64,7 @@ test('알림톡: 변수·pfId·발신번호·서명', async () => {
 test('문자만', async () => {
   seen.length = 0;
   const r = await (await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕하세요', subject: '[학원] 안내' }] } })).json();
-  assert.equal(seen[0].body.messages[0].text, '안녕하세요'); assert.equal(seen[0].body.messages[0].kakaoOptions, undefined);
+  assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages[0].text, '안녕하세요'); assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages[0].kakaoOptions, undefined);
   assert.equal(r.results[0].ok, true);
 });
 test('결과 조회', async () => {
@@ -102,4 +104,15 @@ test('버튼에만 있는 링크 변수는 보낸 링크로 채워요', async ()
   const ok = await fitTemplate([{ to: '01012345678', customFields: { ref: 'a' }, kakaoOptions: { templateId: 'T', variables: { '#{이름}': '홍', '#{코드}': 'https://x.io/?r=1' } } }], bad, async () => info);
   assert.equal(bad.length, 0);
   assert.equal(ok[0].kakaoOptions.variables['#{리포트링크}'], 'x.io/?r=1');
+});
+
+test('발신번호가 솔라피에 없으면 준비 안 됨·보내기 막음', async () => {
+  senders = ['01099998888']; resetSenderCache();
+  const r = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  assert.equal(r.status, 503); assert.match((await r.json()).error, /발신번호 021-\*\*\*\*-4567가 솔라피에 등록돼 있지 않아요/);
+  const h = await (await fetch(base + '/health')).json();
+  assert.equal(h.ready, false); assert.equal(h.senderRegistered, false);
+  senders = ['021234567']; resetSenderCache();
+  const ok = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  assert.equal(ok.status, 200);
 });

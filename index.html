@@ -3841,15 +3841,20 @@ async function smsView(main, rid) {
   function drawSend() {
     const h = st.health, n = recipientRows().filter(x => x.ph).length, why = alimWhy();
     const S = { check: ['', '발송 서버 확인 중…', ''], none: ['off', '한 번에 보내기 꺼짐', '발송 서버가 아직 연결되지 않아 지금은 앱에서 바로 보낼 수 없어요. 서버를 Railway로 옮기면 켜져요. 그 전까지는 아래 \'복사\'로 보내 주세요.'],
-      down: ['off', '발송 서버 연결 안 됨', `${h.error || ''} 지금은 아래 '복사'로 보내 주세요.`], incomplete: ['off', '발송 서버 설정이 덜 됐어요', `빠진 설정: ${(h.missing || []).join(', ')}. 지금은 보낼 수 없어요.`],
+      down: ['off', '발송 서버 연결 안 됨', `${h.error || ''} 지금은 아래 '복사'로 보내 주세요.`], incomplete: h.problem ? ['off', h.senderRegistered === false ? '발신번호 등록 필요' : '보낼 수 없어요', `${h.problem} 그 전까지는 아래 '복사'로 보내 주세요.`] : ['off', '발송 서버 설정이 덜 됐어요', `빠진 설정: ${(h.missing || []).join(', ')}. 지금은 보낼 수 없어요.`],
       dry: ['', '시험 모드', '발송 서버가 시험 모드예요. 눌러도 실제로는 보내지지 않아요.'], ready: ['admin', '보낼 준비 완료', `발신번호 ${h.sender || '-'}`] }[h.state] || ['off', h.state, ''];
     const live = h.state === 'ready' || h.state === 'dry';
     $('sbst').innerHTML = `<span class="pill ${S[0]}">${S[1]}</span>`;
     const ata = $('nchan').querySelector('[value=ata]'), sms = $('nchan').querySelector('[value=sms]');
+    /* 이 템플릿에 승인된 알림톡이 없으면 알아서 문자로 보내요 (고른 방법은 기억해 두고, 알림톡 되는 템플릿으로 돌아오면 다시 알림톡) */
+    st.chan = (st.want || 'ata') === 'ata' && !why ? 'ata' : 'sms';
+    ata.disabled = !!why; ata.closest('.seg-opt').title = why ? '이 템플릿은 알림톡이 승인되지 않아 문자로 보내요' : '';
     ata.checked = st.chan === 'ata'; sms.checked = st.chan === 'sms';
-    $('sbhelp').innerHTML = esc(S[2]) + (live && st.chan === 'ata' && why ? `<br><span class="msg bad">알림톡을 쓸 수 없어요: ${esc(why)}</span>` : live && st.chan === 'ata' ? '<br>카카오 알림톡으로 보내고, 알림톡을 못 받는 번호는 같은 내용을 문자로 보내요.' : live ? '<br>문자(SMS·LMS)로 보내요.' : '');
+    const okNames = NOTICE_TPL.filter(x => mcfg.tpl?.[x.id]?.templateId && !alimProblem(mcfg.tpl[x.id], x, h)).map(x => `'${x.name}'`);
+    const autoNote = why && (st.want || 'ata') === 'ata' ? `<br>${okNames.length ? `카카오 알림톡은 지금 ${okNames.join(', ')}만 승인돼 있어요.` : '아직 승인된 카카오 알림톡 템플릿이 없어요.'} '${esc(tpl().name)}'는 문자로 보내요.` : '';
+    $('sbhelp').innerHTML = esc(S[2]) + (live && autoNote ? autoNote : live && st.chan === 'ata' ? '<br>카카오 알림톡으로 보내고, 알림톡을 못 받는 번호는 같은 내용을 문자로 보내요.' : live ? '<br>문자(SMS·LMS)로 보내요.' : '');
     const btn = $('nsend');
-    btn.disabled = !live || st.busy || !n || (st.chan === 'ata' && !!why);
+    btn.disabled = !live || st.busy || !n;
     btn.textContent = st.busy ? '보내는 중…' : `${n ? n + '건 ' : ''}한 번에 보내기`;
     $('nchk').hidden = !st.groups.length;
   }
@@ -3860,7 +3865,7 @@ async function smsView(main, rid) {
     }
     if (ok()) { drawList(); drawSend(); drawPreview(); }
   }
-  $('nchan').addEventListener('change', e => { if (e.target.name === 'nchan') { st.chan = e.target.value; drawPreview(); drawSend(); } });
+  $('nchan').addEventListener('change', e => { if (e.target.name === 'nchan') { st.want = e.target.value; drawSend(); drawPreview(); } });
   $('nsend').onclick = async () => {
     const all = recipientRows(), rows = all.filter(x => x.ph), none = all.length - rows.length, chan = st.chan, t = tpl(), mt = curMt();
     if (!rows.length) return toast('번호가 있는 받는 사람이 없어요');

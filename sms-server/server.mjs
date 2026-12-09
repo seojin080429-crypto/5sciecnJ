@@ -88,10 +88,27 @@ function missing() {
   if (!CFG.supabaseUrl) m.push('SUPABASE_URL'); if (!CFG.anonKey) m.push('SUPABASE_ANON_KEY');
   return m;
 }
-function health() {
-  const miss = missing();
-  return { ok: true, version: VERSION, ready: !miss.length, missing: miss, alimtalk: !!CFG.pfId, dryRun: CFG.dryRun,
-    sender: CFG.sender ? CFG.sender.replace(/^(\d{3})\d+(\d{4})$/, '$1-****-$2') : '' };
+/* 발신번호가 솔라피에 등록(ACTIVE)돼 있는지: true / false / null(확인 못 함). 5분 동안 기억해요 */
+let senderCache = { at: 0, v: null };
+export const resetSenderCache = () => { senderCache = { at: 0, v: null }; };
+async function senderRegistered(force) {
+  if (!CFG.key || !CFG.secret || !CFG.sender) return null;
+  if (!force && Date.now() - senderCache.at < 300_000) return senderCache.v;
+  let v = null;
+  try {
+    const data = await solapi('GET', '/senderid/v1/numbers/active');
+    const list = Array.isArray(data) ? data : data.senderIdList || data.list || data.numbers || [];
+    v = list.some(x => digits(x.phoneNumber || x.number) === CFG.sender);
+  } catch (e) { console.error('[발신번호 확인 실패]', e.message); }
+  senderCache = { at: Date.now(), v };
+  return v;
+}
+async function health() {
+  const miss = missing(), reg = miss.length || CFG.dryRun ? null : await senderRegistered();
+  const masked = CFG.sender ? CFG.sender.replace(/^(\d{3})\d+(\d{4})$/, '$1-****-$2') : '';
+  return { ok: true, version: VERSION, ready: !miss.length && reg !== false, missing: miss, alimtalk: !!CFG.pfId, dryRun: CFG.dryRun,
+    sender: masked, senderRegistered: reg,
+    problem: reg === false ? `발신번호 ${masked}가 솔라피에 등록돼 있지 않아요. 솔라피 콘솔 > 발신번호 관리에서 이 번호를 등록(번호 주인 휴대폰 인증)해야 알림톡·문자가 나가요.` : '' };
 }
 
 /* ---------- 보내기 ---------- */
@@ -179,6 +196,7 @@ async function send(body) {
   const seen = new Set(results.map(r => r.ref));
   out.forEach(m => { if (!seen.has(m.customFields.ref)) results.push({ ref: m.customFields.ref, ok: false, statusMessage: '솔라피 응답에 결과가 없어요. 솔라피 콘솔에서 확인해 주세요' }); });
   const gid = data.groupInfo?._id || data.groupInfo?.groupId || data.groupId || null;
+  if (results.some(r => r.statusCode === '3040')) senderCache = { at: 0, v: null };
   return { groupId: gid, channel, dryRun: CFG.dryRun, results, count: { total: results.length, registered: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length } };
 }
 const STATUS = { '2000': '접수됨', '3000': '보내는 중', '4000': '도착' };
@@ -222,7 +240,7 @@ export const server = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const url = new URL(req.url, 'http://x');
   try {
-    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return json(res, 200, health());
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return json(res, 200, await health());
     if (req.method === 'GET' && url.pathname === '/templates') {
       await requireAdmin(req); needReady();
       if (CFG.dryRun && !CFG.key) return json(res, 200, { templates: [] });
@@ -233,6 +251,7 @@ export const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/send') {
       const who = await requireAdmin(req); needReady();
+      if (!CFG.dryRun && await senderRegistered(senderCache.v === false) === false) throw httpError(503, (await health()).problem);
       const body = await readJson(req);
       const r = await send(body);
       console.log(`[send] ${new Date().toISOString()} by=${who.id} channel=${r.channel} total=${r.count.total} ok=${r.count.registered} group=${r.groupId}${r.dryRun ? ' (dry-run)' : ''}`);
@@ -250,7 +269,7 @@ export const server = createServer(async (req, res) => {
 });
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
-  server.listen(CFG.port, () => console.log(`5CIENCE 발송 서버 v${VERSION} :${CFG.port} ${JSON.stringify(health())}`));
+  server.listen(CFG.port, () => { console.log(`5CIENCE 발송 서버 v${VERSION} :${CFG.port}`); health().then(h => console.log("[상태]", JSON.stringify(h))); });
   // 시작할 때 솔라피 연결을 읽기만 해서 확인하고 로그에 남겨요 (키·허용 IP 점검용, 아무것도 안 보내요)
   if (CFG.key && CFG.secret && !process.env.SKIP_SELF_CHECK) setTimeout(async () => {
     try { const r = await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(5000) }); console.log(`[점검] 나가는 IP: ${await r.text()}`); } catch {}
