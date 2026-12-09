@@ -4011,7 +4011,7 @@ async function smsView(main, rid) {
     const h = st.health, n = recipientRows().filter(x => x.ph).length, why = alimWhy();
     const S = { check: ['', '발송 서버 확인 중…', ''], none: ['off', '한 번에 보내기 꺼짐', '발송 서버가 아직 연결되지 않아 지금은 앱에서 바로 보낼 수 없어요. 서버를 Railway로 옮기면 켜져요. 그 전까지는 아래 \'복사\'로 보내 주세요.'],
       down: ['off', '발송 서버 연결 안 됨', `${h.error || ''} 지금은 아래 '복사'로 보내 주세요.`], incomplete: h.problem ? ['off', h.senderRegistered === false ? '발신번호 등록 필요' : '보낼 수 없어요', `${h.problem} 그 전까지는 아래 '복사'로 보내 주세요.`] : ['off', '발송 서버 설정이 덜 됐어요', `빠진 설정: ${(h.missing || []).join(', ')}. 지금은 보낼 수 없어요.`],
-      dry: ['', '시험 모드', '발송 서버가 시험 모드예요. 눌러도 실제로는 보내지지 않아요.'], ready: ['admin', '보낼 준비 완료', `발신번호 ${h.sender || '-'}`] }[h.state] || ['off', h.state, ''];
+      dry: ['', '시험 모드', '발송 서버가 시험 모드예요. 눌러도 실제로는 보내지지 않아요.'], ready: ['admin', '보낼 준비 완료', `발신번호 ${h.sender || '-'}${h.note ? ` · ${h.note}` : ''}`] }[h.state] || ['off', h.state, ''];
     const live = h.state === 'ready' || h.state === 'dry';
     $('sbst').innerHTML = `<span class="pill ${S[0]}">${S[1]}</span>`;
     const ata = $('nchan').querySelector('[value=ata]'), sms = $('nchan').querySelector('[value=sms]');

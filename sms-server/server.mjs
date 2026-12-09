@@ -90,8 +90,14 @@ function missing() {
   return m;
 }
 /* 발신번호가 솔라피에 등록(ACTIVE)돼 있는지: true / false / null(확인 못 함). 5분 동안 기억해요 */
-let senderCache = { at: 0, v: null };
-export const resetSenderCache = () => { senderCache = { at: 0, v: null }; };
+/* 보내는 번호: SOLAPI_SENDER(업무용)가 솔라피에 ACTIVE면 그 번호, 아니면 솔라피에 등록된 다른 ACTIVE 번호로 대신 보내요.
+   (2026-12-09 정서진: 업무용 번호 등록 전까지 등록된 개인 번호로 실험. 업무용이 등록되면 자동으로 그 번호로 돌아가요.
+    대신 보내기를 끄려면 Railway 변수 SOLAPI_SENDER_FALLBACK=0) 번호는 로그·응답에 가려서만 보여요. */
+const FALLBACK = env('SOLAPI_SENDER_FALLBACK') !== '0';
+let senderCache = { at: 0, v: null, from: '' };
+export const resetSenderCache = () => { senderCache = { at: 0, v: null, from: '' }; };
+const mask = n => n ? n.replace(/^(\d{3})\d+(\d{4})$/, '$1-****-$2') : '';
+const fromNumber = () => senderCache.from || CFG.sender;
 async function senderRegistered(force) {
   if (!CFG.key || !CFG.secret || !CFG.sender) return null;
   if (!force && Date.now() - senderCache.at < 300_000) return senderCache.v;
@@ -99,16 +105,21 @@ async function senderRegistered(force) {
   try {
     const data = await solapi('GET', '/senderid/v1/numbers/active');
     const list = Array.isArray(data) ? data : data.senderIdList || data.list || data.numbers || [];
-    v = list.some(x => digits(x.phoneNumber || x.number) === CFG.sender);
+    const nums = list.map(x => digits(x.phoneNumber || x.number)).filter(Boolean);
+    if (nums.includes(CFG.sender)) { v = true; senderCache = { at: Date.now(), v, from: CFG.sender }; }
+    else if (FALLBACK && nums.length) { v = true; senderCache = { at: Date.now(), v, from: nums[0] }; console.log(`[발신번호] ${mask(CFG.sender)} 미등록 → 등록된 ${mask(nums[0])}로 대신 보내요`); }
+    else { v = false; senderCache = { at: Date.now(), v, from: '' }; }
+    return v;
   } catch (e) { console.error('[발신번호 확인 실패]', e.message); }
-  senderCache = { at: Date.now(), v };
+  senderCache = { at: Date.now(), v, from: '' };
   return v;
 }
 async function health() {
   const miss = missing(), reg = miss.length || CFG.dryRun ? null : await senderRegistered();
-  const masked = CFG.sender ? CFG.sender.replace(/^(\d{3})\d+(\d{4})$/, '$1-****-$2') : '';
+  const masked = mask(CFG.sender), substitute = senderCache.from && senderCache.from !== CFG.sender;
   return { ok: true, version: VERSION, ready: !miss.length && reg !== false, missing: miss, alimtalk: !!CFG.pfId, dryRun: CFG.dryRun,
-    sender: masked, senderRegistered: reg,
+    sender: substitute ? mask(senderCache.from) : masked, senderRegistered: reg, senderSubstitute: !!substitute,
+    note: substitute ? `업무용 번호 ${masked}가 솔라피에 등록되기 전까지 등록된 번호 ${mask(senderCache.from)}로 보내요.` : '',
     problem: reg === false ? `발신번호 ${masked}가 솔라피에 등록돼 있지 않아요. 솔라피 콘솔 > 발신번호 관리에서 이 번호를 등록(번호 주인 휴대폰 인증)해야 알림톡·문자가 나가요.` : '' };
 }
 
@@ -122,7 +133,7 @@ function buildMessages(channel, list) {
   list.forEach((m, i) => {
     const ref = String(m?.ref ?? i).slice(0, 100), to = digits(m?.to);
     if (!/^0\d{8,10}$/.test(to)) { bad.push({ ref, ok: false, statusMessage: '전화번호가 올바르지 않아요' }); return; }
-    const msg = { to, from: CFG.sender, customFields: { ref } };
+    const msg = { to, from: fromNumber(), customFields: { ref } };
     if (channel === 'ata') {
       if (!m.templateId) { bad.push({ ref, ok: false, statusMessage: '알림톡 템플릿이 정해지지 않았어요' }); return; }
       const variables = {};
@@ -207,7 +218,7 @@ async function send(body) {
   const seen = new Set(results.map(r => r.ref));
   out.forEach(m => { if (!seen.has(m.customFields.ref)) results.push({ ref: m.customFields.ref, ok: false, statusMessage: '솔라피 응답에 결과가 없어요. 솔라피 콘솔에서 확인해 주세요' }); });
   const gid = data.groupInfo?._id || data.groupInfo?.groupId || data.groupId || null;
-  if (results.some(r => r.statusCode === '3040')) senderCache = { at: 0, v: null };
+  if (results.some(r => r.statusCode === '3040')) resetSenderCache();
   return { groupId: gid, channel, dryRun: CFG.dryRun, scheduledDate, results, count: { total: results.length, registered: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length } };
 }
 const STATUS = { '2000': '접수됨', '3000': '보내는 중', '4000': '도착' };

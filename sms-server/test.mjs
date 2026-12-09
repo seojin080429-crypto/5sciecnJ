@@ -111,15 +111,19 @@ test('버튼에만 있는 링크 변수는 보낸 링크로 채워요', async ()
   assert.equal(ok[0].kakaoOptions.variables['#{리포트링크}'], 'x.io/?r=1');
 });
 
-test('발신번호가 솔라피에 없으면 준비 안 됨·보내기 막음', async () => {
-  senders = ['01099998888']; resetSenderCache();
-  const r = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
-  assert.equal(r.status, 503); assert.match((await r.json()).error, /발신번호 021-\*\*\*\*-4567가 솔라피에 등록돼 있지 않아요/);
+test('발신번호: 업무용 미등록이면 등록된 번호로 대신, 등록 번호가 하나도 없으면 막음', async () => {
+  senders = ['01099998888']; resetSenderCache(); seen.length = 0;
+  const r1 = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  assert.equal(r1.status, 200);
+  assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages[0].from, '01099998888');
   const h = await (await fetch(base + '/health')).json();
-  assert.equal(h.ready, false); assert.equal(h.senderRegistered, false);
-  senders = ['021234567']; resetSenderCache();
-  const ok = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
-  assert.equal(ok.status, 200);
+  assert.equal(h.ready, true); assert.equal(h.senderSubstitute, true); assert.equal(h.sender, '010-****-8888'); assert.ok(!JSON.stringify(h).includes('01099998888'));
+  senders = []; resetSenderCache();
+  const r2 = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  assert.equal(r2.status, 503); assert.match((await r2.json()).error, /등록돼 있지 않아요/);
+  senders = ['021234567']; resetSenderCache(); seen.length = 0;
+  await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages[0].from, '021234567');
 });
 
 test('알림톡 템플릿 검수 신청: 없으면 만들고 검수 요청, 승인된 건 그대로', async () => {
