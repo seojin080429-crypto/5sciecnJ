@@ -2590,6 +2590,19 @@ const OMR = (() => {
   /* 쪽 표시 칸 (맨 위 가운데, 쪽 번호 3비트 + 짝수 맞춤). 0쪽 = 빈칸 4개라 옛 답안지도 1쪽으로 읽혀요 */
   const PG_X = 82, PG_Y = 8.7, PG_P = 3.8;
   const pageBits = p => { const b = [(p >> 2) & 1, (p >> 1) & 1, p & 1]; return [...b, b.reduce((x, y) => x ^ y, 0)]; };
+  // 새 용지는 회차 코드 외에 전체 문항 수와 선택지 수를 윗줄에 기록해요.
+  const FORMAT_X = 82, FORMAT_Y = 3.5, FORMAT_P = 2.5, FORMAT_S = 1.7;
+  const FORMAT_START = [1, 0, 1, 1], FORMAT_END = [1, 0, 0, 1];
+  const bitsOf = (v, n) => Array.from({ length: n }, (_, i) => (v >> (n - 1 - i)) & 1);
+  const fromBits = b => b.reduce((v, bit) => v * 2 + bit, 0);
+  const formatCheck = (n, ch) => (n * 13 + ch * 7 + 19) % 31;
+  const formatBits = (n, ch) => [...FORMAT_START, ...bitsOf(n, 12), ...bitsOf(ch - 2, 3), ...bitsOf(formatCheck(n, ch), 5), ...FORMAT_END];
+  function decodeFormat(bits) {
+    if (fromBits(bits.slice(0, 4)) !== fromBits(FORMAT_START) ||
+        fromBits(bits.slice(-4)) !== fromBits(FORMAT_END)) return null;
+    const n = fromBits(bits.slice(4, 16)), ch = fromBits(bits.slice(16, 19)) + 2;
+    return n > 0 && fromBits(bits.slice(19, 24)) === formatCheck(n, ch) ? { n, ch } : null;
+  }
   const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const FONT = `font-family="Pretendard, 'Pretendard Variable', 'Malgun Gothic', sans-serif"`;
   const svgOpen = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PW} ${PH}" width="${PW}mm" height="${PH}mm" ${FONT}><rect width="${PW}" height="${PH}" fill="#fff"/>`;
@@ -2598,6 +2611,9 @@ const OMR = (() => {
   function sheetSVG(L, { title = '', sub = '', name = '', school = '', grade = '', subject = '', bits }) {
     const o = [svgOpen()];
     MC.forEach(([x, y]) => o.push(`<rect x="${x - MK / 2}" y="${y - MK / 2}" width="${MK}" height="${MK}" fill="#000"/>`));
+    formatBits(L.n, L.ch).forEach((bit, i) => {
+      if (bit) o.push(`<rect x="${FORMAT_X + i * FORMAT_P}" y="${FORMAT_Y}" width="${FORMAT_S}" height="${FORMAT_S}" fill="#000"/>`);
+    });
     o.push(tagline(15, 12));
     o.push(`<text x="15" y="28" font-size="7" font-weight="800" fill="#0b2a3c">OMR 답안지</text>`);
     // 학교 · 학년
@@ -2706,7 +2722,8 @@ const OMR = (() => {
         if (y < h - 1 && b[q + w] && !lab[q + w]) { lab[q + w] = id; st[sp++] = q + w; } }
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1, asp = bw / bh;
       if (bw < minS || bh < minS || bw > maxS || bh > maxS || asp < 0.6 || asp > 1.65) continue;
-      if (n / (bw * bh) < 0.72) continue;
+      // 회전한 정사각형은 축에 맞춘 상자의 약 절반까지 차지할 수 있어요.
+      if (n / (bw * bh) < 0.55) continue;
       out.push({ x: sx / n, y: sy / n, a: n, bw, bh });
     }
     return out;
@@ -2772,20 +2789,46 @@ const OMR = (() => {
     return [-1, ''];
   }
   const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] || 0; };
+  // 빈 원도 인쇄된 테두리가 있으므로, 답을 칠한 개수와 무관하게 배치를 점검해요.
+  const RING = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]);
+  function layoutMatches(bin, w, h, H, L) {
+    const dark = (x, y) => {
+      const [u, v] = map(H, x, y), ix = Math.round(u), iy = Math.round(v);
+      return ix >= 0 && iy >= 0 && ix < w && iy < h && bin[iy * w + ix];
+    };
+    let rings = 0, total = 0;
+    for (const q of L.q) for (const [x, y] of q.b) {
+      let edges = 0;
+      for (const [u, v] of RING) {
+        const dx = u * L.rx, dy = v * L.ry;
+        if (!dark(x + dx * 1.45, y + dy * 1.45) &&
+            [0.85, 1, 1.15].some(r => dark(x + dx * r, y + dy * r))) edges++;
+      }
+      if (edges >= 6) rings++;
+      total++;
+    }
+    return total > 0 && rings / total >= 0.55;
+  }
   /* 사진 한 장 읽기. img = ImageData, L = layout */
   function read(img, LL) {
     const w = img.width, h = img.height, g = toGray(img), bin = binarize(g, w, h);
     const mk = findMarkers(squares(bin, w, h), w, h);
     if (!mk) return { ok: false, err: '네 모서리의 검은 네모를 찾지 못했어요 (뒷면이면 빼 주세요)' };
     const idCell = (Hr, x, y) => { let m = 0; for (const dx of [-.5, 0, .5]) for (const dy of [-.4, 0, .4]) m = Math.max(m, fill(bin, w, h, Hr, x + dx, y + dy, ID_S * 0.28)); return m; };
-    let H = null, code = null, rot = 0;
-    for (let r = 0; r < 4 && !code; r++) {
+    let H = null, code = null, rot = 0, format = null;
+    for (let r = 0; r < 4; r++) {
       const dst = [0, 1, 2, 3].map(i => { const p = mk[(i + r) % 4]; return [p.x, p.y]; });
       const Hr = homography(MC, dst);
       const bits = Array.from({ length: ID_N }, (_, i) => idCell(Hr, ID_X + i * ID_P + ID_S / 2, ID_Y + ID_S / 2) > 0.5 ? 1 : 0);
       const c = decodeBits(bits);
       if (r === 0) H = Hr;
-      if (c) { code = c; H = Hr; rot = r; }
+      const info = decodeFormat(Array.from({ length: 28 }, (_, i) =>
+        fill(bin, w, h, Hr, FORMAT_X + i * FORMAT_P + FORMAT_S / 2,
+          FORMAT_Y + FORMAT_S / 2, FORMAT_S * 0.29) > 0.5 ? 1 : 0));
+      if (c || info) { code = c; H = Hr; rot = r; format = info; break; }
+    }
+    if (format && (format.n !== LL.n || format.ch !== LL.ch)) {
+      return { ok: false, err: `답안지는 ${format.ch}지선다 ${format.n}문항인데, 선택한 시험은 ${LL.ch}지선다 ${LL.n}문항이에요. 맞는 시험을 선택해 주세요.` };
     }
     const pages = LL.pages || [LL];
     let page = 0;
@@ -2796,6 +2839,9 @@ const OMR = (() => {
       if (page >= pages.length) return { ok: false, err: `이 시험은 ${pages.length}쪽인데 ${page + 1}쪽 답안지예요. 다른 시험 답안지 같아요` };
     }
     const L = pages[page];
+    if (!layoutMatches(bin, w, h, H, L)) {
+      return { ok: false, err: `답안지의 답란과 선택한 시험(${LL.ch}지선다 ${LL.n}문항)의 배치가 맞지 않거나 흐려요. 인쇄된 문항 수와 선택지 수를 확인해 주세요.` };
+    }
     // 사진 휘어짐을 받으려고 0.5mm 안에서 가장 진한 자리를 써요
     const best = (x, y, rx, ry) => { let m = 0; for (const dx of [-.5, 0, .5]) for (const dy of [-.5, 0, .5]) m = Math.max(m, fill(bin, w, h, H, x + dx, y + dy, rx, ry)); return m; };
     const raw = L.q.map(q => q.b.map(([x, y]) => best(x, y, L.rx * 0.55, L.ry * 0.5)));
@@ -2997,7 +3043,7 @@ async function scanRound(main, rid) {
   const byCode = c => studs.filter(s => OMR.hex4(s.id) === c);
   const addFiles = async files => {
     const m = $('od-msg'); files = [...files]; if (!files.length) return;
-    let done = 0, bad = 0;
+    let done = 0, bad = 0, rejected = 0;
     for (const f of files) {
       let pages;
       try { m.className = 'msg'; m.textContent = `${f.name} 여는 중…`; pages = await omrPages(f); }
@@ -3023,12 +3069,12 @@ async function scanRound(main, rid) {
             if (hit.length === 1) { sh.sid = hit[0].id; sh.note = res.name.includes('?') ? `칠한 이름 일부를 못 읽었어요(${res.name}). ${hit[0].name} 맞는지 봐 주세요.` : ''; sh.byName = true; }
             else sh.note = hit.length ? `칠한 이름(${res.name})과 비슷한 학생이 여럿이에요. 골라 주세요.` : `칠한 이름(${res.name})인 학생이 이 반에 없어요. 골라 주세요.`;
           } else if (!sh.sid && !sh.note) sh.note = '이름 없는 답안지예요. 성명란을 보고 학생을 골라 주세요.';
-        } else { sh.text = ''; sh.thumb = ''; }
+        } else { rejected++; sh.text = ''; sh.thumb = ''; }
         sheets.push(sh); draw();
       }
     }
-    m.className = bad ? 'msg bad' : 'msg ok';
-    m.textContent = `${done}장을 읽었어요${bad ? ` · ${bad}개 파일은 열지 못했어요` : ''}.`;
+    m.className = bad || rejected ? 'msg bad' : 'msg ok';
+    m.textContent = `${done - rejected}장을 읽었어요${rejected ? ` · ${rejected}장은 인식하지 못했어요` : ''}${bad ? ` · ${bad}개 파일은 열지 못했어요` : ''}.`;
   };
   $('of').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
   const od = $('od');
