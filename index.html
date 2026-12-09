@@ -3268,7 +3268,6 @@ async function reportPage() {
   const all = d.class_answers || [];
   const rate = key.map((k, i) => all.length ? all.filter(a => isRight(k, (a || [])[i] || '')).length / all.length : 0);
   const hist = (d.history || []).filter(h => h.score != null || h.absent);
-  const tel = digits(ac.contact || '');
   const sub = [d.school, d.grade].filter(Boolean).join(' · ');
 
   /* 자주 틀리는 단원: 이 반에서 본 모든 회차의 문항을 단원별로 모아요 */
@@ -3309,7 +3308,7 @@ async function reportPage() {
         ${uList.length ? `<div class="wbs">${uList.map(u => `<div class="wb unit"><span class="wb-no">${esc(u.name)}</span><span class="wb-bar"><i style="width:${Math.round(u.wrong / u.n * 100)}%"></i></span><span class="num wb-v">${Math.round(u.wrong / u.n * 100)}%</span><span class="num wb-me">${u.wrong}/${u.n}문항</span></div>`).join('')}</div>`
           : `<p class="empty">${Object.keys(uni).length ? '틀린 단원이 없어요. 잘했어요!' : '시험지에 단원이 등록되면 여기에 나와요.'}</p>`}</section>
     </div>
-    <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}${tel ? `<a class="btn" href="tel:${tel}">문의 ${esc(fmtPhone(tel))}</a>` : ''}</footer>
+    <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
   </div></div>`;
   /* 그날 배운 내용·난이도 (DB 020이 없으면 조용히 건너뛰어요) */
   sb.rpc('get_report_extra', { t: REPORT_TOKEN }).then(({ data: x }) => {
@@ -3336,7 +3335,8 @@ function lineChart(pts, { min = 0, max = 100, invert = false, label = v => v } =
 
 async function loadReportSettings() {
   const { data } = await sb.from('app_settings').select('value').eq('key', 'report').maybeSingle();
-  return { ...REPORT_DEFAULT, ...(data?.value || {}) };
+  /* 선생님 번호는 학부모·학생에게 보이지 않게 해요 (선생님 요청 2026-12-09): 저장돼 있어도 쓰지 않아요 */
+  return { ...REPORT_DEFAULT, ...(data?.value || {}), contact: '' };
 }
 /* ---------- 관리자: 공지사항 발송 (템플릿 → 내용 → 받는 사람) ---------- */
 const NOTICE_TPL = [
@@ -3594,8 +3594,7 @@ async function smsView(main, rid) {
         <div class="bar" style="margin:0 0 10px;justify-content:flex-end"><button class="btn sm" id="ncopy">전체 문구 복사</button></div>
         <div id="nlist" class="nlist"></div></section>
       <details class="card"><summary class="h2" style="margin:0;cursor:pointer">학원 정보 <small>문자 맨 위·아래와 성적표에 나와요</small></summary>
-        <form id="cf" novalidate style="margin-top:16px"><div class="row"><label class="f">학원 이름<input name="academy" value="${esc(cfg.academy)}"></label><label class="f">담당 선생님<input name="teacher" value="${esc(cfg.teacher)}"></label>
-          <label class="f">문의 번호<input name="contact" type="tel" value="${esc(fmtPhone(digits(cfg.contact)))}"></label></div>
+        <form id="cf" novalidate style="margin-top:16px"><div class="row"><label class="f">학원 이름<input name="academy" value="${esc(cfg.academy)}"></label><label class="f">담당 선생님<input name="teacher" value="${esc(cfg.teacher)}"></label></div>
           <div class="bar"><button class="btn solid">저장</button><p class="msg" id="cf-msg"></p></div></form></details>
     </div>
     <aside class="nt-side"><div class="phone"><div class="phone-top">미리보기 <span id="pv-who"></span></div><pre class="phone-msg" id="pv"></pre></div>
@@ -3820,11 +3819,10 @@ async function smsView(main, rid) {
     if(await copy(rows.map(({s,target,ph})=>`▶ ${s.name} · ${targetLabel(target)} (${fmtPhone(ph)||'번호 없음'})\n${buildNotice(tpl(),valsFor(s),cfg)}`).join('\n\n')))markSent(rows);
   };
   const cf = $('cf');
-  cf.contact.addEventListener('input', () => { cf.contact.value = liveFmt(cf.contact.value); });
   cf.addEventListener('submit', async e => {
     e.preventDefault();
-    Object.assign(cfg, { academy: cf.academy.value.trim(), teacher: cf.teacher.value.trim(), contact: digits(cf.contact.value) });
-    const r = await sb.from('app_settings').upsert({ key: 'report', value: { ...cfg }, updated_at: new Date().toISOString() });
+    Object.assign(cfg, { academy: cf.academy.value.trim(), teacher: cf.teacher.value.trim(), contact: '' });
+    const r = await sb.from('app_settings').upsert({ key: 'report', value: (({ contact, ...v }) => v)(cfg), updated_at: new Date().toISOString() });
     const m = $('cf-msg'); m.textContent = r.error ? r.error.message : '저장했어요'; m.className = 'msg ' + (r.error ? 'bad' : 'ok'); redraw();
   });
   drawTpls();
