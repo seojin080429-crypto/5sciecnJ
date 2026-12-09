@@ -904,6 +904,32 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .tour-veil.is-moving .tour-pop{opacity:0;pointer-events:none}.tour-veil.is-moving .tour-svg .r{display:none}
 .gnav-help{margin-left:auto;width:30px;height:30px;border-radius:50%;border:1px solid rgba(204,233,255,.35);background:transparent;color:var(--gnav-ink,#cce9ff);font:600 14px var(--mono);cursor:pointer;display:grid;place-items:center;transition:background .15s,border-color .15s}.gnav-help:hover{background:rgba(127,200,255,.16);border-color:#7fc8ff}.gnav-help:focus-visible{outline:2px solid #7fc8ff;outline-offset:2px}
 .gnav-help~.gnav-upd,.gnav-help~.gnav-me{margin-left:8px}
+.gnav-memo{margin-left:8px;width:30px;height:30px;border-radius:50%;border:1px solid rgba(204,233,255,.35);background:transparent;color:var(--gnav-ink,#cce9ff);cursor:pointer;display:grid;place-items:center;transition:background .15s,border-color .15s}.gnav-memo svg{width:16px;height:16px}.gnav-memo:hover,.gnav-memo[aria-expanded=true]{background:rgba(127,200,255,.16);border-color:#7fc8ff}.gnav-memo:focus-visible{outline:2px solid #7fc8ff;outline-offset:2px}
+.gnav-memo~.gnav-upd,.gnav-memo~.gnav-me{margin-left:8px}
+/* 메모장 패널: 오른쪽에서 열리고 화면을 옮겨도 그대로 */
+.memo-pane{position:fixed;z-index:58;top:var(--gnav-h);right:0;bottom:0;width:min(380px,100vw);display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--line);box-shadow:-18px 0 40px -28px rgba(3,7,16,.45);animation:memoIn .22s var(--ease-out,ease-out) both}
+:root[data-theme=dark] .memo-pane{border-left-color:#262c36}
+@keyframes memoIn{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+.memo-head{display:flex;align-items:center;gap:6px;padding:14px 14px 12px 18px;border-bottom:1px solid var(--line)}
+.memo-h{font-size:20px;font-weight:300;letter-spacing:-.03em}
+.memo-n{font:400 12px var(--mono);color:var(--ink-3);margin-right:auto;padding-left:4px}
+.memo-new.btn.solid{font:500 12px var(--mono);padding:7px 12px;gap:4px}.memo-new svg{width:14px;height:14px}
+.memo-ic{width:32px;height:32px;flex:none;display:grid;place-items:center;border:0;border-radius:var(--r-sm);background:none;color:var(--ink-2);cursor:pointer}.memo-ic svg{width:18px;height:18px}
+.memo-ic:hover{background:var(--sel);color:var(--ink)}.memo-ic.on{color:var(--link)}.memo-ic[data-del]:hover{color:var(--danger);background:var(--danger-soft)}
+.memo-st{margin-right:auto;font:400 11px var(--mono);color:var(--ink-3);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.memo-q{margin:12px 14px 4px;padding:8px 12px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+.memo-q:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+.memo-list{flex:1;overflow-y:auto;padding:6px 8px 16px;scrollbar-width:thin}
+.memo-it{display:grid;gap:3px;width:100%;text-align:left;padding:11px 12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer;border-radius:var(--r-sm)}
+.memo-it:hover{background:var(--sel)}
+.memo-it b{display:flex;align-items:center;gap:5px;font-size:15px;font-weight:500;letter-spacing:-.015em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.memo-it b svg{width:13px;height:13px;flex:none;color:var(--link)}
+.memo-pv{font-size:13px;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.memo-it time{font:400 11px var(--mono);color:var(--ink-3)}
+.memo-empty{margin:28px 12px;text-align:center;color:var(--ink-3);font-size:14px;line-height:1.6}
+.memo-ta{flex:1;resize:none;border:0;outline:0;padding:18px 20px;background:transparent;color:var(--ink);font:300 15px/1.7 var(--font);letter-spacing:-.01em}
+.memo-ta::placeholder{color:var(--ink-3)}
+.memo-foot{margin:0;padding:10px 20px 14px;border-top:1px solid var(--line);font:400 11px var(--mono);color:var(--ink-3)}
+@media (max-width:833px){.memo-pane{width:100vw;border-left:0}}
 .tut-prog{height:6px;border-radius:999px;background:var(--sunken);overflow:hidden;margin:12px 0 6px;max-width:320px}.tut-prog i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .tut-hero small{font-family:var(--mono);font-size:12px;color:var(--ink-3)}
 .tut-tip b{font-size:15px;font-weight:500}.tut-tip p{margin:4px 0 0;font-size:14px;color:var(--ink-2)}
@@ -973,6 +999,12 @@ function ico(n) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentCo
 ICON.shield = '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>';
 ICON.exam = '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 8h6M9 12h6M9 16h3"/>';
 ICON.user = '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>';
+ICON.memo = '<path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M15 3v4h4"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/>';
+ICON.pin = '<path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/>';
+ICON.trash = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>';
+ICON.plus = '<path d="M12 5v14M5 12h14"/>';
+ICON.x = '<path d="M6 6l12 12M18 6L6 18"/>';
+ICON.back = '<path d="M15 5l-7 7 7 7"/>';
 ICON.bank = '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/>';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -1107,10 +1139,13 @@ function shell() {
   app.innerHTML = `<header class="gnav"><button type="button" class="gnav-menu" id="nav-btn" aria-label="메뉴 열기">${ico('menu')}</button>
       <a class="gnav-brand" href="#home">${logoImg('5CIENCE 오준석T')}<b>운영실</b></a>
       <button type="button" class="gnav-help" id="help-btn" aria-label="이 화면 사용법 보기" title="이 화면 사용법">?</button>
+      <button type="button" class="gnav-memo" id="memo-btn" aria-label="메모장 열기" aria-expanded="false" title="메모장">${ico('memo')}</button>
       <a class="gnav-me" href="#profile" aria-label="내 프로필"><span class="avatar">${esc(initial(ME))}</span><span class="gnav-name">${esc(ME.name || '내 프로필')}</span></a></header>
     <div class="layout"><aside class="rail" id="rail" aria-label="메뉴"></aside><main id="main"></main></div>`;
   renderRail(); drawUpdateBadge();
   document.getElementById('help-btn').onclick = () => tourHere();
+  document.getElementById('memo-btn').onclick = () => memoToggle();
+  Object.assign(MEMO, { open: false, list: null, cur: null, q: '', dirty: false, err: '' });
   document.getElementById('nav-btn').onclick = () => toggleNav(!document.body.classList.contains('nav-open'));
   route(); offerFirstTour();
 }
@@ -1162,6 +1197,101 @@ function route() {
   const n = navOf(k);
   main.innerHTML = chapHead(n[1] || '운영실', '', n[2], '') + `<div class="lock">${ico(n[3])}<b>준비 중인 화면이에요</b><p>기존 운영실에서 다음 단계에 옮겨 올 거예요.</p></div>`;
 }
+
+/* ===== 메모장 (위쪽 막대 오른쪽 메모 버튼, DB 033 staff_memos) =====
+   로그인한 사람 자기 메모만 보여요(RLS owner = 나). 쓰는 대로 자동 저장, 어느 화면에서든 열려 있어요. */
+const MEMO = { open: false, list: null, cur: null, q: '', timer: 0, saving: null, dirty: false, err: '' };
+const memoTitle = b => (String(b || '').split('\n').find(l => l.trim()) || '').trim() || '새 메모';
+const memoPrev = b => String(b || '').split('\n').filter(l => l.trim()).slice(1).join(' ').trim();
+function memoWhen(t) {
+  const d = new Date(t), now = new Date(), p = n => String(n).padStart(2, '0');
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return `오늘 ${hm}`;
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `어제 ${hm}`;
+  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}월 ${d.getDate()}일 ${hm}` : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
+}
+function memoSort() { MEMO.list.sort((a, b) => (b.pinned - a.pinned) || (b.updated_at > a.updated_at ? 1 : -1)); }
+async function memoToggle(on = !MEMO.open) {
+  if (!on) { await memoFlush(); const m = MEMO.cur && MEMO.list?.find(x => x.id === MEMO.cur); if (m && !m.body.trim()) { MEMO.cur = null; await memoDelete(m, true); } MEMO.open = false; document.getElementById('memo-pane')?.remove(); document.getElementById('memo-btn')?.setAttribute('aria-expanded', 'false'); return; }
+  MEMO.open = true; document.getElementById('memo-btn')?.setAttribute('aria-expanded', 'true');
+  let pane = document.getElementById('memo-pane');
+  if (!pane) { pane = document.createElement('aside'); pane.id = 'memo-pane'; pane.className = 'memo-pane'; pane.setAttribute('aria-label', '메모장'); app.appendChild(pane); }
+  memoDraw();
+  if (!MEMO.list) await memoLoad();
+}
+async function memoLoad() {
+  MEMO.err = '';
+  const { data, error } = await sb.from('staff_memos').select('id,body,pinned,created_at,updated_at').order('updated_at', { ascending: false }).limit(500);
+  if (error) { MEMO.err = /staff_memos|relation|schema cache/i.test(error.message || '') ? '메모장을 준비하는 중이에요. 잠시 뒤 다시 열어 주세요.' : '메모를 불러오지 못했어요. ' + (error.message || ''); MEMO.list = null; }
+  else { MEMO.list = data || []; memoSort(); }
+  memoDraw();
+}
+function memoDraw() {
+  const pane = document.getElementById('memo-pane'); if (!pane) return;
+  const m = MEMO.cur && MEMO.list?.find(x => x.id === MEMO.cur);
+  if (m) {
+    pane.innerHTML = `<div class="memo-head"><button type="button" class="memo-ic" data-back aria-label="메모 목록으로" title="목록">${ico('back')}</button>
+        <span class="memo-st" id="memo-st">${MEMO.dirty ? '저장 중…' : '저장됨 · ' + esc(memoWhen(m.updated_at))}</span>
+        <button type="button" class="memo-ic${m.pinned ? ' on' : ''}" data-pin aria-pressed="${m.pinned}" aria-label="맨 위에 고정" title="${m.pinned ? '고정 풀기' : '맨 위에 고정'}">${ico('pin')}</button>
+        <button type="button" class="memo-ic" data-del aria-label="메모 삭제" title="삭제">${ico('trash')}</button>
+        <button type="button" class="memo-ic" data-close aria-label="메모장 닫기" title="닫기">${ico('x')}</button></div>
+      <textarea class="memo-ta" id="memo-ta" placeholder="여기에 메모를 써요. 첫 줄이 제목이 돼요." spellcheck="false" maxlength="20000"></textarea>
+      <p class="memo-foot">만든 날 ${esc(memoWhen(m.created_at))} · 나만 볼 수 있어요</p>`;
+    const ta = pane.querySelector('#memo-ta'); ta.value = m.body;
+    ta.addEventListener('input', () => { m.body = ta.value; MEMO.dirty = true; memoStatus('저장 중…'); clearTimeout(MEMO.timer); MEMO.timer = setTimeout(memoFlush, 700); });
+    ta.addEventListener('blur', () => memoFlush());
+    pane.querySelector('[data-back]').onclick = async () => { await memoFlush(); const empty = !m.body.trim(); MEMO.cur = null; if (empty) await memoDelete(m, true); memoDraw(); };
+    pane.querySelector('[data-pin]').onclick = async () => { m.pinned = !m.pinned; await memoFlush(true); memoDraw(); };
+    pane.querySelector('[data-del]').onclick = async () => { if (!m.body.trim() || await dialog({ title: '메모를 지울까요?', text: `'${memoTitle(m.body)}' 메모를 지우면 되돌릴 수 없어요.`, ok: '삭제', danger: true })) { clearTimeout(MEMO.timer); MEMO.dirty = false; MEMO.cur = null; await memoDelete(m); memoDraw(); } };
+    if (!m.body) ta.focus(); else { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.scrollTop = ta.scrollHeight; }
+  } else {
+    const q = MEMO.q.trim().toLowerCase();
+    const rows = (MEMO.list || []).filter(x => !q || x.body.toLowerCase().includes(q));
+    pane.innerHTML = `<div class="memo-head"><b class="memo-h">메모</b><span class="memo-n">${MEMO.list ? MEMO.list.length + '개' : ''}</span>
+        <button type="button" class="btn solid memo-new" data-new${MEMO.list ? '' : ' disabled'}>${ico('plus')}새 메모</button>
+        <button type="button" class="memo-ic" data-close aria-label="메모장 닫기" title="닫기">${ico('x')}</button></div>
+      ${MEMO.list?.length ? `<input type="search" class="memo-q" placeholder="메모 검색" value="${esc(MEMO.q)}" aria-label="메모 검색">` : ''}
+      <div class="memo-list">${MEMO.err ? `<p class="memo-empty">${esc(MEMO.err)}</p>`
+        : !MEMO.list ? '<p class="memo-empty">불러오는 중…</p>'
+        : !MEMO.list.length ? '<p class="memo-empty">아직 메모가 없어요.<br>‘새 메모’를 눌러 바로 써 보세요. 쓰는 대로 저장되고 다른 PC에서도 보여요.</p>'
+        : !rows.length ? '<p class="memo-empty">찾는 메모가 없어요.</p>'
+        : rows.map(x => `<button type="button" class="memo-it" data-id="${x.id}"><b>${x.pinned ? ico('pin') : ''}${esc(memoTitle(x.body))}</b>${memoPrev(x.body) ? `<span class="memo-pv">${esc(memoPrev(x.body).slice(0, 120))}</span>` : ''}<time>${esc(memoWhen(x.updated_at))}</time></button>`).join('')}</div>`;
+    pane.querySelector('[data-new]').onclick = () => memoNew();
+    pane.querySelectorAll('.memo-it').forEach(b => b.onclick = () => { MEMO.cur = b.dataset.id; memoDraw(); });
+    const qi = pane.querySelector('.memo-q');
+    if (qi) qi.addEventListener('input', () => { MEMO.q = qi.value; const pos = qi.selectionStart; memoDraw(); const n = document.querySelector('.memo-q'); n.focus(); n.setSelectionRange(pos, pos); });
+  }
+  pane.querySelector('[data-close]').onclick = () => memoToggle(false);
+}
+function memoStatus(t) { const el = document.getElementById('memo-st'); if (el) el.textContent = t; }
+async function memoNew() {
+  const { data, error } = await sb.from('staff_memos').insert({ body: '' }).select('id,body,pinned,created_at,updated_at').single();
+  if (error) return toast('메모를 만들지 못했어요. ' + (error.message || ''), 4000);
+  MEMO.list.unshift(data); memoSort(); MEMO.cur = data.id; memoDraw();
+}
+async function memoFlush(force) {
+  clearTimeout(MEMO.timer);
+  if (MEMO.saving) await MEMO.saving;
+  const m = MEMO.cur && MEMO.list?.find(x => x.id === MEMO.cur);
+  if (!m || (!MEMO.dirty && !force)) return;
+  MEMO.dirty = false;
+  const at = new Date().toISOString();
+  MEMO.saving = sb.from('staff_memos').update({ body: m.body, pinned: m.pinned, updated_at: at }).eq('id', m.id).then(({ error }) => {
+    MEMO.saving = null;
+    if (error) { MEMO.dirty = true; memoStatus('저장 못 했어요 · 다시 시도할게요'); clearTimeout(MEMO.timer); MEMO.timer = setTimeout(memoFlush, 4000); return; }
+    m.updated_at = at; memoSort(); if (MEMO.cur === m.id && !MEMO.dirty) memoStatus('저장됨 · ' + memoWhen(at));
+  });
+  await MEMO.saving;
+}
+async function memoDelete(m, quiet) {
+  const { error } = await sb.from('staff_memos').delete().eq('id', m.id);
+  if (error) return toast('메모를 지우지 못했어요. ' + (error.message || ''), 4000);
+  MEMO.list = MEMO.list.filter(x => x.id !== m.id);
+  if (!quiet) toast('메모를 지웠어요');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && MEMO.open && !document.querySelector('.modal-veil') && e.target.closest?.('#memo-pane')) memoToggle(false); });
+window.addEventListener('beforeunload', () => { if (MEMO.dirty) memoFlush(); });
 
 /* ===== 내 프로필 ===== */
 function profileView(main) {
@@ -6096,6 +6226,7 @@ const TOURS = [
     { go: 'home', el: ['#teacher-schedule .teacher-status', '#teacher-schedule'], t: '오준석T 시간표', d: '지금 수업 중인 반과 다음 수업이 여기 떠요. 바로 아래에 이번 주 전체 시간표가 있어요.', opt: true },
     { go: 'home', el: ['.kpis'], p: 'admin', t: '한눈에 보기', d: '조교 계정 수, 운영 중인 반 수 같은 숫자를 바로 볼 수 있어요.', opt: true },
     { go: 'home', el: ['.gnav-help'], t: '이 화면 사용법', d: '헷갈리는 화면에서 이 ? 버튼을 누르면 그 화면의 튜토리얼이 바로 시작돼요.' },
+    { go: 'home', el: ['.gnav-memo'], t: '메모장', d: '어느 화면에서든 이 버튼을 누르면 오른쪽에 내 메모장이 열려요. 쓰는 대로 자동 저장되고, 다른 PC에서 로그인해도 그대로 보여요. 내 메모는 나만 볼 수 있어요.' },
     { go: 'home', el: ['.gnav-me'], t: '내 프로필', d: '이름을 누르면 내 계정 정보, 화면 모드(라이트·다크·자동), 로그아웃이 있어요.' },
     { go: 'home', el: ['.gnav-upd'], t: '앱 업데이트', d: '새 버전이 나오면 여기에 "업데이트" 표시가 떠요. 누르면 바뀐 점을 보고 바로 설치해요.', opt: true },
     { go: 'home', el: [R('tutorial')], t: '언제든 다시 보기', d: '기능별 튜토리얼은 모두 이 메뉴에 있어요. 다 본 것은 ✓ 표시가 붙어요.' },

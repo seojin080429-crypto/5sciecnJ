@@ -85,3 +85,10 @@
 - 032: 투표 함수 5개가 class_id null 시간대도 포함. 앱: 기본 반 = 가장 가까운 클리닉이 있는 반, 시간대 없으면 다음 클리닉 날짜 버튼과 '이 날짜에 시간대 만들기'(새 클리닉 폼, 반·날짜 채움, 저장 후 다시 실행).
 - 검증: PGlite로 032(모든 반 시간대 투표·권한), Playwright 가짜 API로 시간대 없음→만들기→링크 흐름.
 - Railway report 배포 성공(커밋 0679805), Windows v0.1.50 릴리스 게시 확인. [릴리스](https://github.com/seojin080429-crypto/5sciecnJ/releases/tag/v0.1.50) 실제 휴대폰에서 새 주소 열기는 사용자 확인 필요(이 환경은 railway.app 접속이 막혀 직접 못 열어 봄).
+
+## 메모장 (Claude, 2026-12-09, v0.1.52, DB 033)
+- 위쪽 막대 ? 버튼 옆 메모 버튼(#memo-btn) → 오른쪽 패널(#memo-pane, app 안에 붙어 화면 이동해도 유지). index.html `MEMO`/memoToggle·memoDraw·memoFlush.
+- 033 staff_memos(owner=auth.uid() 기본값, body ≤20000자, pinned, created_at/updated_at). RLS = 자기 메모만(관리자 포함), anon 차단.
+- 쓰는 대로 0.7초 뒤 자동 저장, 닫기·목록·창 닫기 때 바로 저장, 실패 시 4초 뒤 재시도. 빈 메모는 목록으로 돌아가거나 닫으면 지워요. 첫 줄 = 제목, 검색, 고정, 삭제(확인 창).
+- 개인 메모라 기록 내보내기(엑셀)에는 넣지 않았어요(DECISIONS 참고). 튜토리얼 홈 투어에 메모 단계 추가.
+- 검증: JS 구문, PGlite로 033 권한(남의 메모 읽기·수정·삭제·가로채기 차단, anon 거부), Playwright 가짜 API로 열기·쓰기·자동 저장·화면 이동 유지·빈 메모 정리·닫기, 라이트·다크·390px. 운영 로그인 계정 확인은 안 함.
