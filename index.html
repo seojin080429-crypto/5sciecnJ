@@ -5824,6 +5824,11 @@ async function lessonsView(main, requestedClass, requestedDay) {
   const href = (id, date) => '#lessons/' + encodeURIComponent(id) + '/' + date;
   const cid = selected?.id;
   const week = cid ? weekOf(cid, day) : null;
+  const start = cid ? clsStart(cid) : null;
+  const wkDayName = '일월화수목금토'[new Date(day + 'T00:00:00').getDay()];
+  // 반·날짜를 고르면 몇 주차 수업인지 크게 보여 줘요(주차 = 개강일 기준, 출결·리포트 캘린더와 같은 계산)
+  const weekLine = w => w ? `${esc(lessonName(cid, w))} 수업` : start && day < start ? `개강 전이에요 <small class="num">개강일 ${fmtDay(start)} = 1주차</small>` : '개강일이 정해지지 않아 주차를 몰라요';
+  const startEdit = cid && ME.role === 'admin' && !week ? `<label class="f" style="margin:0;flex-direction:row;align-items:center;gap:6px"><span class="help" style="margin:0;white-space:nowrap">개강일(1주차)</span><input type="date" id="lesson-start" value="${esc(start || '')}" aria-label="개강일"></label>` : '';
   if (cid) {
     // 주소를 고른 반·날짜로 맞춰 둬요: 출결에서 뒤로가기 하면 이 반·날짜가 그대로 열려요
     if (decodeURIComponent(location.hash) !== decodeURIComponent(href(cid, day))) { history.replaceState(history.state, '', href(cid, day)); ROUTE_NOW = location.hash; }
@@ -5833,13 +5838,22 @@ async function lessonsView(main, requestedClass, requestedDay) {
   main.innerHTML = head + `<section class="card stack">
     <div class="row two">
       <label class="f">반<select data-cls id="lesson-class"><option value="" disabled${cid ? '' : ' selected'}>반을 선택해 주세요</option>${classes.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</select></label>
-      <label class="f">수업 날짜<input type="date" id="lesson-day" value="${day}"${cid ? '' : ' disabled'}></label>
+      <label class="f">수업 날짜<input type="date" id="lesson-day"${cid ? ` data-cal-cls="${esc(cid)}"` : ''} value="${day}"${cid ? '' : ' disabled'}></label>
     </div>
-    ${cid ? `<div class="bar"><a class="btn sm" href="${href(cid, addDays(day, -7))}">지난주</a><a class="btn sm" href="${href(cid, currentDay)}">오늘</a><a class="btn sm" href="${href(cid, addDays(day, 7))}">다음 주</a><span class="tag">${day === currentDay ? '오늘 수업' : day < currentDay ? '지난 날짜' : '예정 날짜'}${week ? ' · ' + week + '주차' : ''}</span></div>` : ''}
+    ${cid ? `<h2 class="h2" id="lesson-week">${weekLine(week)} <small class="num">${fmtDay(day)} (${wkDayName})</small></h2>` : ''}
+    ${cid ? `<div class="bar"><a class="btn sm" href="${href(cid, addDays(day, -7))}">지난주</a><a class="btn sm" href="${href(cid, currentDay)}">오늘</a><a class="btn sm" href="${href(cid, addDays(day, 7))}">다음 주</a><span class="tag">${day === currentDay ? '오늘 수업' : day < currentDay ? '지난 날짜' : '예정 날짜'}${week ? ' · ' + week + '주차' : ''}</span>${startEdit}</div>` : ''}
   </section><div id="lesson-body" class="stack"><p class="empty">${cid ? '불러오는 중…' : classes.length ? '볼 수 있는 반을 선택해 주세요.' : '담당 반이 없어요.'}</p></div>`;
   const classInput = main.querySelector('#lesson-class'), dayInput = main.querySelector('#lesson-day');
   classInput.onchange = () => { location.hash = href(classInput.value, day); };
   dayInput.onchange = () => { if (dayInput.value) location.hash = href(cid, dayInput.value); else dayInput.value = day; };
+  const startInput = main.querySelector('#lesson-start');
+  if (startInput) startInput.onchange = async () => {
+    const v = startInput.value || null;
+    const { error } = await sb.from('classes').update({ start_day: v }).eq('id', cid);
+    if (error) { startInput.value = start || ''; return toast('개강일을 바꾸지 못했어요: ' + error.message, 4000); }
+    toast(v ? `개강일을 ${fmtDay(v)}로 정했어요` : '개강일을 지웠어요');
+    if (alive()) route();
+  };
   if (!cid) return;
   const body = main.querySelector('#lesson-body');
   let log, students, attend, homework, rounds, notes;
@@ -5864,6 +5878,8 @@ async function lessonsView(main, requestedClass, requestedDay) {
   }
   if (!alive()) return;
   const classPath = encodeURIComponent(cid);
+  const savedWeek = !week && (log.week || attend.find(a => a.week)?.week);
+  if (savedWeek) { const h = main.querySelector('#lesson-week'); if (h) h.innerHTML = `${weekLine(savedWeek)} <small class="num">${fmtDay(day)} (${wkDayName}) · 기록된 주차</small>`; }
   body.addEventListener('click', e => { if (e.target.closest('#lesson-attend')) ssSet(LESSON_BACK_KEY, { cid, day, hash: pageHash }); });
   const notesById = new Map(notes.map(n => [n.student_id, n]));
   const attendanceById = new Map(attend.map(a => [a.student_id, a.status]));
