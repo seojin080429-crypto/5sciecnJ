@@ -3051,6 +3051,11 @@ const NOTICE_TPL = [
     title: v => `${v.이름} 학생 ${v.월이름} 종합 평가 리포트`,
     blocks: v => [['반', v.반], ['출석률', v.출석률], ['과제 이행률', v.과제율], ['테스트 평균', v.테스트평균]],
     sections: v => [['전달 사항', v.note], ['리포트 자세히 보기', v.링크]] },
+  { id: 'free', icon: 'chat', name: '자유 형식', desc: '직접 쓴 문구를 문자로 보내요',
+    fields: [['subject', '제목 (선택)', 'text', '예: [오준석과학연구소] 휴강 안내 · 장문일 때 문자 제목으로 나가요'], ['text', '내용', 'area', '보낼 내용을 그대로 적어요. {이름}은 학생 이름, {반}은 반 이름으로 바뀌어요.', 8]],
+    title: v => v.subject || '안내',
+    body: v => [String(v.text || '').replace(/\{이름\}/g, v.이름 || '').replace(/\{반\}/g, v.반 || '').trim()],
+    blocks: () => [], sections: () => [] },
   { id: 'lesson', icon: 'book', name: '수업 리포트', desc: '오늘 수업 내용과 과제를 알려요',
     fields: [['day', '수업 날짜', 'date'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['hw', '과제', 'area', '예: 워크북 p.32~35'], ['note', '전달 사항', 'area']],
     title: v => `${v.이름} 학생 수업 리포트`, blocks: v => [['반', v.반], ['날짜', v.day && fmtDay(v.day)]], sections: v => [['오늘 배운 내용', v.content], ['과제', v.hw], ['전달 사항', v.note]] },
@@ -3323,12 +3328,12 @@ async function smsView(main, rid) {
   }
   function drawFields() {
     const t = tpl();
-    $('nfields').innerHTML = t.fields.map(([k, label, type, ph]) => {
+    $('nfields').innerHTML = t.fields.map(([k, label, type, ph, rows]) => {
       if (type === 'round') return `<label class="f">${label}<select data-k="round">${!st.cls ? '<option value="">받는 학생(반)을 먼저 골라 주세요</option>' : st.rounds.length ? st.rounds.map(r => `<option value="${r.id}"${r.id === st.v.round ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('') : '<option value="">이 반에 회차가 없어요</option>'}</select></label>`;
       if (type === 'round0') return `<label class="f">${label}<select data-k="${k}"><option value="">${st.cls ? '시험 결과 넣지 않음' : '받는 학생(반)을 먼저 골라 주세요'}</option>${st.rounds.map(r => `<option value="${r.id}"${r.id === st.v[k] ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('')}</select></label>`;
       if (type === 'level') return `<label class="f">${label}<select data-k="${k}"><option value="">자동 (반 평균으로 판정)</option>${Object.entries(LEVEL).map(([v, l]) => `<option value="${v}"${st.v[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
       if (type === 'month') return `<label class="f">${label}<input data-k="${k}" type="month" value="${esc(st.v[k] || '')}" placeholder="2026-12" pattern="\\d{4}-\\d{2}"></label>`;
-      if (type === 'area') return `<label class="f">${label}<textarea data-k="${k}" rows="2" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>`;
+      if (type === 'area') return `<label class="f">${label}<textarea data-k="${k}" rows="${rows || 2}" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>`;
       return `<label class="f">${label}<input data-k="${k}" type="${type}" value="${esc(st.v[k] || '')}" placeholder="${esc(ph || '')}"></label>`;
     }).join('');
   }
@@ -3446,7 +3451,7 @@ async function smsView(main, rid) {
       ['content', 'level'].forEach(k => { const el = $('nfields').querySelector(`[data-k=${k}]`); if (el && el !== document.activeElement) el.value = st.v[k] || ''; }); }
     redraw();
   }
-  $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; drawTpls(); loadRound(); });
+  $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; if (st.tpl === 'free') st.chan = 'sms'; drawTpls(); loadRound(); });
   $('pkbtn').onclick = async () => { const r = await pickStudents({ cls: st.cls, picked: [...st.pick] }); if (!r) return; st.cls = r.cls; await loadClass(r.ids); };
   $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
   $('nfields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; st.v[k] = e.target.value;
@@ -3544,6 +3549,7 @@ async function smsView(main, rid) {
   $('nsend').onclick = async () => {
     const all = recipientRows(), rows = all.filter(x => x.ph), none = all.length - rows.length, chan = st.chan, t = tpl(), mt = curMt();
     if (!rows.length) return toast('번호가 있는 받는 사람이 없어요');
+    if (st.tpl === 'free' && !String(st.v.text || '').trim()) return toast('보낼 내용을 적어 주세요');
     if (chan === 'ata' && alimWhy()) return toast(alimWhy(), 4000);
     const yes = await dialog({ title: `${rows.length}건을 ${chan === 'ata' ? '알림톡으로' : '문자로'} 보낼까요?`, ok: '보내기',
       text: `${t.name} · ${clsName(st.cls)} · ${{ parent: '학부모', student: '학생', both: '학생·학부모' }[st.target]}. ${chan === 'ata' ? '알림톡을 못 받는 번호는 같은 내용이 문자로 가요. ' : ''}${none ? `번호 없는 ${none}건은 빠져요. ` : ''}${st.health.state === 'dry' ? '지금은 시험 모드라 실제로는 보내지지 않아요.' : '보낸 뒤에는 취소할 수 없어요.'}` });
@@ -3551,7 +3557,7 @@ async function smsView(main, rid) {
     st.busy = true; drawSend();
     const msgs = rows.map(x => { const v = valsFor(x.s), ref = x.s.id + '|' + x.target;
       if (chan === 'ata') { const a = fillAlim(mt, t, v, cfg); return { x, body: a.text, m: { ref, to: x.ph, templateId: mt.templateId, variables: a.variables } }; }
-      const text = buildNotice(t, v, cfg); return { x, body: text, m: { ref, to: x.ph, text, ...(smsBytes(text) > 90 ? { subject: `[${cfg.academy || '학원'}] ${t.name}` } : {}) } }; });
+      const text = buildNotice(t, v, cfg); return { x, body: text, m: { ref, to: x.ph, text, ...(smsBytes(text) > 90 ? { subject: (t.id === 'free' && String(st.v.subject || '').trim()) || `[${cfg.academy || '학원'}] ${t.name}` } : {}) } }; });
     let nOk = 0, nBad = 0, err = '';
     const done = [];
     for (let i = 0; i < msgs.length; i += 500) {
