@@ -3378,6 +3378,7 @@ const OMR = (() => {
     if (weak.length) return [weak.reduce((m, j) => fs[j] > fs[m] ? j : m, weak[0]), 'u'];
     return [-1, ''];
   }
+  const quart = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 4)] || 0; };
   const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] || 0; };
   // 빈 원도 인쇄된 테두리가 있으므로, 답을 칠한 개수와 무관하게 배치를 점검해요.
   const RING = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]);
@@ -3387,17 +3388,26 @@ const OMR = (() => {
       return ix >= 0 && iy >= 0 && ix < w && iy < h && bin[iy * w + ix];
     };
     let rings = 0, total = 0;
-    for (const q of L.q) for (const [x, y] of q.b) {
-      let edges = 0;
+    // 스캔·사진은 해상도가 낮거나 살짝 휘어서, 원마다 0.4mm 안에서 테두리가 가장 잘 보이는 자리를 써요
+    const ringAt = (x, y) => { let edges = 0;
       for (const [u, v] of RING) {
         const dx = u * L.rx, dy = v * L.ry;
-        if (!dark(x + dx * 1.45, y + dy * 1.45) &&
-            [0.85, 1, 1.15].some(r => dark(x + dx * r, y + dy * r))) edges++;
+        if (!dark(x + dx * 1.5, y + dy * 1.5) &&
+            [0.75, 0.9, 1.05, 1.2].some(r => dark(x + dx * r, y + dy * r))) edges++;
       }
-      if (edges >= 6) rings++;
-      total++;
-    }
-    return total > 0 && rings / total >= 0.55;
+      return edges; };
+    const ringRate = qs => { let r = 0, t = 0;
+      for (const q of qs) for (const [x, y] of q.b) { let e = 0;
+        for (const ox of [-.4, 0, .4]) for (const oy of [-.4, 0, .4]) e = Math.max(e, ringAt(x + ox, y + oy));
+        if (e >= 6) r++; t++; }
+      return t ? r / t : 0; };
+    const all = ringRate(L.q), tail = ringRate(L.q.slice(-Math.min(3, L.q.length)));
+    // 답란 끝 바로 다음 줄: 시험보다 문항이 많은 답안지면 여기에도 원이 있어요
+    const last = L.q[L.q.length - 1], ny = last.y + L.pitch;
+    const first = L.q.find(q => q.xs === last.xs), nx = L.colW + L.gap;   // 오른쪽 다음 단 첫 줄도 비어 있어야 해요
+    const extra = Math.max(ny + L.ry < GEO.bottom ? ringRate([{ b: last.b.map(([x]) => [x, ny]) }]) : 0,
+      last.xs + nx + L.colW <= GEO.left + GEO.width + 1 ? ringRate([{ b: first.b.map(([x, y]) => [x + nx, y]) }]) : 0);
+    return all >= 0.7 && tail >= 0.8 && extra < 0.6;
   }
   /* 사진 한 장 읽기. img = ImageData, L = layout */
   function read(img, LL) {
@@ -3435,7 +3445,7 @@ const OMR = (() => {
     // 사진 휘어짐을 받으려고 0.5mm 안에서 가장 진한 자리를 써요
     const best = (x, y, rx, ry) => { let m = 0; for (const dx of [-.5, 0, .5]) for (const dy of [-.5, 0, .5]) m = Math.max(m, fill(bin, w, h, H, x + dx, y + dy, rx, ry)); return m; };
     const raw = L.q.map(q => q.b.map(([x, y]) => best(x, y, L.rx * 0.55, L.ry * 0.5)));
-    const base = median(raw.flat()), ans = [], flag = [];
+    const base = quart(raw.flat()), ans = [], flag = [];   // 2지선다는 절반이 칠해져서 중앙값 대신 아래 4분위를 빈칸 기준으로
     raw.forEach(fs => { const [j, f] = decide(fs, base); ans.push(j >= 0 ? String(j + 1) : ''); flag.push(f); });
     const ncells = nameCells(), nraw = ncells.map(gr => gr.map(col => col.map(([x, y]) => best(x, y, NM.rx * 0.5, NM.ry * 0.45))));
     const nbase = median(nraw.flat(2)), name = [], nameMarks = [];
@@ -3693,7 +3703,8 @@ async function scanRound(main, rid) {
             else if (res.code.student) { const m2 = byCode(res.code.student); if (m2.length === 1) sh.sid = m2[0].id; else sh.note = '반 명단에서 학생을 찾지 못했어요. 골라 주세요.'; }
             sh.mname = res.name;
             if (!sh.sid && res.name && !(res.code?.round && res.code.round !== rCode)) {   // 성명란에 칠한 이름으로 찾기 (? = 못 읽은 글자)
-              const re = new RegExp('^' + [...res.name].map(ch => ch === '?' ? '.' : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$');
+              const nm = [...res.name], tq = res.name.length - res.name.replace(/\?+$/, '').length;   // 끝의 ? 는 글자가 없을 수도 있어요 (3글자 이름)
+              const re = new RegExp('^' + nm.map((ch, i) => ch === '?' ? (i >= nm.length - tq ? '.?' : '.') : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$');
               const hit = studs.filter(st => re.test(st.name.replace(/\s/g, '')));
               if (hit.length === 1) { sh.sid = hit[0].id; sh.note = res.name.includes('?') ? `칠한 이름 일부를 못 읽었어요(${res.name}). ${hit[0].name} 맞는지 봐 주세요.` : ''; sh.byName = true; }
               else sh.note = hit.length ? `칠한 이름(${res.name})과 비슷한 학생이 여럿이에요. 골라 주세요.` : `칠한 이름(${res.name})인 학생이 이 반에 없어요. 골라 주세요.`;
