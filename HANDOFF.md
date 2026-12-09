@@ -61,7 +61,8 @@
 - 학부모 링크 성적표(?r)·월간 리포트(?m) 위에 '사진으로 다운로드' 버튼. ?r은 주간 성적표·개인 학습 리포트·개인별 약점 집중 복습 중 하나를 고르고, ?m은 월간 리포트 한 장. 1200px 카드형 PNG(항상 라이트), 파일 이름 5CIENCE_<종류>_<날짜>.png(학생 이름 안 넣음).
 - index.html `SHOT_CSS`·`shotFrame`·`shotScoreCard`·`shotLearnCard`·`shotWeakCard`·`monthShotCard`·`reportShotMenu`. html2canvas 1.4.1을 누를 때만 jsdelivr(실패 시 unpkg)에서 불러와요.
 - html2canvas는 본 문서 body에 숨긴 div로 글자 기준선을 재요. 사이트의 `img{display:block}`·body line-height 때문에 글자가 아래로 밀려서 `body>div[style*="visibility: hidden"]` 규칙으로 되돌려요(SHOT_CSS). 지우지 말 것.
-- 저장: 휴대폰은 공유 시트(navigator.share files) → 안 되면 a[download] → 미리보기 사진 길게 눌러 저장 안내. 카카오톡 인앱은 'kakaotalk://web/openExternal'로 다른 브라우저 열기 버튼.
+- 저장(2026-12-09 수정, 삼성 크롬에서 공유 창만 떠 한 번에 저장 안 된다는 사용자 확인): 안드로이드·PC는 '사진 저장' = a[download] 바로 내려받기, 공유는 따로 '공유하기' 버튼. 아이폰(카카오 밖)만 '사진 저장' = 공유 시트(이미지 저장). 카카오톡 인앱은 길게 눌러 저장 안내 + 'kakaotalk://web/openExternal' 버튼.
+- 모양: 휴대폰은 세로형(폭 640, 카드 한 줄로 쌓기, `.shot.m`, 2.5배) 기본, PC는 가로형(1200). 저장 창에서 세로형/가로형 바꿀 수 있어요.
 - 031_report_image.sql: get_report_lesson(token)(그날 출결·숙제·수업 기록·학생 피드백/목표·지난 목표, 같은 시험지 전체 평균), get_monthly_extra(token)(그달 학습 목표 완료 수). anon 실행. 031이 없으면 get_report_extra로 대신해요.
 - 없는 데이터: 약점 문제 '본문'(문제은행 없음) → 틀린 문항 번호·내 답/정답·반 정답률·같은 단원 누적 오답으로 대신. '잘한 점/보완할 점'은 단원별 정오로 자동 문장. 목표가 없으면 오답 기반 추천 목표.
 - 검증: JS 구문, Playwright 가짜 데이터(PC·아이폰 카카오 UA·다크·결시·031 없음·빈 월), PGlite로 031 함수·재실행·anon 권한. Railway 031 적용 완료 로그 확인(2026-12-09 21:19 KST, 커밋 1e46c7d). 실제 휴대폰·카카오톡 저장 확인은 아직.

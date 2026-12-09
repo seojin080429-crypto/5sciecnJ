@@ -3555,7 +3555,14 @@ body>div[style*="visibility: hidden"]{line-height:normal;letter-spacing:normal;f
 .shot-ban{margin-top:12px;background:#eaf4f7;border:1px solid #cfe5ec;border-radius:14px;padding:16px 22px;display:flex;justify-content:space-between;align-items:center;gap:16px}.shot-ban b{display:block;color:#2f5f78;font-size:18px}.shot-ban p{margin:2px 0 0;font-size:18px}.shot-ban span{background:#dcebf1;color:#2f5f78;font-size:14px;font-weight:700;padding:5px 11px;border-radius:7px;white-space:nowrap}
 .shot-sign{display:flex;justify-content:space-between;align-items:center;margin-top:14px}.shot-sign span{background:#e3f1f7;color:#2f5f78;font-size:14px;font-weight:700;padding:5px 11px;border-radius:7px}.shot-sign b{font-size:17px}
 .shot-ft{display:flex;justify-content:space-between;color:#8a94a3;font-size:14px;margin-top:14px;padding:0 4px}
-.shot-dlg .shot-pv{max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#eef2f7;-webkit-overflow-scrolling:touch}.shot-dlg .shot-pv img{display:block;width:100%;height:auto;-webkit-touch-callout:default;user-select:auto}
+.shot.m{width:640px;padding:18px}.shot.m .shot-hd{padding:20px 22px 20px 28px;display:block}.shot.m .shot-hd h1{font-size:34px}.shot.m .shot-hd-r{text-align:left;margin-top:10px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}.shot.m .shot-hd-r b{font-size:15px;display:inline}.shot.m .shot-hd-r span{display:inline;margin:0;font-size:14px}
+.shot.m .shot-who{padding:14px 18px;flex-wrap:wrap}.shot.m .shot-who h2{font-size:25px}.shot.m .shot-badge{font-size:15px;padding:6px 12px}
+.shot.m .shot-kpis{grid-template-columns:1fr 1fr;gap:10px}.shot.m .shot-kpi b{font-size:36px}
+.shot.m .shot-grid{display:flex!important;flex-direction:column;align-items:stretch;gap:12px}.shot.m .shot-card{padding:18px}
+.shot.m .shot-ox div{font-size:13px;padding:5px 0 7px}.shot.m .shot-tbl{font-size:17px}.shot.m .shot-tbl td,.shot.m .shot-tbl th{padding:9px 8px}
+.shot.m .shot-bar{grid-template-columns:150px 1fr 56px;font-size:17px}.shot.m .shot-ban{flex-direction:column;align-items:flex-start;gap:10px}
+.shot-dlg .shot-lay{display:flex;gap:6px;min-width:0}.shot-dlg .shot-lay .btn{flex:1;justify-content:center}
+.shot-dlg{max-height:calc(100dvh - 32px);overflow:auto}.shot-dlg .shot-pv{max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#eef2f7;-webkit-overflow-scrolling:touch}.shot-dlg .shot-pv img{display:block;width:100%;height:auto;-webkit-touch-callout:default;user-select:auto}
 .shot-dlg .shot-opts{display:grid;gap:8px}.shot-dlg .shot-opts button{justify-content:flex-start;text-align:left;display:grid;gap:2px;padding:12px 14px;height:auto}.shot-dlg .shot-opts small{opacity:.7;font-size:12.5px}`;
 const pad2 = v => String(v).padStart(2, '0');
 const shotDate = s => { if (!s) return ''; const [y, m, d] = String(s).slice(0, 10).split('-'); return `${y}.${pad2(+m)}.${pad2(+d)}`; };
@@ -3606,46 +3613,73 @@ const shotBars = list => `<div class="shot-bars">${list.map(u => { const p = Mat
 const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmtScore(Math.abs(v));
 
 /* 그린 다음 저장 창 띄우기 */
-async function shotSave(html, fileName) {
+/* 그리기: layout 'm' = 휴대폰용 세로형(폭 640, 한 줄로 쌓기), 'w' = 가로형(폭 1200) */
+async function shotRender(html, layout) {
   if (!document.getElementById('shot-css')) { const s = document.createElement('style'); s.id = 'shot-css'; s.textContent = SHOT_CSS; document.head.appendChild(s); }
   const host = document.createElement('div'); host.className = 'shot-host'; host.setAttribute('aria-hidden', 'true'); host.innerHTML = html;
+  host.firstElementChild.classList.toggle('m', layout === 'm');
   document.body.appendChild(host);
   try {
     const h2c = await loadH2C();
     try { await document.fonts?.ready; } catch {}
     await new Promise(r => setTimeout(r, 60));
     const el = host.firstElementChild, area = el.offsetWidth * el.offsetHeight;
-    const scale = Math.max(1, Math.min(2, Math.sqrt(15e6 / Math.max(1, area))));   /* 아이폰 캔버스 한도 아래로 */
+    const scale = Math.max(1, Math.min(layout === 'm' ? 2.5 : 2, Math.sqrt(15e6 / Math.max(1, area))));   /* 아이폰 캔버스 한도 아래로 */
     const canvas = await h2c(el, { scale, backgroundColor: '#eef2f7', logging: false, useCORS: true });
     const url = canvas.toDataURL('image/png');
     const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
-    shotDialog(url, blob, fileName);
+    return { url, blob };
   } finally { host.remove(); }
 }
-function shotDialog(url, blob, fileName) {
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const IS_MOBILE = IS_IOS || /Android/i.test(navigator.userAgent);
+async function shotSave(html, fileName) {
+  const layout = IS_MOBILE ? 'm' : 'w';
+  shotDialog(html, fileName, layout, await shotRender(html, layout));
+}
+/* 저장 창: 안드로이드·PC = 바로 내려받기(갤러리/다운로드 폴더), 아이폰 = 공유 시트의 '이미지 저장'(사파리 내려받기는 '파일'로 가서).
+   공유는 따로 '공유하기' 버튼. 카카오톡 안에서는 길게 눌러 저장 + 다른 브라우저로 열기. */
+function shotDialog(html, fileName, layout, shot) {
   const v = document.createElement('div'); v.className = 'modal-veil';
-  const shareOk = !!(blob && navigator.canShare && window.File && (() => { try { return navigator.canShare({ files: [new File([blob], fileName, { type: 'image/png' })] }); } catch { return false; } })());
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const file = () => new File([shot.blob], fileName, { type: 'image/png' });
+  const canShare = () => !!(shot.blob && navigator.canShare && window.File && (() => { try { return navigator.canShare({ files: [file()] }); } catch { return false; } })());
+  const shareOk = canShare(), iosShare = IS_IOS && shareOk && !IS_KAKAO;
   v.innerHTML = `<div class="modal shot-dlg" style="width:min(560px,100%)" role="dialog" aria-modal="true" aria-label="사진으로 저장">
     <h3>사진으로 저장</h3>
-    <div class="shot-pv"><img src="${url}" alt="${esc(fileName)}"></div>
-    <p style="margin:0;font-size:14px;color:var(--ink-2)">${IS_KAKAO ? '카카오톡 안에서는 바로 저장이 안 될 수 있어요. 위 사진을 길게 눌러 \'이미지 저장\'을 누르거나, 다른 브라우저로 열어 저장해 주세요.' : mobile ? '저장이 안 되면 위 사진을 길게 눌러 \'사진에 저장\'(이미지 저장)을 눌러 주세요.' : '저장 버튼을 누르면 PNG 파일로 내려받아요.'}</p>
+    <div class="shot-lay" role="radiogroup" aria-label="사진 모양"><button type="button" class="btn sm" data-lay="m">세로형 · 휴대폰</button><button type="button" class="btn sm" data-lay="w">가로형 · PC</button></div>
+    <div class="shot-pv"><img src="${shot.url}" alt="${esc(fileName)}"></div>
+    <p style="margin:0;font-size:14px;color:var(--ink-2)">${IS_KAKAO ? '카카오톡 안에서는 바로 저장이 안 될 수 있어요. 위 사진을 길게 눌러 \'이미지 저장\'을 누르거나, 다른 브라우저로 열어 저장해 주세요.' : iosShare ? '\'사진 저장\'을 누른 뒤 \'이미지 저장\'을 고르면 사진 앱에 저장돼요. 위 사진을 길게 눌러 저장해도 돼요.' : IS_MOBILE ? '\'사진 저장\'을 누르면 휴대폰에 바로 내려받아요(갤러리·다운로드). 안 되면 위 사진을 길게 눌러 저장해 주세요.' : '\'사진 저장\'을 누르면 PNG 파일로 내려받아요.'}</p>
     <div class="bar" style="justify-content:flex-end;flex-wrap:wrap">
       ${IS_KAKAO ? '<button type="button" class="btn" data-ext>다른 브라우저로 열기</button>' : ''}
-      <button type="button" class="btn" data-x>닫기</button><button type="button" class="btn solid" data-save>${ico('save')}${shareOk && mobile ? '사진 저장 · 공유' : '사진 저장'}</button></div></div>`;
+      <button type="button" class="btn" data-x>닫기</button>
+      ${shareOk && !iosShare ? '<button type="button" class="btn" data-share>공유하기</button>' : ''}
+      <button type="button" class="btn solid" data-save>${ico('save')}사진 저장</button></div></div>`;
+  const img = v.querySelector('.shot-pv img');
+  const mark = () => v.querySelectorAll('[data-lay]').forEach(b => { const on = b.dataset.lay === layout; b.classList.toggle('solid', on); b.setAttribute('aria-pressed', on); });
+  mark();
   const close = () => { v.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if (e.key === 'Escape') close(); };
+  const share = async () => { try { await navigator.share({ files: [file()] }); return true; } catch (err) { return err?.name === 'AbortError'; } };
+  let busy = false;
   v.addEventListener('click', async e => {
     if (e.target === v || e.target.closest('[data-x]')) return close();
-    if (e.target.closest('[data-ext]')) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); return; }
-    if (!e.target.closest('[data-save]')) return;
-    if (shareOk && mobile) {
-      try { await navigator.share({ files: [new File([blob], fileName, { type: 'image/png' })], title: fileName }); return; }
-      catch (err) { if (err?.name === 'AbortError') return; }
+    if (busy) return;
+    const lay = e.target.closest('[data-lay]');
+    if (lay) {
+      if (lay.dataset.lay === layout) return;
+      busy = true; v.querySelector('.shot-pv').style.opacity = '.4';
+      try { shot = await shotRender(html, lay.dataset.lay); layout = lay.dataset.lay; img.src = shot.url; mark(); }
+      catch { toast('사진을 다시 만들지 못했어요. 다시 눌러 주세요.'); }
+      finally { busy = false; v.querySelector('.shot-pv').style.opacity = ''; }
+      return;
     }
-    const a = document.createElement('a'); a.download = fileName; a.href = blob ? URL.createObjectURL(blob) : url; document.body.appendChild(a); a.click(); a.remove();
-    if (blob) setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-    if (mobile) toast('저장되지 않았다면 사진을 길게 눌러 저장해 주세요.', 4200);
+    if (e.target.closest('[data-ext]')) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); return; }
+    if (e.target.closest('[data-share]')) { if (!(await share())) toast('공유하지 못했어요. 사진 저장을 눌러 주세요.'); return; }
+    if (!e.target.closest('[data-save]')) return;
+    if (iosShare && await share()) return;
+    const a = document.createElement('a'); a.download = fileName; a.href = shot.blob ? URL.createObjectURL(shot.blob) : shot.url; document.body.appendChild(a); a.click(); a.remove();
+    if (shot.blob) setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast(IS_MOBILE ? '사진을 내려받았어요. 갤러리나 다운로드 폴더에서 볼 수 있어요.' : '사진을 내려받았어요.', 4200);
   });
   document.addEventListener('keydown', onKey);
   document.body.appendChild(v);
