@@ -140,3 +140,8 @@
 - NAV 순서: 수업 관리, 출결, 숙제 검사, 반별 성적, 클리닉, OMR 채점. TOURS에 homework 투어와 수업 관리 '시험지 고르기' 단계 추가.
 - 수업 관리 시험지: #lesson-test-pick 검색 팝업(tests 전체, 그 날짜 시험 먼저, 초성 검색) → 성적/OMR 버튼이 그 반·날짜 회차를 열고 없으면 openRound로 생성.
 - 검증: JS 구문, 가짜 API Playwright로 메뉴 순서·검색·회차 생성·숙제 저장 payload·돌아가기·브라우저 뒤로·라이트/다크/390px. 운영 계정·조교 권한(homework_records RLS)은 미확인.
+
+## 수업 업무 체크리스트 (Claude, 2026-12-09, v0.1.63, DB 039)
+- 039: 기본 즐겨찾기 '수업관리 To-do'를 정서진이 정한 9개 업무로 교체(출석부=attend, 숙제 검사=homework, 복습 Test 채점=grade, 근무 기록=each). todos.per_person + public.todo_checks(사람별 체크, 이름·시각 서버가 채움). 그 반 담당 조교(class_staff) 전원이 체크하면 트리거가 done_at·'전원 N명'을 씀(담당이 없으면 1명). per_person은 done_at 직접 수정 무시(todos_stamp 교체).
+- 화면: #lesson-todo = '수업 업무 체크리스트'(todoRows/todoBind 공용, 창과 같은 줄). 오늘 날짜를 열고 할 일이 없으면 첫 즐겨찾기로 자동 생성(TODO_MADE). Google Tasks는 per_person이면 '내 체크'로 맞춤, 노션 '완료한 사람'은 체크한 사람·시각 목록.
+- 검증: PGlite 039 권한·집계, Playwright 가짜 API(조교 라이트·관리자 다크 390px), Google Tasks 가짜 흐름 재확인.
