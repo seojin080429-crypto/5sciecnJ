@@ -132,3 +132,10 @@
 - Google Cloud: Tasks API 켜기, 동의 화면에 tasks 범위, 테스트 모드면 연결할 조교 Google 계정을 시험 사용자로 추가해야 함.
 - 노션: railway/api/notion-todos.mjs, api 서버가 1분마다 ops.todo_notion 기준으로 바뀐 할 일만 보냄(todos.updated_at). 변수 NOTION_TOKEN·NOTION_TODO_PAGE(railway/README.md). 처음 한 번 페이지 안에 데이터베이스 생성.
 - 검증: cargo test 15개(가짜 Google), PGlite+가짜 노션으로 생성·수정·보관, Playwright 가짜 Tauri로 연결·양방향 완료·삭제. 실제 Google·노션 연결은 미확인.
+
+## 숙제 검사 화면·수업 관리 시험지 고르기 (Claude, 2026-12-09, v0.1.60)
+- #homework(반 타일) → #homework/<반>/<날짜>: hwList/hwClass. homework_records(013, 키 class_id+student_id+day+title, 019 status good/poor/missing, completed=미제출만 false)에 upsert. 메모 칸 없음. 숙제 이름 기본값 = 그날 기록된 이름 → 지난 lesson_logs.next_task 첫 줄 → '숙제'. 그날 숙제가 여러 개면 위 칩으로 전환.
+- 수업 관리 → 출결/숙제 검사 돌아가기는 lessonBackFor(page, cid)로 공통 처리.
+- NAV 순서: 수업 관리, 출결, 숙제 검사, 반별 성적, 클리닉, OMR 채점. TOURS에 homework 투어와 수업 관리 '시험지 고르기' 단계 추가.
+- 수업 관리 시험지: #lesson-test-pick 검색 팝업(tests 전체, 그 날짜 시험 먼저, 초성 검색) → 성적/OMR 버튼이 그 반·날짜 회차를 열고 없으면 openRound로 생성.
+- 검증: JS 구문, 가짜 API Playwright로 메뉴 순서·검색·회차 생성·숙제 저장 payload·돌아가기·브라우저 뒤로·라이트/다크/390px. 운영 계정·조교 권한(homework_records RLS)은 미확인.

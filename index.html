@@ -594,6 +594,11 @@ details.card>summary::-webkit-details-marker{display:none}
 .as.on.late,.as.on.early{background:#e0912b;border-color:#e0912b;color:#fff}
 .as.on.absent{background:var(--danger);border-color:var(--danger);color:#fff}
 .as.on.excused{background:#8b5cf6;border-color:#8b5cf6;color:#fff}
+.as.on.hw-good{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.as.on.hw-poor{background:#e0912b;border-color:#e0912b;color:#fff}
+.as.on.hw-missing{background:var(--danger);border-color:var(--danger);color:#fff}
+.lesson-test{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lesson-test-pop .cp-list{max-height:300px;overflow:auto;display:grid;gap:6px;padding:12px}
 .att-memo{height:34px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;min-width:0}
 .att-memo:focus{outline:none;border-color:var(--accent)}
 @media (max-width:700px){.att{grid-template-columns:1fr}.att-seg{flex-wrap:wrap}}
@@ -1067,9 +1072,10 @@ const NAV = [
   ['bank',     '수업 준비',  '문제은행',       'bank',   ['admin'],      0],
   ['exam',     '수업 준비',  '시험지 작업장',   'exam',   ['admin'],      0],
   ['sheets',   '수업 준비',  '양식 인쇄',       'print',  ['admin','ta'], 0],
-  ['grades',   '수업 진행',  '반별 성적',       'grid',   ['admin','ta'], 1],
   ['lessons',  '수업 진행',  '수업 관리',       'cal',    ['admin','ta'], 1],
   ['attend',   '수업 진행',  '출결',           'clock',  ['admin','ta'], 1],
+  ['homework', '수업 진행',  '숙제 검사',       'sheet',  ['admin','ta'], 1],
+  ['grades',   '수업 진행',  '반별 성적',       'grid',   ['admin','ta'], 1],
   ['clinic',   '수업 진행',  '클리닉',         'cal',    ['admin','ta'], 1],
   ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 1],
   ['students', '학생 관리',  '학생 명부',       'users',  ['admin','ta'], 1],
@@ -1234,6 +1240,7 @@ function route() {
   if (k === 'units') return unitsView(main);
   if (k === 'lessons') return acadGuard(main, k, () => lessonsView(main, sub[0], sub[1]));
   if (k === 'attend') return acadGuard(main, k, () => attGate(main, sub));
+  if (k === 'homework') return acadGuard(main, k, () => sub[0] ? hwClass(main, sub[0], sub[1]) : hwList(main));
   if (k === 'clinic') return acadGuard(main, k, () => clinicGate(main));
   if (k === 'export') return acadGuard(main, k, () => exportView(main, sub[0]));
   if (k === 'sms') return acadGuard(main, k, () => smsGate(main, sub[0]));
@@ -2310,6 +2317,13 @@ let ROUTE_PREV = '', ROUTE_NOW = '';
 const LESSON_BACK_KEY = 'ops-lesson-back', LESSON_LAST_KEY = 'ops-lesson-last';
 const ssGet = k => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch { return null; } };
 const ssSet = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)); } catch {} };
+/* 출결·숙제 검사 화면에서: 수업 관리에서 바로 들어왔거나 같은 반 화면 안에서만 옮겼으면 돌아갈 수업 관리 주소를, 아니면 null */
+function lessonBackFor(page, cid) {
+  const b = ssGet(LESSON_BACK_KEY), base = '#' + page + '/' + encodeURIComponent(cid);
+  const same = ROUTE_PREV === base || ROUTE_PREV.startsWith(base + '/');
+  if (!b || b.cid !== cid || !(ROUTE_PREV === b.hash || same)) { ssSet(LESSON_BACK_KEY, null); return null; }
+  return b;
+}
 /* 돌아갈 화면이 바로 앞 기록이면 history.back()(앞으로 가기 기록이 꼬이지 않게), 아니면 그 주소로 이동 */
 function goBackTo(hash) {
   if (ROUTE_PREV === hash && history.length > 1) history.back();
@@ -5521,9 +5535,7 @@ async function attClass(main, cid, day, wsub) {
   } else day = isDay(day) ? day : today();
   const month = day.slice(0, 7), mStart = month + '-01', mEnd = new Date(+month.slice(0, 4), +month.slice(5, 7), 0), mEndS = `${month}-${String(mEnd.getDate()).padStart(2, '0')}`;
   // 수업 관리에서 들어왔거나(바로 앞 화면) 그 뒤 같은 반 출결 안에서 주차·날짜만 옮긴 경우에만 '‹ 수업 관리'로 돌아가요
-  let lessonBack = ssGet(LESSON_BACK_KEY);
-  const sameAttend = ROUTE_PREV.startsWith('#attend/' + encodeURIComponent(cid) + '/') || ROUTE_PREV === '#attend/' + encodeURIComponent(cid);
-  if (!lessonBack || lessonBack.cid !== cid || !(ROUTE_PREV === lessonBack.hash || sameAttend)) { ssSet(LESSON_BACK_KEY, null); lessonBack = null; }
+  const lessonBack = lessonBackFor('attend', cid);
   const back = lessonBack ? `<a class="back" href="${esc(lessonBack.hash)}" data-lesson-back>‹ 수업 관리</a>` : `<a class="back" href="#attend">‹ 반 목록</a>`;
   const head = `<header class="chap"><p class="eyebrow">출결</p><h1><span class="br-badge lg" style="--bc:${brColor(c.branch_id)}">${esc(brShort(c.branch_id))}</span>${esc(c.name)}</h1></header>`;
   main.innerHTML = back + head + '<p class="empty">불러오는 중…</p>';
@@ -5673,6 +5685,126 @@ async function attClass(main, cid, day, wsub) {
     return true;
   };
   drawDraft();
+}
+
+/* =========================================================
+   숙제 검사 (homework_records, 019: 양호·미흡·미제출)
+   반·날짜·숙제 이름을 고르고 출결처럼 학생마다 눌러 한 번에 저장해요.
+   ========================================================= */
+async function hwList(main) {
+  const ok = live();
+  const head = chapHead('수업 진행', '', '숙제 검사', '반을 골라 학생마다 양호·미흡·미제출을 체크해요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  const mine = await myClasses();
+  const hw = await sb.from('homework_records').select('class_id, student_id').eq('day', today());
+  if (!ok()) return;
+  const done = {}; (hw.data || []).forEach(h => (done[h.class_id] ||= new Set()).add(h.student_id));
+  if (!mine.length) { main.innerHTML = head + `<div class="lock">${ico('clock')}<b>담당 반이 없어요</b><p>선생님께 반 배정을 요청해 주세요.</p></div>`; return; }
+  main.innerHTML = head + `<div class="stack">${classTiles(mine, c => `#homework/${encodeURIComponent(c.id)}`, c => `${weekOf(c.id, today()) ? weekOf(c.id, today()) + '주차 · ' : ''}오늘 ${done[c.id] ? `${done[c.id].size}명 검사` : '검사 전'}`)}</div>`;
+}
+async function hwClass(main, cid, day) {
+  const ok = live();
+  await loadClasses(); if (!ok()) return;
+  const c = CLASSES.find(x => x.id === cid);
+  if (!c) { main.innerHTML = chapHead('숙제 검사', '', '반', '') + '<p class="empty">반을 찾지 못했어요.</p>'; return; }
+  day = /^\d{4}-\d{2}-\d{2}$/.test(day || '') ? day : today();
+  const lessonBack = lessonBackFor('homework', cid);
+  const back = lessonBack ? `<a class="back" href="${esc(lessonBack.hash)}" data-lesson-back>‹ 수업 관리</a>` : `<a class="back" href="#homework">‹ 반 목록</a>`;
+  const wk = weekOf(cid, day), wkDay = '일월화수목금토'[new Date(day + 'T00:00:00').getDay()];
+  const head = `<header class="chap"><p class="eyebrow">숙제 검사</p><h1><span class="br-badge lg" style="--bc:${brColor(c.branch_id)}">${esc(brShort(c.branch_id))}</span>${esc(c.name)}</h1></header>`;
+  main.innerHTML = back + head + '<p class="empty">불러오는 중…</p>';
+  let en, recs, prevLog;
+  try {
+    [en, recs, prevLog] = await Promise.all([
+      sb.from('enrollments').select('students(id, name, school, active)').eq('class_id', cid),
+      fetchAll(() => sb.from('homework_records').select('*').eq('class_id', cid).eq('day', day).order('student_id').order('title')),
+      sb.from('lesson_logs').select('day,next_task').eq('class_id', cid).lt('day', day).order('day', { ascending: false }).limit(1),
+    ]);
+  } catch (e) { if (ok()) main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
+  if (!ok()) return;
+  if (en.error) { main.querySelector('.empty').textContent = '학생 명단을 불러오지 못했어요.'; return; }
+  const studs = (en.data || []).map(e => e.students).filter(s => s && s.active).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const titles = [...new Set(recs.map(r => r.title))];
+  // 숙제 이름: 그날 기록이 있으면 그것, 없으면 지난 수업 기록의 '다음 과제' 첫 줄, 그것도 없으면 '숙제'
+  const lastTask = String(prevLog?.data?.[0]?.next_task || '').split('\n').map(x => x.trim()).find(Boolean) || '';
+  let title = titles[0] || lastTask.slice(0, 200) || '숙제';
+  const href = d => `#homework/${encodeURIComponent(cid)}/${d}`;
+  const HW = [['good', '양호'], ['poor', '미흡'], ['missing', '미제출']];
+  main.innerHTML = back + head + `<div class="stack">
+    <div class="card att-bar"><a class="btn sm" href="${href(addDays(day, -7))}" aria-label="지난주">‹</a>
+      <label class="f" style="margin:0"><input type="date" id="hd" data-cal-cls="${esc(cid)}" value="${day}" aria-label="수업 날짜"></label><span class="num dim">${wkDay}요일${wk ? ' · ' + wk + '주차' : ''}</span>
+      <a class="btn sm" href="${href(addDays(day, 7))}" aria-label="다음 주">›</a>${day !== today() ? `<a class="btn sm" href="${href(today())}">오늘</a>` : ''}
+      <span style="flex:1"></span><button class="btn sm" id="hall">모두 양호</button><button class="btn sm solid" id="hsave" disabled>저장</button>${lessonBack ? `<a class="btn sm" id="hlesson" href="${esc(lessonBack.hash)}" data-lesson-back>수업 관리로 돌아가기</a>` : ''}</div>
+    <div class="card"><h2 class="h2">${wk ? `${esc(lessonName(cid, wk))} 수업` : `${fmtDay(day)} 숙제`} <small class="num">${fmtDay(day)} (${wkDay})</small> <small id="hsum"></small></h2>
+      <div class="row"><label class="f" style="grid-column:span 2">숙제 이름<input id="htitle" maxlength="200" list="htitles" value="${esc(title)}" placeholder="예: 워크북 10~15쪽"><datalist id="htitles">${[...titles, lastTask && lastTask.slice(0, 200)].filter(Boolean).map(t => `<option value="${esc(t)}">`).join('')}</datalist></label></div>
+      ${titles.length > 1 ? `<div class="bar" id="htabs">${titles.map(t => `<button type="button" class="chip" data-title="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+      <p class="help" id="hdraft" role="status"></p>
+      ${studs.length ? `<div class="att-list">${studs.map(s => `<div class="att" data-id="${s.id}"><div class="who"><b>${esc(s.name)}</b>${s.school ? `<small>${esc(s.school)}</small>` : ''}</div>
+        <div class="att-seg" role="radiogroup" aria-label="${esc(s.name)} 숙제">${HW.map(([k, l]) => `<button type="button" class="as hw-${k}" data-s="${k}" role="radio" aria-checked="false">${l}</button>`).join('')}</div></div>`).join('')}</div>` : '<p class="empty">이 반에 학생이 없어요.</p>'}</div></div>`;
+  main.querySelectorAll('[data-lesson-back]').forEach(a => a.onclick = e => { e.preventDefault(); goBackTo(lessonBack.hash); });
+  const list = main.querySelector('.att-list'), saveBtn = main.querySelector('#hsave'), allBtn = main.querySelector('#hall');
+  const status = main.querySelector('#hdraft'), titleInput = main.querySelector('#htitle'), dateInput = main.querySelector('#hd'), pageHash = location.hash;
+  let cur = {}, draft = new Map(), busy = false;
+  const load = () => {
+    cur = {}; recs.filter(r => r.title === title).forEach(r => { cur[r.student_id] = r; });
+    draft = new Map(studs.map(s => [s.id, { status: cur[s.id] ? hwSt(cur[s.id]) : '', memo: cur[s.id]?.memo || '' }]));
+    list?.querySelectorAll('[data-memo]').forEach(i => { i.value = draft.get(i.closest('.att').dataset.id).memo; });
+    main.querySelectorAll('#htabs [data-title]').forEach(b => b.classList.toggle('on', b.dataset.title === title));
+  };
+  const hasMemo = false;   // homework_records에는 메모 칸이 없어요(013)
+  const changes = () => [...draft.entries()].filter(([id, r]) => r.status && (r.status !== (cur[id] ? hwSt(cur[id]) : '') || (hasMemo && r.memo.trim() !== (cur[id]?.memo || '').trim())));
+  const dirty = () => list?.isConnected && changes().length > 0;
+  const draw = msg => {
+    const edits = changes();
+    saveBtn.disabled = !edits.length || busy || !titleInput.value.trim();
+    allBtn.disabled = !studs.length || busy;
+    const n = { good: 0, poor: 0, missing: 0 }; let k = 0; draft.forEach(r => { if (r.status) { n[r.status]++; k++; } });
+    main.querySelector('#hsum').textContent = `${k}/${studs.length}명 · ` + HW.filter(([x]) => n[x]).map(([x, l]) => `${l} ${n[x]}`).join(' · ');
+    status.textContent = msg || (edits.length ? `저장하지 않은 변경 ${edits.length}명` : '학생마다 양호·미흡·미제출을 누른 뒤 저장해 주세요.');
+    list?.querySelectorAll('.att').forEach(row => {
+      const r = draft.get(row.dataset.id);
+      row.querySelectorAll('[data-s]').forEach(b => { const on = b.dataset.s === r.status; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.disabled = busy; });
+    });
+  };
+  load(); draw();
+  list?.addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b || busy) return; draft.get(b.closest('.att').dataset.id).status = b.dataset.s; draw(); });
+  list?.addEventListener('input', e => { if (!e.target.matches('[data-memo]') || busy) return; draft.get(e.target.closest('.att').dataset.id).memo = e.target.value; draw(); });
+  allBtn.onclick = () => { draft.forEach(r => { r.status = 'good'; }); draw(); };
+  const switchTitle = t => {
+    if (t === title) return;
+    if (dirty() && !window.confirm('저장하지 않은 숙제 기록이 있어요. 다른 숙제로 바꿀까요?')) { titleInput.value = title; return; }
+    title = t; titleInput.value = t; load(); draw();
+  };
+  titleInput.onchange = () => { const t = titleInput.value.trim(); if (t) switchTitle(t); else { titleInput.value = title; } };
+  titleInput.oninput = () => { saveBtn.disabled = !changes().length || busy || !titleInput.value.trim(); };
+  main.querySelectorAll('#htabs [data-title]').forEach(b => b.onclick = () => switchTitle(b.dataset.title));
+  dateInput.addEventListener('change', () => { if (dateInput.value) location.hash = href(dateInput.value); });
+  saveBtn.onclick = async () => {
+    const t = titleInput.value.trim(); if (t && t !== title) { title = t; }
+    const edits = changes();
+    if (busy || !edits.length || !title) return;
+    const rows = edits.map(([id, r]) => ({ class_id: cid, student_id: id, day, title, status: r.status, completed: r.status !== 'missing', ...(hasMemo ? { memo: r.memo.trim() || null } : {}) }));
+    busy = true; draw('저장 중…');
+    try {
+      const { error } = await sb.from('homework_records').upsert(rows, { onConflict: 'class_id,student_id,day,title' });
+      if (error) throw error;
+      rows.forEach(row => { const i = recs.findIndex(r => r.student_id === row.student_id && r.title === row.title); if (i >= 0) recs[i] = { ...recs[i], ...row }; else recs.push(row); cur[row.student_id] = row; });
+      if (ok()) { draw(`${rows.length}명의 숙제 검사를 저장했어요.`); const r = main.querySelector('#hlesson'); if (r) { r.classList.add('solid'); r.focus(); } }
+    } catch (e) { if (ok()) draw('저장하지 못했어요. ' + e.message); }
+    finally { busy = false; if (ok()) draw(status.textContent); }
+  };
+  const beforeUnload = e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', beforeUnload);
+  pendingEditsGuard = () => {
+    if (list?.isConnected && (busy || (dirty() && !window.confirm('저장하지 않은 숙제 기록이 있어요. 화면을 이동할까요?')))) {
+      history.replaceState(history.state, '', pageHash || href(day));
+      dateInput.value = day;
+      return false;
+    }
+    window.removeEventListener('beforeunload', beforeUnload);
+    pendingEditsGuard = null;
+    return true;
+  };
 }
 
 /* =========================================================
@@ -6303,7 +6435,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
       fetchAll(() => sb.from('enrollments').select('student_id,students(id,name,active)').eq('class_id', cid).order('student_id')),
       fetchAll(() => byDay('attendance').order('student_id')),
       fetchAll(() => byDay('homework_records').order('student_id').order('title')),
-      fetchAll(() => sb.from('rounds').select('id,round_no,tests(title)').eq('class_id', cid).eq('held_on', day).order('round_no').order('id')),
+      fetchAll(() => sb.from('rounds').select('id,round_no,test_id,tests(title)').eq('class_id', cid).eq('held_on', day).order('round_no').order('id')),
       fetchAll(() => byDay('student_learning_notes').order('student_id')),
     ]);
     if (record.error) throw record.error;
@@ -6319,7 +6451,7 @@ async function lessonsView(main, requestedClass, requestedDay) {
   const classPath = encodeURIComponent(cid);
   const savedWeek = !week && (log.week || attend.find(a => a.week)?.week);
   if (savedWeek) { const h = main.querySelector('#lesson-week'); if (h) h.innerHTML = `${weekLine(savedWeek)} <small class="num">${fmtDay(day)} (${wkDayName}) · 기록된 주차</small>`; }
-  body.addEventListener('click', e => { if (e.target.closest('#lesson-attend')) ssSet(LESSON_BACK_KEY, { cid, day, hash: pageHash }); });
+  body.addEventListener('click', e => { if (e.target.closest('#lesson-attend, #lesson-homework')) ssSet(LESSON_BACK_KEY, { cid, day, hash: pageHash }); });
   const notesById = new Map(notes.map(n => [n.student_id, n]));
   const attendanceById = new Map(attend.map(a => [a.student_id, a.status]));
   const hwIds = new Set(homework.map(h => h.student_id));
@@ -6328,8 +6460,8 @@ async function lessonsView(main, requestedClass, requestedDay) {
   const area = (label, name, value, max) => `<label class="f">${label}<textarea name="${name}" maxlength="${max}" rows="3">${esc(value || '')}</textarea></label>`;
   const save = '<div class="bar"><button class="btn sm solid">저장</button><span class="msg" role="status"></span></div>';
   body.innerHTML = `<section class="card stack"><h2>수업 진행</h2>
-    <div class="bar"><a class="btn" id="lesson-attend" href="#attend/${classPath}/${day}">출결 ${attendanceCount}/${students.length}명</a><a class="btn" href="#reports">숙제 기록 ${homeworkCount}/${students.length}명</a><a class="btn" href="#grades/${classPath}">반별 성적</a><a class="btn" href="#scan/${classPath}">OMR 채점</a></div>
-    ${rounds.length ? rounds.map(r => `<div class="bar"><b>${esc(r.tests?.title || r.round_no + '회차')}</b><a class="btn sm" href="#grades/r/${encodeURIComponent(r.id)}">성적</a><a class="btn sm" href="#scan/r/${encodeURIComponent(r.id)}">OMR</a></div>`).join('') : '<p class="help">이 날짜에 연결된 시험이 없어요.</p>'}
+    <div class="bar"><a class="btn" id="lesson-attend" href="#attend/${classPath}/${day}">출결 ${attendanceCount}/${students.length}명</a><a class="btn" id="lesson-homework" href="#homework/${classPath}/${day}">숙제 검사 ${homeworkCount}/${students.length}명</a><a class="btn" href="#grades/${classPath}">반별 성적</a><a class="btn" href="#scan/${classPath}">OMR 채점</a></div>
+    <div class="lesson-test" id="lesson-test"><span class="help" style="margin:0">시험지</span><button type="button" class="btn sm cp-btn" id="lesson-test-pick" aria-haspopup="dialog">시험지 고르기</button><span id="lesson-test-go" class="bar" style="margin:0"></span></div>
     </section>
     <section class="card stack lesson-todo" id="lesson-todo" hidden></section>
     <form class="card stack" id="lesson-log"><h2>수업 기록</h2>
@@ -6350,6 +6482,54 @@ async function lessonsView(main, requestedClass, requestedDay) {
     }).join('') || '<p class="empty">현재 수강 중인 학생이 없어요.</p>'}</section>`;
 
   todoLessonCard(body.querySelector('#lesson-todo'), cid, day);
+  // 시험지: 이 날짜 시험을 나열하지 않고 목록에서 골라요(검색). 고르면 이 반·날짜 회차로 성적·OMR을 열어요(없으면 그때 만들어요)
+  {
+    const pickBtn = body.querySelector('#lesson-test-pick'), go = body.querySelector('#lesson-test-go');
+    let testId = rounds[0]?.test_id || null, tests = null;
+    const roundOf = id => rounds.find(r => r.test_id === id);
+    const draw = () => {
+      const r = testId && roundOf(testId), t = testId && (tests?.find(x => x.id === testId) || (r && { title: r.tests?.title }));
+      pickBtn.textContent = t ? t.title || '시험지' : '시험지 고르기';
+      go.innerHTML = testId ? `<button type="button" class="btn sm" data-open="grades">성적</button><button type="button" class="btn sm" data-open="scan">OMR 채점</button><span class="help" style="margin:0">${r ? `${fmtDay(day)} ${r.round_no}회차` : '이 날짜 회차가 없으면 눌렀을 때 만들어요'}</span>`
+        : `<span class="help" style="margin:0">${rounds.length ? '' : '이 날짜에 연 시험이 없어요. 시험지를 고르면 성적·OMR로 바로 가요.'}</span>`;
+    };
+    draw();
+    go.onclick = async e => {
+      const b = e.target.closest('[data-open]'); if (!b || !testId) return;
+      b.disabled = true;
+      try { const id = roundOf(testId)?.id || await openRound(cid, testId, day); location.hash = `#${b.dataset.open}/r/${encodeURIComponent(id)}`; }
+      catch (x) { toast('시험을 열지 못했어요: ' + x.message, 4000); b.disabled = false; }
+    };
+    pickBtn.onclick = async () => {
+      if (!tests) {
+        pickBtn.disabled = true;
+        const { data, error } = await sb.from('tests').select('id,title,answers,created_at').order('created_at', { ascending: false });
+        pickBtn.disabled = false;
+        if (error) return toast('시험지 목록을 불러오지 못했어요: ' + error.message, 4000);
+        tests = data || [];
+      }
+      if (!tests.length) return toast(ME.role === 'admin' ? '등록된 시험지가 없어요. 시험지·정답에서 먼저 등록해 주세요.' : '등록된 시험지가 없어요.', 4000);
+      const today_ = new Set(rounds.map(r => r.test_id));
+      const list = [...tests].sort((a, b) => today_.has(b.id) - today_.has(a.id));
+      const veil = document.createElement('div'); veil.className = 'cp-veil';
+      veil.innerHTML = `<div class="cp-pop lesson-test-pop" role="dialog" aria-label="시험지 고르기"><div class="cp-q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" placeholder="시험지 이름 검색 (초성도 돼요)" aria-label="시험지 검색"></div><div class="cp-list" role="listbox"></div></div>`;
+      document.body.appendChild(veil);
+      const pop = veil.firstChild, q = pop.querySelector('.cp-q input'), box = pop.querySelector('.cp-list');
+      const rc = pickBtn.getBoundingClientRect(), w = Math.min(420, innerWidth - 16);
+      Object.assign(pop.style, { position: 'fixed', left: Math.max(8, Math.min(rc.left, innerWidth - w - 8)) + 'px', top: Math.min(rc.bottom + 6, innerHeight - 340) + 'px', width: w + 'px' });
+      const close = () => { veil.remove(); window.removeEventListener('hashchange', close); };
+      window.addEventListener('hashchange', close);
+      veil.onclick = e => { if (e.target === veil) close(); };
+      pop.onkeydown = e => { if (e.key === 'Escape') { close(); pickBtn.focus(); } };
+      const paint = () => {
+        const k = q.value.trim(), kc = choOf(k);
+        const hit = list.filter(t => !k || t.title.toLowerCase().includes(k.toLowerCase()) || choOf(t.title).includes(kc));
+        box.innerHTML = hit.map(t => `<button type="button" style="--bc:var(--accent)" class="cp-opt${t.id === testId ? ' on' : ''}" role="option" aria-selected="${t.id === testId}" data-id="${esc(t.id)}"><b>${esc(t.title)}</b><small class="dim"> ${(t.answers || []).length}문항${today_.has(t.id) ? ' · 이 날짜 시험' : ''}</small></button>`).join('') || '<p class="empty">찾는 시험지가 없어요.</p>';
+      };
+      q.oninput = paint; paint(); q.focus();
+      box.onclick = e => { const o = e.target.closest('[data-id]'); if (!o) return; testId = o.dataset.id; close(); draw(); go.querySelector('[data-open]')?.focus(); };
+    };
+  }
   const editors = [...body.querySelectorAll('form')].map(form => {
     const fields = () => Object.fromEntries(new FormData(form));
     let saved = fields(), saving = false;
@@ -6815,9 +6995,18 @@ const TOURS = [
     { go: 'lessons/{c}', el: ['#lesson-class'], t: '반 고르기', d: '담당 반 중에서 골라요. 지점별 색으로 구분돼요.' },
     { go: 'lessons/{c}', el: ['#lesson-day'], t: '수업 날짜', d: '달력에 "○○ 윈터스쿨 N주차"처럼 수업이 표시돼요. 그날을 눌러요.' },
     { go: 'lessons/{c}', el: ['#lesson-body .card .bar', '#lesson-body'], t: '수업 진행 현황', d: '출결·숙제를 몇 명 기록했는지 보이고, 버튼으로 출결·반별 성적·OMR 채점 화면에 바로 가요.', try: '출결에서 저장한 뒤 \'수업 관리로 돌아가기\'나 뒤로가기를 누르면 이 반·날짜로 돌아와요.' },
+    { go: 'lessons/{c}', el: ['#lesson-test-pick'], t: '시험지 고르기', d: '시험지 목록에서 검색해 고르면 이 반·날짜 회차의 성적·OMR 채점으로 바로 가요. 회차가 없으면 그때 만들어요.', opt: true },
     { go: 'lessons/{c}', el: ['#lesson-todo'], t: '이 수업 할 일', d: '이 반·날짜의 할 일 진행률이에요. 즐겨찾기를 누르면 할 일이 바로 생기고, 출결 저장·숙제 기록·채점·문자 발송이 끝나면 자동으로 체크돼요.', opt: 1 },
     { go: 'lessons/{c}', el: ['#lesson-log'], t: '수업 기록', d: '배운 내용·다음 과제·공지를 적고 저장해요. 수업 리포트에 쓰여요.', try: '저장하지 않고 다른 화면으로 가면 한 번 물어봐요.' },
     { go: 'lessons/{c}', el: ['#lesson-body details', '#lesson-body section:last-child'], t: '학생별 피드백과 목표', d: '학생 이름을 눌러 펼치고 피드백·목표·목표 이행을 적어요. 학생마다 따로 저장돼요.', opt: true },
+  ]},
+  { id: 'homework', icon: 'sheet', title: '숙제 검사', desc: '출결처럼 학생마다 양호·미흡·미제출을 눌러 한 번에 저장해요.', steps: [
+    { go: 'homework', el: [R('homework')], t: '숙제 검사', d: '수업마다 숙제를 검사해 기록해요. 리포트·월말 평가의 숙제 이행도에 쓰여요.' },
+    { go: 'homework', el: ['.cls-tile', '.lock'], t: '반 고르기', d: '담당 반 카드를 눌러요. 수업 관리의 \'숙제 검사\' 버튼으로 들어오면 그 반·날짜가 바로 열려요.' },
+    { go: 'homework/{c}', el: ['#htitle'], t: '숙제 이름', d: '지난 수업 기록의 \'다음 과제\' 첫 줄이 미리 들어가요. 그날 숙제가 여러 개면 위 버튼으로 바꿔요.' },
+    { go: 'homework/{c}', el: ['#hall'], t: '모두 양호', d: '대부분 해 왔으면 "모두 양호"를 누르고 미흡·미제출만 바꾸면 빨라요.' },
+    { go: 'homework/{c}', el: ['.att-list', '.att'], t: '학생별 상태', d: '양호·미흡·미제출을 눌러요.', opt: true },
+    { go: 'homework/{c}', el: ['#hsave'], t: '저장', d: '저장해야 반영되고, 할 일의 \'숙제 검사\'가 자동으로 체크돼요.' },
   ]},
   { id: 'attend', icon: 'clock', title: '출결 체크', desc: '주차를 고르고 한 번에 체크한 뒤 저장해요.', steps: [
     { go: 'attend', el: [R('attend')], t: '출결', d: '수업마다 출석·지각·결석을 기록해요.' },
