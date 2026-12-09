@@ -3746,7 +3746,7 @@ body>div[style*="visibility: hidden"]{line-height:normal;letter-spacing:normal;f
 .shot.m .shot-bar{grid-template-columns:150px 1fr 56px;font-size:17px}.shot.m .shot-ban{flex-direction:column;align-items:flex-start;gap:10px}
 .shot-dlg .shot-lay{display:flex;gap:6px;min-width:0}.shot-dlg .shot-lay .btn{flex:1;justify-content:center}
 .shot-dlg{max-height:calc(100dvh - 32px);overflow:auto}.shot-dlg .shot-pv{max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#eef2f7;-webkit-overflow-scrolling:touch}.shot-dlg .shot-pv img{display:block;width:100%;height:auto;-webkit-touch-callout:default;user-select:auto}
-.shot-dlg .shot-opts{display:grid;gap:8px}.shot-dlg .shot-opts button{justify-content:flex-start;text-align:left;display:grid;gap:2px;padding:12px 14px;height:auto}.shot-dlg .shot-opts small{opacity:.7;font-size:12.5px}`;
+.shot-dlg{grid-template-columns:minmax(0,1fr)}.shot-dlg .shot-opts{display:grid;gap:8px;min-width:0}.shot-dlg .shot-opts button{justify-content:flex-start;justify-items:start;text-align:left;display:grid;gap:2px;padding:12px 14px;height:auto;min-width:0;white-space:normal}.shot-dlg .shot-opts small{opacity:.7;font-size:12.5px}`;
 const pad2 = v => String(v).padStart(2, '0');
 const shotDate = s => { if (!s) return ''; const [y, m, d] = String(s).slice(0, 10).split('-'); return `${y}.${pad2(+m)}.${pad2(+d)}`; };
 const IS_KAKAO = /KAKAOTALK/i.test(navigator.userAgent);
@@ -3797,8 +3797,9 @@ const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmtScore(Math.abs(v));
 
 /* 그린 다음 저장 창 띄우기 */
 /* 그리기: layout 'm' = 휴대폰용 세로형(폭 640, 한 줄로 쌓기), 'w' = 가로형(폭 1200) */
+const shotCss = () => { if (!document.getElementById('shot-css')) { const s = document.createElement('style'); s.id = 'shot-css'; s.textContent = SHOT_CSS; document.head.appendChild(s); } };
 async function shotRender(html, layout) {
-  if (!document.getElementById('shot-css')) { const s = document.createElement('style'); s.id = 'shot-css'; s.textContent = SHOT_CSS; document.head.appendChild(s); }
+  shotCss();
   const host = document.createElement('div'); host.className = 'shot-host'; host.setAttribute('aria-hidden', 'true'); host.innerHTML = html;
   host.firstElementChild.classList.toggle('m', layout === 'm');
   document.body.appendChild(host);
@@ -3966,14 +3967,15 @@ function shotWeakCard(d, x, L) {
 }
 /* 성적표 링크의 '사진으로 다운로드': 세 가지 중 고르기 */
 function reportShotMenu(btn, d) {
+  shotCss();
   const x = reportShotData(d);
   let lessonP;
   const lesson = () => lessonP ||= sb.rpc('get_report_lesson', { t: REPORT_TOKEN }).then(r => r.data && !r.error ? r.data
     : sb.rpc('get_report_extra', { t: REPORT_TOKEN }).then(e => ({ lesson: e.data ? { week: e.data.week, learned: e.data.learned } : null }), () => ({})), () => ({}));
   const opts = [
-    ['score', '주간 성적표', '점수·반 평균·석차, 문항별 정오표, 오답 분석, 점수 추이', !d.absent],
-    ['learn', '개인 학습 리포트', '출결·숙제, 오늘의 학습 진단, 학습 목표, 선생님 피드백', true],
-    ['weak', '개인별 약점 집중 복습', x.wrong.length ? '약한 단원과 다시 풀 오답 문항, 학습 점검' : '틀린 문항이 없어서 만들 수 없어요', x.wrong.length > 0]];
+    ['score', '주간 성적표', '점수·석차·오답 분석', !d.absent],
+    ['learn', '개인 학습 리포트', '출결·숙제·학습 목표', true],
+    ['weak', '개인별 약점 집중 복습', x.wrong.length ? '약한 단원 복습' : '틀린 문항이 없어요', x.wrong.length > 0]];
   const v = document.createElement('div'); v.className = 'modal-veil';
   v.innerHTML = `<div class="modal shot-dlg" style="width:min(440px,100%)" role="dialog" aria-modal="true" aria-label="사진으로 다운로드"><h3>사진으로 다운로드</h3><p style="margin:0">어떤 리포트를 사진 한 장으로 저장할까요?</p>
     <div class="shot-opts">${opts.map(([k, l, s, ok]) => `<button type="button" class="btn" data-k="${k}"${ok ? '' : ' disabled'}><b>${l}</b><small>${s}</small></button>`).join('')}</div>
