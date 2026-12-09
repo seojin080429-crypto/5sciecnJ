@@ -3435,6 +3435,15 @@ const hwSt = h => h.status || (h.completed ? 'good' : 'missing');
 const CLINIC_VOTE_TOKEN = (new URLSearchParams(location.search).get('clinic') || '').match(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] || '';
 const clinicVoteUrl = token => PUBLIC_BASE + '?clinic=' + encodeURIComponent(token);
 
+/* 클리닉 시간 눈금: 시작, 그 뒤 정각·30분, 끝 (끝 시각이 없으면 시작부터 4시간) */
+const hmMin = s => { const [h, m] = String(s || '').split(':').map(Number); return h * 60 + (m || 0); };
+const minHm = n => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+function clinicTicks(start, end) {
+  const a = hmMin(start), b = end ? hmMin(end) : a + 240, out = [a];
+  for (let t = Math.floor(a / 30) * 30 + 30; t < b; t += 30) out.push(t);
+  if (b > a) out.push(b);
+  return out.map(minHm);
+}
 async function clinicVotePage() {
   document.title = '클리닉 참여 투표 · 5CIENCE';
   app.innerHTML = '<div class="boot">투표를 불러오는 중…</div>';
@@ -3443,27 +3452,54 @@ async function clinicVotePage() {
     app.innerHTML = '<main class="rp-in"><p class="empty">투표 링크를 열 수 없어요. 날짜가 지났거나 링크가 바뀌었는지 확인해 주세요.</p></main>';
     return;
   }
-  const options = data.slots.map(slot => `<label class="cv-opt"><input name="slot" type="radio" value="${esc(slot.id)}"${slot.id === data.session ? ' checked' : ''}><span><b class="num">${esc(slot.start + (slot.end ? ' ~ ' + slot.end : ''))}</b><small>${esc([slot.name, slot.place].filter(Boolean).join(' · '))}</small></span></label>`).join('');
+  const one = data.slots.length === 1, cur = data.session || (one && !data.answered ? data.slots[0].id : '');
+  const options = data.slots.map(slot => `<label class="cv-opt"><input name="slot" type="radio" value="${esc(slot.id)}"${slot.id === cur ? ' checked' : ''}><span><b class="num">${esc(slot.start + (slot.end ? ' ~ ' + slot.end : ''))}</b><small>${esc([slot.name, slot.place].filter(Boolean).join(' · '))}</small></span></label>`).join('');
   const [, vm, vd] = String(data.day).split('-');
   app.innerHTML = `<style>#clinic-vote fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}#clinic-vote legend{font-weight:600;margin-bottom:8px}
     .cv-opt{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line,#c9dff0);border-radius:7px;cursor:pointer}
     .cv-opt:has(input:checked){border-color:var(--accent,#006ddd);box-shadow:0 0 0 1px var(--accent,#006ddd)}.cv-opt span{display:grid;gap:2px}.cv-opt small{opacity:.75}
+    .cv-note{margin:0;padding:12px 14px;border-radius:7px;background:color-mix(in srgb,var(--accent,#006ddd) 9%,transparent);font-size:14px;line-height:1.6}
+    .cv-time{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end}.cv-time .f{margin:0}.cv-time span{padding-bottom:12px}
     #clinic-vote .btn.solid{justify-content:center}</style>
     <div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<form class="card stack" id="clinic-vote" style="margin-top:16px">
     <h1>클리닉 참여 투표</h1><p>${esc(data.class_name)} · ${+vm}월 ${+vd}일(${wdOf(data.day)})</p>
-    <fieldset><legend>참여할 시간대를 하나 골라 주세요</legend>${options}
+    <p class="cv-note">이 투표는 클리닉에 올 학생 수를 미리 알아 두려는 거예요. 투표를 못 했거나, 고른 시간보다 더 오래 있거나 먼저 가도 괜찮아요.</p>
+    <fieldset><legend>${one ? '클리닉 시간' : '참여할 클리닉을 골라 주세요'}</legend>${options}
     <label class="cv-opt"><input name="slot" type="radio" value="none"${data.answered && !data.session ? ' checked' : ''}><span><b>참여하지 않아요</b></span></label></fieldset>
+    <div data-time class="stack" hidden><b>언제부터 언제까지 있을 건가요? <small class="help">30분 단위</small></b>
+      <div class="cv-time"><label class="f">오는 시각<select name="from"></select></label><span>~</span><label class="f">가는 시각<select name="to"></select></label></div></div>
     <button class="btn solid">응답 저장</button><p class="msg" role="status">${data.answered ? '이미 응답했어요. 여기서 바꿀 수 있어요.' : ''}</p>
     </form></div></div>`;
-  const form = app.querySelector('form');
+  const form = app.querySelector('form'), box = form.querySelector('[data-time]'), fromSel = form.from, toSel = form.to;
+  let saved = { slot: data.session, from: data.from, to: data.to };
+  const slotOf = () => data.slots.find(s => s.id === new FormData(form).get('slot'));
+  const fillTo = keep => {
+    const s = slotOf(); if (!s) return;
+    const ticks = clinicTicks(s.start, s.end).filter(x => x > fromSel.value), want = keep || toSel.value;
+    toSel.innerHTML = ticks.map(x => `<option${x === want ? ' selected' : ''}>${x}</option>`).join('');
+    if (!ticks.includes(want)) toSel.value = ticks[ticks.length - 1];
+  };
+  const drawTime = () => {
+    const s = slotOf(); box.hidden = !s; if (!s) return;
+    const ticks = clinicTicks(s.start, s.end), mine = saved.slot === s.id;
+    const f = mine && ticks.includes(saved.from) ? saved.from : ticks[0];
+    fromSel.innerHTML = ticks.slice(0, -1).map(x => `<option${x === f ? ' selected' : ''}>${x}</option>`).join('');
+    fillTo(mine && saved.to ? saved.to : ticks[ticks.length - 1]);
+  };
+  form.addEventListener('change', e => { if (e.target.name === 'slot') drawTime(); if (e.target.name === 'from') fillTo(); });
+  drawTime();
   form.onsubmit = async event => {
     event.preventDefault();
     const slot = new FormData(form).get('slot'), status = form.querySelector('[role="status"]'), btn = form.querySelector('button');
-    if (!slot) { status.textContent = '참여 시간 또는 불참을 골라 주세요.'; return; }
+    if (!slot) { status.textContent = '참여할 시간 또는 불참을 골라 주세요.'; return; }
+    const none = slot === 'none', args = { t: CLINIC_VOTE_TOKEN, slot: none ? null : slot, from_t: none ? null : fromSel.value, to_t: none ? null : toSel.value };
     btn.disabled = true;
     try {
-      const result = await sb.rpc('submit_clinic_vote', { t: CLINIC_VOTE_TOKEN, slot: slot === 'none' ? null : slot });
-      status.textContent = result.data && !result.error ? '응답을 저장했어요.' : '응답을 저장하지 못했어요. 링크와 일정을 확인해 주세요.';
+      let result = await sb.rpc('submit_clinic_vote', args);
+      if (result.error && /PGRST202|function/i.test(result.error.code + result.error.message)) result = await sb.rpc('submit_clinic_vote', { t: args.t, slot: args.slot });   // DB 034 적용 전
+      const ok = result.data && !result.error;
+      if (ok) saved = { slot: args.slot, from: args.from_t, to: args.to_t };
+      status.textContent = ok ? (none ? '불참으로 저장했어요.' : `${args.from_t} ~ ${args.to_t} 참여로 저장했어요. 바뀌면 다시 골라 주세요.`) : '응답을 저장하지 못했어요. 링크와 일정을 확인해 주세요.';
     } catch { status.textContent = '서버에 연결하지 못했어요. 다시 시도해 주세요.'; }
     finally { btn.disabled = false; }
   };
@@ -5378,8 +5414,8 @@ async function clinicView(main) {
     const head = cid => `[${[branchTag(cid), CLASSES.find(c => c.id === cid)?.name].filter(Boolean).join('] [')}]`;
     /* 학생·학부모에게 보내는 투표 문자 (선생님 번호는 넣지 않아요) */
     const voteText = (cid, date, slots, name, token) => [`${head(cid)} 클리닉 참여 투표`, '',
-      `${name} 학생, ${dayLabel(date)} 클리닉에 참여할 시간을 골라 주세요.`, ...slots.map(s => `- ${slotLine(s)}`), '',
-      '▶ 투표하기', clinicVoteUrl(token), '', '참여하지 않으면 링크에서 \'참여하지 않아요\'를 골라 주세요. 응답은 링크에서 다시 바꿀 수 있어요.'].join('\n');
+      `${name} 학생, ${dayLabel(date)} 클리닉에 언제부터 언제까지 있을지 30분 단위로 골라 주세요.`, ...slots.map(s => `- ${slotLine(s)}`), '',
+      '▶ 투표하기', clinicVoteUrl(token), '', '클리닉 예상 인원을 알기 위한 투표예요. 투표를 못 했거나 고른 시간보다 더 있거나 먼저 가도 괜찮아요. 참여하지 않으면 \'참여하지 않아요\'를 골라 주세요.'].join('\n');
     const sendSms = async (msgs, extra = {}) => {   // msgs: [{ ref, to, text, subject }]
       const mcfg = await loadMsgSettings().catch(() => ({ server: MSG_SERVER, tpl: {} }));
       const h = await msgHealth(mcfg);
@@ -5478,7 +5514,21 @@ async function clinicView(main) {
         declined = Array(counts.declined).fill(''); none = Array(counts.invited - counts.answered).fill('');
       }
       const names = a => roster && a.length ? ` (${a.join(', ')})` : '';
-      const summary = [`${head(cid)} ${dayLabel(date)} 클리닉 참여 예상`, ...slots.map(s => `- ${slotLine(s)}: ${by.get(s.id).length}명${names(by.get(s.id))}`),
+      /* 30분 칸마다 그 시간에 있을 학생 수. 고른 시각이 없으면(034 전 응답) 시간대 전체로 봐요 */
+      const rangeOf = (r, sl) => [r.from_time || hm(sl.start_time), r.to_time || hm(sl.end_time) || clinicTicks(hm(sl.start_time)).at(-1)];
+      const slotBlock = sl => {
+        const who = roster ? roster.filter(r => r.session_id === sl.id) : [];
+        const lines = [`■ ${slotLine(sl)} · ${by.get(sl.id).length}명`];
+        if (!roster || !who.length) return lines;
+        const ticks = clinicTicks(hm(sl.start_time), hm(sl.end_time));
+        for (let k = 0; k < ticks.length - 1; k++) {
+          const n = who.filter(r => { const [f, t] = rangeOf(r, sl); return f <= ticks[k] && t >= ticks[k + 1]; }).length;
+          lines.push(`  ${ticks[k]}~${ticks[k + 1]} ${n}명`);
+        }
+        lines.push(`  학생: ${who.map(r => { const [f, t] = rangeOf(r, sl); return `${r.name} ${f}~${t}`; }).join(', ')}`);
+        return lines;
+      };
+      const summary = [`${head(cid)} ${dayLabel(date)} 클리닉 참여 예상`, ...slots.flatMap(slotBlock),
         `불참 ${declined.length}명${names(declined)}`, `미응답 ${none.length}명${names(none)}`].join('\n');
       output.innerHTML = invited ? `<pre class="phone-msg cln-pv">${esc(summary)}</pre><div class="bar"><button class="btn sm" data-copy-summary>조교 공유용 문구 복사</button></div><div data-ta class="stack"></div>`
         : '<p class="empty">아직 투표 링크를 만들거나 보내지 않았어요.</p>';
