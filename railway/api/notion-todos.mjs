@@ -116,6 +116,7 @@ export function makeNotionSync({ db, token, page, fetchImpl = fetch, log = conso
     const props = { ...rest };
     if (cur?.properties?.['자동 체크']) props['자동 체크'] = null;   // '자동 체크' 칸은 '분야'로 바뀌었어요
     await call('PATCH', `/databases/${id}`, { properties: props });
+    if (cur?.properties && !cur.properties['분야']) await db.query(`update ops.todo_notion set synced_at = '-infinity'`);   // 새 칸을 채우려고 한 번 다시 보내요
     checked = id;
   }
 
