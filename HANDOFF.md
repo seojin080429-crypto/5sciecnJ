@@ -185,3 +185,4 @@
 - 릴리스: .github/workflows/bank-release.yml (prerelease bank-v<버전>, latest.json을 bank-latest에 덮어씀). 버전은 bank/src-tauri/tauri.conf.json·Cargo.toml·package.json, 바뀐 점 bank/CHANGELOG.md.
 - 검증: 가짜 Supabase·가짜 AI 응답·Playwright로 PDF 12문항 자동 칸→타이핑→빨강/노랑 검수→고침 적용→확인 끝(HWPX·Drive 올리기 호출)→찾기·담기→시험지 HWPX(rhwp 4쪽·python-hwpx 열림)→시험지 등록→변형(-V1)→오답노트→교재 꺼내기→HWPX 옮기기(24문단 문제)를 라이트·다크에서 확인. PGlite로 046~048 두 번 적용·코드·get_bank_note(사설·확인 전 제외) 확인. cargo check(bank·desktop) 통과(Linux, Windows 전용 코드는 Actions 빌드로 확인).
 - 미확인: 실제 Gemini/Codex/Claude CLI 출력 형식(특히 Gemini @파일 그림 첨부), Gemini 그림 모델 이름(기본 gemini-3.1-flash-image, 설정에서 변경), 실제 한글 프로그램에서 수식·그림 모양, 실제 HWP 변환, 운영 DB 권한.
+- 릴리스 완료(12-10): bank-v0.2.1 (설치 파일 5CIENCE-Bank_0.2.1_x64-setup.exe, prerelease), bank-latest/latest.json 갱신, 운영실 releases/latest는 그대로 v0.1.74. productName은 영어(5CIENCE-Bank)여야 해요: 한글 이름이면 GitHub가 파일 이름을 바꿔 latest.json이 안 올라가요(0.2.0이 그랬음, 0.2.0 릴리스는 쓰지 않음). DB 047·048 Railway 적용 확인(17:48 UTC).
