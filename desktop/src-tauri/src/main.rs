@@ -112,6 +112,12 @@ async fn drive_file_text(drive: State<'_, Drive>, jwt: String, file_id: String) 
     drive.file_text(&jwt, &file_id).await
 }
 
+/// 문제은행: 시험지·해설 파일 원본을 화면으로 (자르기용)
+#[tauri::command]
+async fn drive_file_bytes(drive: State<'_, Drive>, jwt: String, file_id: String) -> Result<drive::FileBytes, DriveError> {
+    drive.file_bytes(&jwt, &file_id).await
+}
+
 #[tauri::command]
 async fn drive_disconnect(drive: State<'_, Drive>, jwt: String) -> Result<(), DriveError> {
     drive.disconnect(&jwt).await
@@ -225,6 +231,7 @@ fn main() {
             drive_share,
             drive_disconnect,
             drive_file_text,
+            drive_file_bytes,
             app_update_check,
             app_update_install,
             app_version,

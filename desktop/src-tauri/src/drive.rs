@@ -227,6 +227,14 @@ pub struct FileText {
     pub text: String,
 }
 
+/// 문제은행 자르기용으로 내려받은 파일 (PDF·그림 원본, base64)
+#[derive(Serialize, Clone, Debug)]
+pub struct FileBytes {
+    pub name: String,
+    pub mime_type: String,
+    pub data: String,
+}
+
 /// 정답 찾기로 내려받을 파일 최대 크기
 pub const MAX_TEXT_FILE: u64 = 60 * 1024 * 1024;
 
@@ -1204,6 +1212,53 @@ impl Drive {
             .map_err(|_| DriveError::new("read", "파일을 읽지 못했어요."))?
             .map_err(|e| DriveError::new("read", e))?;
         Ok(FileText { name, mime_type: mime, text })
+    }
+
+    /// 문제은행: 시험지·해설 PDF(또는 그림)를 그대로 내려받아 화면이 쪽 그림으로 그려요.
+    /// Google 문서는 PDF로 바꿔 받아요. 한글(HWP)은 화면에서 그릴 수 없어 막아요.
+    pub async fn file_bytes(&self, jwt: &str, file_id: &str) -> R<FileBytes> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
+        if !valid_file_id(file_id) {
+            return Err(DriveError::new("input", "Drive 파일 주소가 올바르지 않아요."));
+        }
+        let tok = self.access_token(&uid).await?;
+        let r = self
+            .http
+            .get(format!("{}/files/{}", self.ep.drive, file_id))
+            .query(&[("fields", "id,name,mimeType,size,trashed"), ("supportsAllDrives", "true")])
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .map_err(|_| DriveError::network())?;
+        if !r.status().is_success() {
+            return Err(DriveError::new("notfound", "Drive에서 파일을 찾지 못했어요. 지워졌거나 이 Google 계정에 권한이 없어요."));
+        }
+        let m: FileMeta = r.json().await.map_err(|_| DriveError::network())?;
+        let name = m.name.unwrap_or_default();
+        let mime = m.mime_type.unwrap_or_default();
+        if m.size.and_then(|s| s.parse::<u64>().ok()).unwrap_or(0) > MAX_TEXT_FILE {
+            return Err(DriveError::new("toolarge", "파일이 너무 커요(60MB 넘음)."));
+        }
+        let gdoc = mime.starts_with("application/vnd.google-apps.");
+        if !(gdoc || mime == "application/pdf" || mime.starts_with("image/")) {
+            return Err(DriveError::new("type", "PDF·그림 파일만 자를 수 있어요. 한글 파일은 한글에서 PDF로 저장해 올려 주세요."));
+        }
+        let req = if gdoc {
+            self.http.get(format!("{}/files/{}/export", self.ep.drive, file_id)).query(&[("mimeType", "application/pdf")])
+        } else {
+            self.http.get(format!("{}/files/{}", self.ep.drive, file_id)).query(&[("alt", "media"), ("supportsAllDrives", "true")])
+        };
+        let resp = req.bearer_auth(&tok).timeout(Duration::from_secs(120)).send().await.map_err(|_| DriveError::network())?;
+        if !resp.status().is_success() {
+            return Err(DriveError::new("download", "Drive에서 파일을 내려받지 못했어요."));
+        }
+        let bytes = resp.bytes().await.map_err(|_| DriveError::network())?;
+        if bytes.len() as u64 > MAX_TEXT_FILE {
+            return Err(DriveError::new("toolarge", "파일이 너무 커요(60MB 넘음)."));
+        }
+        let out_mime = if gdoc { "application/pdf".to_string() } else { mime };
+        Ok(FileBytes { name, mime_type: out_mime, data: base64::engine::general_purpose::STANDARD.encode(&bytes) })
     }
 
     /// 연결 끊기: 이 PC의 갱신 토큰을 지우고 Google에 폐기를 요청해요.

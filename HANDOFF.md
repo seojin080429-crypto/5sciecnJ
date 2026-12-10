@@ -168,3 +168,11 @@
 - 과목·단원: '단원 JSON 받기'(전체)·과목별 'JSON'. 형식은 index.html curExportJson/curSubjectJson.
 - 통계 반영: qUnitsOf/unitTally/isWeakUnit 공용 함수. 성적표(?r) 문항 단원·자주 틀리는 단원, 사진 카드 3종, 월간 리포트(?m)·월간 사진, 직원 리포트 단원 통계(판단 열)·오답률 TOP5, 노션 동기화 단원 글자.
 - 테스트: node로 aiUnitsCheck·집계 단위 테스트, PGlite로 044 적용·재실행·트리거·삭제 cascade, Playwright(가짜 Supabase)로 편집기 태그·AI 가져오기 오류/미리보기/저장 내용(정답 안 바뀜)·단원 JSON 다운로드, 라이트/다크, ?r 성적표 복수 단원 표시. 운영 로그인 계정 실사용·390px·월간 리포트 화면은 미확인.
+
+## 문제은행 · 시험지 작업장 (Claude, 2026-12-10, v0.1.74, DB 046)
+- 메뉴 #bank(문제은행), #bank/cut(문제 자르기), #exam(시험지 작업장). 관리자 전용(NAV). 코드는 index.html의 '문제은행 (#bank) · 시험지 작업장 (#exam)' 블록과 CSS '문제은행 · 시험지 작업장'.
+- 046_question_bank.sql: bank_questions(그림 data URL, w_mm·h_mm, num_box, sol_img, body_text, source·source_q·source_test_id·material_id 등), tests.bank_items. 목록은 그림 없이 BANK_COLS로 받고 그림은 bankImgs()로 20개씩 따로 받아요.
+- Rust 명령 drive_file_bytes(자료실 선생님만, PDF·그림·Google 문서→PDF, 60MB 한도)를 추가했어요. 자르기 화면의 '자료 목록에서 열기'가 써요.
+- 자동 인식(bankDetect): pdf.js 글자 위치에서 줄 맨 앞 번호를 찾고, 1씩 이어지는 가장 긴 번호 줄을 문항으로 봐요. 2단이면 가운데 세로줄을 빼고 왼쪽 단 글자 끝까지 잘라요. 자르기는 mm당 7화소(≈178dpi), 같은 번호 칸 여러 개는 위아래로 이어 붙여요.
+- 인쇄는 A4 mm 배치(examPages) + body.bank-printing 인쇄 CSS. 인쇄 창의 'PDF로 저장'으로 PDF를 받아요.
+- 검증: 가짜 Supabase·Playwright로 가상 2단 영어 시험지(12문항)·해설 PDF에서 자동 인식 12/12, 정답·단원 연결, 해설 붙이기, 사진 수동 칸, 작업장 담기·배점·미리보기·PDF 출력(4쪽), 시험지 등록을 라이트·다크에서 확인. Rust는 이 환경에 GTK가 없어 cargo check를 못 했고 Actions 빌드로 확인해요. 실제 한글 시험지 PDF, 운영 DB 권한, 390px 화면은 미확인.
