@@ -1,0 +1,231 @@
+// 한글(HWPX) 파일 만들기·읽기. HWPX = XML 묶음(zip). 의존: hwpx-skel.js(HWPX_SKEL), eqdata.js+eqmeasure.js(EqM)
+// 문제 내용 형식(typed): { stem:"본문 $수식$ [[그림1]]\n둘째 줄", choices:["..",..], answer:"3", explain:"..", figs:[{w_mm,h_mm}] }
+//   - $...$ 안은 한글 수식 스크립트(예: {1} over {2} mv ^{2}), [[그림N]] = figs[N-1]
+const Hwpx = (() => {
+  const enc = new TextEncoder();
+  const MM = 7200 / 25.4; // HWPUNIT per mm
+
+  // ---------- zip (저장 방식, 압축 없음) ----------
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(files) { // [{name, data:Uint8Array}]
+    const parts = [], central = []; let off = 0;
+    for (const f of files) {
+      const nm = enc.encode(f.name), d = f.data, crc = crc32(d);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true);
+      h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), nm, d);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true);
+      c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), nm);
+      off += 30 + nm.length + d.length;
+    }
+    const cs = central.reduce((a, b) => a + b.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+    const all = [...parts, ...central, new Uint8Array(e.buffer)], out = new Uint8Array(all.reduce((a, b) => a + b.length, 0));
+    let p = 0; for (const a of all) { out.set(a, p); p += a.length; } return out;
+  }
+  async function unzip(bytes) { // → {name: Uint8Array}
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let eo = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eo = i; break; }
+    if (eo < 0) throw new Error('한글(HWPX) 파일이 아니에요');
+    const n = dv.getUint16(eo + 10, true); let p = dv.getUint32(eo + 16, true); const out = {}; const dec = new TextDecoder();
+    for (let k = 0; k < n; k++) {
+      const meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+      const name = dec.decode(bytes.subarray(p + 46, p + 46 + nl));
+      const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = bytes.subarray(ds, ds + csz);
+      out[name] = meth === 0 ? raw : await inflate(raw);
+      p += 46 + nl + xl + cl;
+    }
+    return out;
+  }
+  async function inflate(raw) {
+    const s = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+
+  // ---------- 쓰기 ----------
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  let idc = 1;
+  const nid = () => String(1000000000 + ((Date.now() % 100000) * 1000 + (idc++ % 1000)));
+  // 글자 모양: 0 보통, 7 굵게, 8 작은 회색(코드), 9 큰 굵게(제목)
+  function header() {
+    let h = HWPX_SKEL.header;
+    const m = h.match(/<hh:charPr id="0"[\s\S]*?<\/hh:charPr>/)[0];
+    const mk = (id, f) => f(m.replace('id="0"', `id="${id}"`));
+    const bold = s => s.replace('<hh:underline', '<hh:bold/><hh:underline');
+    const extra = [
+      mk(7, bold),
+      mk(8, s => s.replace('height="1000"', 'height="800"').replace('textColor="#000000"', 'textColor="#666666"')),
+      mk(9, s => bold(s.replace('height="1000"', 'height="1400"'))),
+    ].join('');
+    h = h.replace(/<hh:charProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:charProperties>/, (_, n, body) => `<hh:charProperties itemCnt="${+n + 3}">${body}${extra}</hh:charProperties>`);
+    const pm = h.match(/<hh:paraPr id="0"[\s\S]*?<\/hh:paraPr>/)[0];
+    const pc = pm.replace('id="0"', 'id="20"').replace('horizontal="JUSTIFY"', 'horizontal="CENTER"');
+    // 21: 보기용 내어쓰기(왼쪽 여백 2글자)
+    const pi = pm.replace('id="0"', 'id="21"').replace(/<hc:left value="0"/g, '<hc:left value="1000"').replace(/<hc:intent value="0"/g, '<hc:intent value="-1000"');
+    h = h.replace(/<hh:paraProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:paraProperties>/, (_, n, body) => `<hh:paraProperties itemCnt="${+n + 2}">${body}${pc}${pi}</hh:paraProperties>`);
+    return h;
+  }
+  const PARA = { LEFT: 0, CENTER: 20, CHOICE: 21 };
+  function runXml(r, imgs) {
+    if (r.eq != null) {
+      const s = String(r.eq).trim(); let m;
+      try { m = EqM.measure(s); } catch (e) { m = { width: Math.max(600, s.length * 500), height: 1100, baseLine: 86 }; }
+      const id = nid();
+      return `<hp:run charPrIDRef="0"><hp:equation id="${id}" zOrder="0" numberingType="EQUATION" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" version="Equation Version 60" baseLine="${m.baseLine}" textColor="#000000" baseUnit="1000" lineMode="CHAR" font="HancomEQN"><hp:sz width="${Math.round(m.width * 1000 / 1100)}" widthRelTo="ABSOLUTE" height="${Math.round(m.height * 1000 / 1100)}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="56" right="56" top="0" bottom="0"/><hp:shapeComment>수식입니다.</hp:shapeComment><hp:script>${esc(s)}</hp:script></hp:equation></hp:run>`;
+    }
+    if (r.img != null) {
+      const im = imgs.get(r.img); if (!im) return '';
+      const w = Math.max(1, Math.round((r.w_mm || 40) * MM)), h = Math.max(1, Math.round((r.h_mm || 30) * MM)), id = nid();
+      return `<hp:run charPrIDRef="0"><hp:pic id="${id}" zOrder="1" numberingType="PICTURE" textWrap="SQUARE" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${id}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="${w}" height="${h}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="${w >> 1}" centerY="${h >> 1}" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${w}" y="0"/><hc:pt2 x="${w}" y="${h}"/><hc:pt3 x="0" y="${h}"/></hp:imgRect><hp:imgClip left="0" right="${w}" top="0" bottom="${h}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${w}" dimheight="${h}"/><hc:img binaryItemIDRef="${im.id}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/><hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment/></hp:pic></hp:run>`;
+    }
+    const cp = r.code ? 8 : r.title ? 9 : r.b ? 7 : 0;
+    return `<hp:run charPrIDRef="${cp}"><hp:t>${esc(r.t || '')}</hp:t></hp:run>`;
+  }
+  // doc = { cols:1|2, paras:[{runs:[{t,b,code,title}|{eq}|{img:key,w_mm,h_mm}], align:'CENTER'|'CHOICE', pageBreak, colBreak}], images:{key:{bytes,ext}} }
+  function build(doc) {
+    const imgs = new Map(); const bins = [];
+    let bi = 1;
+    for (const [k, v] of Object.entries(doc.images || {})) {
+      const ext = (v.ext || 'png').toLowerCase().replace('jpeg', 'jpg'), id = 'BIN' + String(bi++).padStart(4, '0');
+      imgs.set(k, { id, ext }); bins.push({ id, ext, bytes: v.bytes });
+    }
+    const paras = doc.paras || [];
+    let body = '', text = [];
+    paras.forEach((p, i) => {
+      const runs = (p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>';
+      const pid = PARA[p.align] || 0;
+      if (i === 0) {
+        const col = doc.cols === 2 ? '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="2" sameSz="1" sameGap="2268"><hp:colLine type="SOLID" width="0.12 mm" color="#000000"/></hp:colPr></hp:ctrl>' : '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>';
+        body += HWPX_SKEL.secHead.replace(/^[\s\S]*?(<hp:p )/, '$1').replace('paraPrIDRef="0"', `paraPrIDRef="${pid}"`) + col + '</hp:run>' + runs + '</hp:p>';
+      } else body += `<hp:p id="${nid()}" paraPrIDRef="${pid}" styleIDRef="0" pageBreak="${p.pageBreak ? 1 : 0}" columnBreak="${p.colBreak ? 1 : 0}" merged="0">${runs}</hp:p>`;
+      text.push((p.runs || []).map(r => r.t || (r.eq != null ? r.eq : '')).join(''));
+    });
+    if (!paras.length) body += HWPX_SKEL.secHead.replace(/^[\s\S]*?(<hp:p )/, '$1') + '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run><hp:run charPrIDRef="0"><hp:t/></hp:run></hp:p>';
+    const secOpen = HWPX_SKEL.secHead.match(/^[\s\S]*?<hs:sec[^>]*>/)[0];
+    const section = secOpen + body + '</hs:sec>';
+    const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    const mime = { png: 'image/png', jpg: 'image/jpg', gif: 'image/gif', bmp: 'image/bmp' };
+    const hpf = HWPX_SKEL.hpfHead.replace(/<opf:title\/>|<opf:title>[^<]*<\/opf:title>/, `<opf:title>${esc(doc.title || '')}</opf:title>`)
+      .replace(/(name="CreatedDate" content="text">)[^<]*/, `$1${now}`).replace(/(name="ModifiedDate" content="text">)[^<]*/, `$1${now}`)
+      .replace(/(name="date" content="text">)[^<]*/, '$1')
+      + '<opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/><opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/><opf:item id="settings" href="settings.xml" media-type="application/xml"/>'
+      + bins.map(b => `<opf:item id="${b.id}" href="BinData/${b.id}.${b.ext}" media-type="${mime[b.ext] || 'image/png'}" isEmbeded="1"/>`).join('')
+      + '</opf:manifest><opf:spine><opf:itemref idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>';
+    const files = [
+      { name: 'mimetype', data: enc.encode('application/hwp+zip') },
+      { name: 'version.xml', data: enc.encode(HWPX_SKEL.version) },
+      { name: 'Contents/header.xml', data: enc.encode(header()) },
+      { name: 'Contents/section0.xml', data: enc.encode(section) },
+      { name: 'settings.xml', data: enc.encode(HWPX_SKEL.settings) },
+      { name: 'Preview/PrvText.txt', data: enc.encode(text.join('\r\n').slice(0, 1000)) },
+      { name: 'META-INF/container.xml', data: enc.encode(HWPX_SKEL.container) },
+      { name: 'META-INF/manifest.xml', data: enc.encode(HWPX_SKEL.manifest) },
+      { name: 'META-INF/container.rdf', data: enc.encode(HWPX_SKEL.rdf) },
+      { name: 'Contents/content.hpf', data: enc.encode(hpf) },
+      ...bins.map(b => ({ name: `BinData/${b.id}.${b.ext}`, data: b.bytes })),
+    ];
+    return zip(files);
+  }
+
+  // ---------- typed → 문단 ----------
+  // "글 $수식$ [[그림1]]" → runs
+  function lineRuns(line, figKey) {
+    const runs = []; const re = /\$([^$]+)\$|\[\[그림\s*(\d+)\]\]/g; let last = 0, m;
+    while ((m = re.exec(line))) {
+      if (m.index > last) runs.push({ t: line.slice(last, m.index) });
+      if (m[1] != null) runs.push({ eq: m[1] }); else { const f = figKey(+m[2]); if (f) runs.push(f); }
+      last = re.lastIndex;
+    }
+    if (last < line.length) runs.push({ t: line.slice(last) });
+    return runs;
+  }
+  const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
+  // 문제 하나 → 문단들. opts: {num, code, withAnswer, figKey:(n)=>run|null}
+  function questionParas(q, opts = {}) {
+    const fk = opts.figKey || (() => null), out = [];
+    const lines = String(q.stem || '').split('\n');
+    lines.forEach((ln, i) => {
+      const runs = lineRuns(ln, fk);
+      if (i === 0 && opts.num != null) runs.unshift({ t: opts.num + '. ', b: true });
+      out.push({ runs });
+    });
+    const ch = (q.choices || []).filter(c => String(c).trim() !== '');
+    if (ch.length) {
+      const short = ch.every(c => String(c).replace(/\$[^$]*\$/g, 'xx').length <= 8);
+      if (short) { // 한 줄에 모두
+        const runs = []; ch.forEach((c, i) => { if (i) runs.push({ t: '    ' }); runs.push({ t: CIRC[i] + ' ' }, ...lineRuns(String(c), fk)); });
+        out.push({ runs });
+      } else ch.forEach((c, i) => out.push({ align: 'CHOICE', runs: [{ t: CIRC[i] + ' ' }, ...lineRuns(String(c), fk)] }));
+    }
+    if (opts.code) out.push({ runs: [{ t: '[' + opts.code + ']', code: true }] });
+    if (opts.withAnswer) {
+      out.push({ runs: [{ t: '정답: ', b: true }, { t: String(q.answer || '') }] });
+      if (q.explain) String(q.explain).split('\n').forEach(ln => out.push({ runs: lineRuns(ln, fk) }));
+    }
+    return out;
+  }
+
+  // ---------- 읽기 (HWPX → typed) ----------
+  async function read(bytes) {
+    const files = await unzip(bytes), dec = new TextDecoder();
+    const secs = Object.keys(files).filter(n => /^Contents\/section\d+\.xml$/.test(n)).sort();
+    const hpf = files['Contents/content.hpf'] ? dec.decode(files['Contents/content.hpf']) : '';
+    const binHref = {}; for (const m of hpf.matchAll(/<opf:item id="([^"]+)" href="([^"]+)"/g)) binHref[m[1]] = m[2];
+    const lines = [], figs = [];
+    for (const s of secs) {
+      const doc = new DOMParser().parseFromString(dec.decode(files[s]), 'application/xml');
+      for (const p of doc.getElementsByTagNameNS('*', 'p')) {
+        if (p.parentNode && p.parentNode.localName !== 'sec') continue; // 표 안 문단은 표 처리에서
+        lines.push(paraText(p, figs, files, binHref));
+      }
+    }
+    return { lines, figs };
+  }
+  function paraText(p, figs, files, binHref) {
+    let out = '';
+    const walk = n => {
+      for (const c of n.childNodes) {
+        if (c.nodeType !== 1) continue;
+        const ln = c.localName;
+        if (ln === 't') out += c.textContent;
+        else if (ln === 'equation') { const sc = [...c.childNodes].find(x => x.localName === 'script'); out += '$' + (sc ? sc.textContent.trim() : '') + '$'; }
+        else if (ln === 'pic') {
+          const img = c.getElementsByTagNameNS('*', 'img')[0], sz = [...c.childNodes].find(x => x.localName === 'sz');
+          const ref = img && img.getAttribute('binaryItemIDRef'), href = binHref[ref];
+          figs.push({ ref, href, bytes: href && files[href], w_mm: sz ? +sz.getAttribute('width') / MM : 40, h_mm: sz ? +sz.getAttribute('height') / MM : 30 });
+          out += `[[그림${figs.length}]]`;
+        } else if (ln === 'tbl') {
+          const rows = [...c.getElementsByTagNameNS('*', 'tr')].map(tr => [...tr.getElementsByTagNameNS('*', 'tc')].map(tc => [...tc.getElementsByTagNameNS('*', 'p')].map(pp => paraText(pp, figs, files, binHref)).join(' ')).join(' | '));
+          out += '\n' + rows.join('\n') + '\n';
+        } else if (ln === 'run' || ln === 'ctrl' || ln === 'container' || ln === 'drawText' || ln === 'subList' || ln === 'rect') walk(c);
+      }
+    };
+    walk(p); return out;
+  }
+  // 문단 줄들 → 문제들로 나누기 ("1." "2)" "3번" 으로 시작하는 줄 기준)
+  function splitQuestions(lines) {
+    const qs = []; let cur = null;
+    for (const raw of lines) {
+      const ln = raw.replace(/\s+$/, '');
+      const m = ln.match(/^\s*(\d{1,3})\s*(?:[.)]|번)\s*(.*)$/);
+      if (m) { cur = { num: +m[1], body: [m[2]] }; qs.push(cur); }
+      else if (cur) cur.body.push(ln);
+    }
+    return qs.map(q => {
+      const all = q.body.join('\n'); const choices = [];
+      const parts = all.split(/(?=[①②③④⑤])/);
+      const stem = parts[0].trim();
+      for (const p of parts.slice(1)) choices.push(p.replace(/^[①②③④⑤]\s*/, '').trim());
+      return { num: q.num, stem, choices };
+    });
+  }
+  return { build, zip, unzip, questionParas, lineRuns, read, splitQuestions, MM };
+})();
+if (typeof module !== 'undefined') module.exports = Hwpx;

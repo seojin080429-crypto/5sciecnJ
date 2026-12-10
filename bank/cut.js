@@ -1,0 +1,166 @@
+// PDF·사진 → 쪽 → 문제 칸(번호 자동 인식) → 문제 그림. 운영실 v0.1.74 '문제 자르기'에서 옮겨 왔어요.
+'use strict';
+const PT_MM = 25.4 / 72;
+const BANK_PXMM = 7;   // 잘라 낼 때 mm당 화소 (≈178dpi)
+let PDFJS = null;
+async function loadPDFJS() {
+  if (PDFJS) return PDFJS;
+  if (!window.pdfjsLib) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/pdf.min.js'; s.onload = ok; s.onerror = () => no(new Error('PDF 도구를 불러오지 못했어요')); document.head.appendChild(s); });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+  return PDFJS = window.pdfjsLib;
+}
+async function bankPagesFrom(file) {
+  const out = [];
+  if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) {
+    const lib = await loadPDFJS(), doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p), vp1 = page.getViewport({ scale: 1 });
+      const wMm = vp1.width * PT_MM, hMm = vp1.height * PT_MM;
+      const k = Math.min(2.2, 1500 / vp1.width), vp = page.getViewport({ scale: k }), c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: x, viewport: vp }).promise;
+      let items = [];
+      try { const tc = await page.getTextContent();
+        items = tc.items.filter(it => it.str && it.str.trim()).map(it => { const [px, py] = vp1.convertToViewportPoint(it.transform[4], it.transform[5]);
+          const h = Math.hypot(it.transform[2], it.transform[3]) || it.height || 10;
+          return { s: it.str, x: px * PT_MM, y: (py - h * .85) * PT_MM, w: (it.width || 0) * PT_MM, h: h * PT_MM }; }); } catch {}
+      out.push({ label: `${file.name} ${p}쪽`, pdf: page, wMm, hMm, canvas: c, items });
+    }
+  } else {
+    const bmp = await createImageBitmap(file), wMm = 210, hMm = 210 * bmp.height / bmp.width;
+    const k = Math.min(1, 1500 / bmp.width), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    out.push({ label: file.name, bmp, pxmm: bmp.width / wMm, wMm, hMm, canvas: c, items: [] });
+  }
+  return out;
+}
+const BANK_NUM = /^\s*0?(\d{1,2})\s*(?:[.)．]|번(?![가-힣]))/;
+/* 글자가 있는 PDF에서 문항 번호를 찾아 문제 칸 잡기. 번호가 1씩 이어지는 가장 긴 줄을 써요 (보기·본문 속 숫자는 빠져요). */
+function bankDetect(pages, kind) {
+  const cands = [];
+  pages.forEach((P, p) => P.items.forEach((it, i) => {
+    if (it.h < 2 || it.h > 9 || it.y > P.hMm - 12) return;
+    let m = it.s.match(BANK_NUM), numW;
+    if (m) numW = it.w * Math.min(1, m[0].trimEnd().length / Math.max(1, it.s.length)) || m[0].trim().length * it.h * .55;
+    else if (/^\s*0?\d{1,2}\s*$/.test(it.s)) { const nx = P.items[i + 1]; if (nx && /^\s*[.)．]/.test(nx.s) && Math.abs(nx.y - it.y) < 1.5 && nx.x - (it.x + it.w) < 2.5) { m = [it.s, it.s.trim().replace(/^0/, '')]; numW = nx.x + 1.2 - it.x; } }
+    if (!m) return;
+    if (P.items.some(o => o !== it && Math.abs(o.y - it.y) < 1.2 && o.x < it.x - .5 && o.x + o.w > it.x - 4)) return;   // 줄 맨 앞이 아니면 빼요
+    cands.push({ p, n: +m[1], x: it.x, y: it.y, h: it.h, nw: Math.max(2.5, numW || 3) });
+  }));
+  if (!cands.length) return [];
+  /* 쪽마다 x 위치로 단 나누기 → 읽는 순서(쪽 → 왼쪽 단 → 위에서 아래) */
+  const colOf = c => { const P = pages[c.p]; return c.x > P.wMm * .42 ? 1 : 0; };
+  cands.sort((a, b) => a.p - b.p || colOf(a) - colOf(b) || a.y - b.y);
+  let best = [];
+  for (let s = 0; s < cands.length; s++) {
+    if (cands[s].n > 60) continue;
+    const ch = [cands[s]];
+    for (let j = s + 1; j < cands.length; j++) if (cands[j].n === ch[ch.length - 1].n + 1) ch.push(cands[j]);
+    if (ch.length > best.length) best = ch;
+  }
+  if (best.length < 2 && cands.length > 1) return [];
+  const twoCol = best.some(c => colOf(c) === 1) && best.some(c => colOf(c) === 0);
+  const midX = p => { const r = best.filter(c => c.p === p && colOf(c) === 1); const all = best.filter(c => colOf(c) === 1); return Math.min(...(r.length ? r : all).map(c => c.x)) - 2; };
+  return best.map((c, i) => {
+    const P = pages[c.p], col = colOf(c), mid = twoCol ? midX(c.p) : P.wMm;
+    const textR = Math.min(P.wMm - 4, Math.max(...P.items.filter(it => it.y < P.hMm - 14).map(it => it.x + it.w), c.x + 40));
+    const left = Math.max(0, c.x - 1.5);
+    const nx = best.slice(i + 1).find(d => d.p === c.p && colOf(d) === col);
+    const leftR = Math.max(c.x + 30, ...P.items.filter(it => it.x >= left - 1 && it.x < mid && it.y >= Math.min(...best.filter(d => d.p === c.p).map(d => d.y)) - 3 && it.y < P.hMm - 14).map(it => it.x + it.w));   // 이 쪽 왼쪽 단 글자 끝 (가운데 세로줄·제목은 빼요)
+    const right = twoCol && col === 0 ? Math.max(left + 20, Math.min(mid - 1, leftR + 1.5)) : textR + 1.5;
+    let bottom;
+    if (nx) bottom = nx.y - 2.5;
+    else { const inCol = P.items.filter(it => it.y >= c.y && it.x >= left - 1 && it.x < right && !(it.y > P.hMm - 18 && it.s.trim().length <= 8));
+      bottom = Math.min(P.hMm - 2, Math.max(c.y + c.h, ...inCol.map(it => it.y + it.h)) + 2); }
+    const top = Math.max(0, c.y - 2);
+    return { p: c.p, n: c.n, kind, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h } };
+  });
+}
+/* 손으로 그린 칸: 왼쪽 위에 번호 글자가 있으면 그 자리를 기억 */
+function bankNumIn(P, b) {
+  const it = P.items.filter(it => it.x >= b.x - 1 && it.x < b.x + 15 && it.y >= b.y - 1 && it.y < b.y + 12 && BANK_NUM.test(it.s)).sort((a, c) => a.y - c.y || a.x - c.x)[0];
+  if (!it) return null; const m = it.s.match(BANK_NUM);
+  return { n: +m[1], nb: { x: it.x - b.x, y: it.y - b.y, w: Math.max(2.5, it.w * Math.min(1, m[0].trimEnd().length / it.s.length)), h: it.h } };
+}
+/* 칸 → 그림 (흰 바탕). 같은 번호 칸이 여러 개면(단을 넘어간 문제) 위아래로 이어 붙여요 */
+async function bankCrop(P, b) {
+  const k = P.pdf ? BANK_PXMM : Math.min(BANK_PXMM, P.pxmm);
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.w * k)); c.height = Math.max(1, Math.round(b.h * k));
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  if (P.pdf) { const vp = P.pdf.getViewport({ scale: BANK_PXMM * PT_MM, offsetX: -b.x * BANK_PXMM, offsetY: -b.y * BANK_PXMM }); await P.pdf.render({ canvasContext: x, viewport: vp }).promise; }
+  else x.drawImage(P.bmp, b.x * P.pxmm, b.y * P.pxmm, b.w * P.pxmm, b.h * P.pxmm, 0, 0, c.width, c.height);
+  if (b.nb) { x.fillStyle = '#fff'; x.fillRect((b.nb.x - .7) * k, (b.nb.y - .7) * k, (b.nb.w + 1.4) * k, (b.nb.h + 1.4) * k); }
+  return { c, k, w: b.w, h: b.h };
+}
+async function bankStitch(pages, boxes) {
+  const parts = []; for (const b of boxes) parts.push(await bankCrop(pages[b.p], b));
+  const k = Math.min(...parts.map(p => p.k)), gap = parts.length > 1 ? 2 : 0;
+  const w = Math.max(...parts.map(p => p.w)), h = parts.reduce((a, p) => a + p.h, 0) + gap * (parts.length - 1);
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  let y = 0; parts.forEach(p => { x.drawImage(p.c, 0, Math.round(y * k), Math.round(p.w * k), Math.round(p.h * k)); y += p.h + gap; });
+  let url = c.toDataURL('image/webp', .86); if (url.length > 600000) url = c.toDataURL('image/webp', .7);
+  if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/jpeg', .85);
+  return { url, w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10, canvas: c };
+}
+const bankTextIn = (P, b) => P.items.filter(it => it.x + it.w / 2 >= b.x && it.x + it.w / 2 <= b.x + b.w && it.y + it.h / 2 >= b.y && it.y + it.h / 2 <= b.y + b.h)
+  .sort((a, c) => Math.abs(a.y - c.y) < 1.2 ? a.x - c.x : a.y - c.y).map(it => it.s.trim()).join(' ').replace(/\s+/g, ' ').slice(0, 4000);
+
+
+/* 칸 그리기 화면. el 안에 쪽들을 그리고, 칸을 끌어 만들고·옮기고·크기 바꿔요.
+   S.boxes = [{id,p,x,y,w,h,kind:'q'|'s',n,nb}] (mm) */
+function cutter(el, onChange) {
+  const S = { pages: [], boxes: [], sel: null, mode: 'q', seq: 0 };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const pct = (v, t) => (v / t * 100).toFixed(3) + '%';
+  const nextN = kind => Math.max(0, ...S.boxes.filter(b => b.kind === kind).map(b => b.n)) + 1;
+  function drawPages() {
+    el.innerHTML = S.pages.map((P, i) => `<div class="pg" data-p="${i}" style="aspect-ratio:${P.wMm}/${P.hMm}"><div class="ov"></div><span class="pn">${i + 1}쪽</span></div>`).join('');
+    S.pages.forEach((P, i) => el.querySelector(`[data-p="${i}"]`).prepend(P.canvas));
+  }
+  function drawBoxes(p) {
+    const P = S.pages[p], ov = el.querySelector(`[data-p="${p}"] .ov`); if (!ov) return;
+    ov.innerHTML = S.boxes.filter(b => b.p === p).map(b => `<div class="bx ${b.kind}${b.id === S.sel ? ' on' : ''}" data-id="${b.id}" style="left:${pct(b.x, P.wMm)};top:${pct(b.y, P.hMm)};width:${pct(b.w, P.wMm)};height:${pct(b.h, P.hMm)}"><span class="lb">${b.kind === 's' ? '해설 ' : ''}${b.n}</span>${b.id === S.sel ? ['nw', 'ne', 'sw', 'se'].map(h => `<i class="${h}" data-h="${h}"></i>`).join('') : ''}</div>`).join('');
+  }
+  const drawAll = () => { S.pages.forEach((_, p) => drawBoxes(p)); onChange && onChange(); };
+  el.addEventListener('pointerdown', e => {
+    const ov = e.target.closest('.ov'); if (!ov || e.button) return; e.preventDefault();
+    const p = +ov.parentElement.dataset.p, P = S.pages[p], r = ov.getBoundingClientRect();
+    const mm = ev => [clamp((ev.clientX - r.left) / r.width * P.wMm, 0, P.wMm), clamp((ev.clientY - r.top) / r.height * P.hMm, 0, P.hMm)];
+    const [x0, y0] = mm(e), bEl = e.target.closest('.bx');
+    let b, mode, orig, moved = false;
+    if (bEl) { b = S.boxes.find(x => x.id === +bEl.dataset.id); mode = e.target.dataset.h || 'move'; orig = { ...b }; if (S.sel !== b.id) { S.sel = b.id; drawAll(); } }
+    else { b = { id: ++S.seq, p, x: x0, y: y0, w: 0, h: 0, kind: S.mode, n: nextN(S.mode) }; mode = 'new'; }
+    ov.setPointerCapture(e.pointerId);
+    const mv = ev => { const [x, y] = mm(ev); moved = true;
+      if (mode === 'new') { Object.assign(b, { x: Math.min(x0, x), y: Math.min(y0, y), w: Math.abs(x - x0), h: Math.abs(y - y0) }); if (!S.boxes.includes(b) && b.w > 4 && b.h > 4) { S.boxes.push(b); S.sel = b.id; } }
+      else if (mode === 'move') { b.x = clamp(orig.x + x - x0, 0, P.wMm - b.w); b.y = clamp(orig.y + y - y0, 0, P.hMm - b.h); }
+      else { let L = orig.x, T = orig.y, R = orig.x + orig.w, B = orig.y + orig.h;
+        if (mode.includes('w')) L = Math.min(x, R - 4); if (mode.includes('e')) R = Math.max(x, L + 4); if (mode.includes('n')) T = Math.min(y, B - 4); if (mode.includes('s')) B = Math.max(y, T + 4);
+        Object.assign(b, { x: L, y: T, w: R - L, h: B - T }); }
+      if (mode !== 'move' && b.nb) b.nb = null;
+      drawBoxes(p); };
+    const up = () => { ov.removeEventListener('pointermove', mv); ov.removeEventListener('pointerup', up); ov.removeEventListener('pointercancel', up);
+      if (mode === 'new' && S.boxes.includes(b)) { const f = bankNumIn(P, b); if (f) { if (!S.boxes.some(o => o !== b && o.kind === b.kind && o.n === f.n)) b.n = f.n; b.nb = f.n === b.n ? f.nb : null; } }
+      if (mode === 'new' && !S.boxes.includes(b) && !moved) S.sel = null;
+      drawAll(); };
+    ov.addEventListener('pointermove', mv); ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
+  });
+  const onKey = e => { if (!S.sel || !el.isConnected || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); S.boxes = S.boxes.filter(b => b.id !== S.sel); S.sel = null; drawAll(); } };
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', () => document.removeEventListener('keydown', onKey), { once: true });
+  return {
+    S,
+    async open(files) { const pages = []; for (const f of files) pages.push(...await bankPagesFrom(f)); if (!pages.length) throw new Error('쪽이 없어요'); S.pages = pages; S.boxes = []; S.sel = null; drawPages(); return pages; },
+    auto(kind) { const found = bankDetect(S.pages, kind || S.mode).map(b => ({ ...b, id: ++S.seq })); if (found.length) { S.boxes = S.boxes.filter(b => b.kind !== (kind || S.mode)).concat(found); S.sel = null; } drawAll(); return found.length; },
+    setMode(m) { S.mode = m; },
+    select(id) { S.sel = id; drawAll(); el.querySelector(`.bx[data-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+    remove(id) { S.boxes = S.boxes.filter(b => b.id !== id); if (S.sel === id) S.sel = null; drawAll(); },
+    clear() { S.boxes = []; S.sel = null; drawAll(); },
+    redraw: drawAll,
+    /* 번호별로 묶기: Map(n → [칸들], 읽는 순서) */
+    groups(kind) { const m = new Map(); [...S.boxes].filter(b => b.kind === kind).sort((a, b) => a.p - b.p || (a.x > S.pages[a.p].wMm * .42) - (b.x > S.pages[b.p].wMm * .42) || a.y - b.y).forEach(b => { if (!m.has(b.n)) m.set(b.n, []); m.get(b.n).push(b); }); return new Map([...m].sort((a, b) => a[0] - b[0])); },
+  };
+}

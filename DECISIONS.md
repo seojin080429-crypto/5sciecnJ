@@ -28,3 +28,14 @@
 - 잘라 낸 그림의 원래 번호 자리(num_box)는 하얗게 지우고, 새 시험지를 인쇄할 때 그 자리에 새 번호를 찍어요.
 - 작업장에서 만든 시험지는 tests에 등록(answers·points·units + bank_items=문제 id 순서)해서 기존 채점·성적표를 그대로 써요. 담은 목록은 그 PC에만 임시 저장(localStorage)해요.
 - 정답률은 출처 시험지(source_test_id·source_q)와 작업장 시험지(bank_items)로 본 회차 답안에서 화면이 세요(결시·빈 답안 제외).
+
+## 문제은행 프로그램 '5CIENCE 문제은행' (2026-12-10, 정서진 결정, bank/ 0.2.0, DB 047·048)
+- 운영실과 따로 설치·업데이트하는 프로그램(같은 저장소 bank/). 로그인·DB·과목·단원·시험지 등록·Drive 연결은 운영실과 같이 써요. 선생님·조교 모두 문제를 올리고 고치고, 삭제는 관리자만.
+- 구분: 선생님 자체(own) / 사설(private) / 사설 변형(variant, origin_id=원본). 사설 원본은 학원 안에서만: 오답노트 공개 링크(get_bank_note)는 own·variant + 확인 끝 문제만 줘요.
+- 문제 코드(EBS식, 서버 트리거가 붙이고 바뀌지 않음): 과목-구분-연도-일련번호, 예 CH-P-26-0001. 과목 IS1·IS2·CH·ME·CR·ES·GN, 구분 T 자체·P 사설·V 변형. 변형은 원본코드-V1, -V2.
+- 문제 하나 = 한글(HWPX) 파일 하나. DB bank_files(base64)가 기준이고, 선생님 PC 프로그램이 Drive '5CIENCE 문제은행/자체·사설·변형/과목/<코드>.hwpx'로 올려요(조교 PC는 Drive 없이 저장).
+- AI는 API 요금 대신 PC에 로그인된 프로그램(이음오피스 방식): 타이핑 Gemini CLI, 검수 Codex·Claude Code(둘 다 지적 빨강, 하나 노랑). 그림 다시 그리기만 Gemini API 키(그 PC 자격 증명 관리자에만 저장, 유료 가능성 감수).
+- 수식은 한글 수식 스크립트($…$)로 타이핑하고, 수식 상자 크기는 python-hwpx(Apache-2.0)의 measure_equation을 옮긴 bank/eqmeasure.js로 계산해요. 한글 모양 미리보기·옛 HWP 읽기는 rhwp(MIT) WASM.
+- 난이도 5단계(1 쉬움~5 어려움), 문제 정보: 연도·학교·문제 특징·서술형(kind sa).
+- 시험지 양식은 선생님 한글 양식을 받기 전까지 임시(2단, 끝에 정답·해설, 코드 표시).
+- 앱 릴리스는 prerelease bank-v<버전> + 고정 태그 bank-latest의 latest.json(운영실 releases/latest와 안 겹치게).

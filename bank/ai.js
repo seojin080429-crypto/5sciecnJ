@@ -1,0 +1,169 @@
+// AI 연결: 타이핑(Gemini CLI) → 검수(Codex·Claude) / 변형 문제 / 그림 다시 그리기(Gemini API 키)
+// PC에 로그인된 프로그램을 앱(Rust)이 빈 임시 폴더에서 실행하고 답 글만 받아요.
+'use strict';
+const AI_NAME = { gemini: 'Gemini', codex: 'ChatGPT(Codex)', claude: 'Claude' };
+let AI_TOOLS = null;
+async function aiDetect(force) {
+  if (AI_TOOLS && !force) return AI_TOOLS;
+  if (!DESK) return AI_TOOLS = [];
+  try { AI_TOOLS = await invoke('ai_detect'); } catch { AI_TOOLS = []; }
+  return AI_TOOLS;
+}
+const aiHas = id => !!(AI_TOOLS || []).find(t => t.id === id && t.found);
+async function aiRun(tool, prompt, images = [], timeoutS = 420) {
+  const r = await invoke('ai_run', { tool, prompt, images, timeoutS, model: PREF.models[tool] || null });
+  return r.text;
+}
+/* 답 글에서 JSON 꺼내기 (```json … ``` 이나 앞뒤 설명이 붙어도) */
+function aiJson(text) {
+  let t = String(text || '').trim();
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/); if (fence) t = fence[1].trim();
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('AI 답에서 결과(JSON)를 찾지 못했어요');
+  const raw = t.slice(a, b + 1);
+  try { return JSON.parse(raw); } catch (e) {
+    // 수식 속 역슬래시·줄바꿈 때문에 깨지는 경우 한 번 고쳐 봐요
+    try { return JSON.parse(raw.replace(/\\(?!["\\/bfnrtu])/g, '\\\\').replace(/[\u0000-\u001f]/g, c => c === '\n' ? '\\n' : c === '\t' ? '\\t' : '')); } catch { throw new Error('AI 답(JSON)을 읽지 못했어요'); }
+  }
+}
+const canvasB64 = (c, type = 'image/png', q) => c.toDataURL(type, q).split(',')[1];
+async function urlToCanvas(url) { const im = new Image(); im.src = url; await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); return c; }
+async function urlToPngB64(url) { return canvasB64(await urlToCanvas(url)); }
+
+const EQ_RULES = `[한글 수식 규칙] 수식·화학식·단위의 위/아래 첨자·분수·그리스 문자는 모두 $ $ 사이에 '한글(HWP) 수식 편집기 문법'으로 써요. LaTeX 문법(\\frac, \\alpha, \\rightarrow)은 쓰지 마세요.
+- 분수 {a} over {b}, 위첨자 x ^{2}, 아래첨자 x _{2}, 제곱근 sqrt {2}, 곱하기 TIMES, 가운데 점 cdot, 화살표 ->, 가역 반응 EXARROW, 도 DEG, ± +-, 그리스 문자 alpha beta DELTA theta lambda
+- 화학식은 rm 으로 똑바로 세워요: $rm H _{2} O$, $rm CO _{2}$, $rm Fe ^{3+}$, $rm 2H _{2} + O _{2} -> 2H _{2} O$
+- 단위: $rm mol/L$, $10 ^{-3} rm M$ 처럼. 띄어쓰기는 ~ 또는 \` 로.
+- 그냥 숫자·한글 낱말은 $ 밖에 써요. 수식 안에 한글을 넣지 마세요.`;
+
+function typingPrompt({ subject, units, hasSol }) {
+  return `너는 한국 고등학교 과학 시험 문제를 한글(HWP) 파일로 옮겨 치는 타이핑 담당이야.
+첨부한 그림 img1.png 는 시험 문제 하나야.${hasSol ? ' img2.png 는 그 문제의 해설(정답 포함)이야.' : ''}
+글자 하나도 바꾸거나 빠뜨리지 말고 그대로 옮겨. 문제 번호는 빼. 로고·출판사 이름·쪽 번호·워터마크는 빼.
+
+${EQ_RULES}
+
+[그림·표] 그래프·실험 장치·모형 그림·자료 표는 직접 치지 말고 그림으로 둬. 본문에서 그 자리에 [[그림1]], [[그림2]] 처럼 써.
+figures 에 각 그림의 위치(bbox: img1 기준 0~1000 비율 좌표 [왼쪽, 위, 오른쪽, 아래])와 짧은 설명을 넣어.
+[<보기>] <보기> 상자는 "<보기>" 한 줄 뒤에 ㄱ. ㄴ. ㄷ. 줄을 그대로 써.
+[보기 선택지] ①~⑤ 선택지는 choices 배열에 번호 없이 넣어. 서술형·단답형이면 choices 는 [] 이고 kind 는 "sa".
+
+과목: ${subject || '모름'}
+${units && units.length ? `이 과목 단원 목록(이 중에서만 골라): ${units.join(' / ')}` : ''}
+
+아래 JSON 하나만 답해. 다른 말은 쓰지 마.
+{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"kind":"mc","answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
+difficulty 는 1(쉬움)~5(어려움).`;
+}
+
+function reviewPrompt(typed) {
+  const t = { stem: typed.stem, choices: typed.choices, answer: typed.answer, explain: typed.explain };
+  return `너는 시험 문제 타이핑 검수 담당이야. img1.png 는 원본 문제${typed._hasSol ? ', img2.png 는 원본 해설' : ''}이고, 아래 JSON 은 다른 AI가 옮겨 친 결과야.
+원본과 한 글자씩 비교해서 틀린 곳만 찾아. (빠진 글자·바뀐 숫자·틀린 수식·첨자·단위·화학식, 선택지 순서, 정답)
+수식은 $ $ 안 한글 수식 문법이야(분수 {a} over {b}, 첨자 ^{ } _{ }, rm 은 바로 선 글자). 문법 자체가 틀려도 알려 줘.
+[[그림N]] 자리는 그림이라 비교하지 마. 띄어쓰기·줄바꿈 차이는 무시해.
+
+타이핑 결과:
+${JSON.stringify(t, null, 1)}
+
+아래 JSON 하나만 답해. 틀린 곳이 없으면 issues 는 [].
+{"issues":[{"where":"stem|choice1~choice5|answer|explain","wrong":"잘못 친 부분","right":"원본대로 고친 글","why":"짧은 이유"}]}`;
+}
+
+function variantPrompt(q, { subject, units, how }) {
+  const t = q.typed || {};
+  return `너는 한국 고등학교 과학 문제 출제자야. 아래 원본 문제를 바탕으로 '변형 문제' 하나를 새로 만들어.
+- 같은 개념·같은 난이도·같은 형식(객관식이면 5지선다)으로, 숫자·물질·상황·보기 내용을 바꿔서 원본과 다른 문제로.
+- 정답이 하나로 딱 정해지게 하고, 풀이(해설)를 꼭 써.
+- 원본 그림([[그림N]])을 그대로 쓸 수 있으면 같은 표시를 쓰고, 그림 내용을 바꿔야 하면 그림 표시를 빼고 글이나 표 설명으로 바꿔.
+- 출판사·학교 이름은 쓰지 마.
+${how ? `- 선생님 요청: ${how}` : ''}
+
+${EQ_RULES}
+
+과목: ${subject || ''}${units && units.length ? `\n단원: ${units.join(', ')}` : ''}
+원본 문제(JSON):
+${JSON.stringify({ stem: t.stem, choices: t.choices, answer: t.answer || q.answer, explain: t.explain }, null, 1)}
+
+아래 JSON 하나만 답해.
+{"stem":"…","choices":["…","…","…","…","…"],"kind":"mc","answer":"3","explain":"풀이","feature":"무엇을 바꿨는지 한 줄","difficulty":3}`;
+}
+
+const REDRAW_PROMPT = 'Redraw this figure from a Korean high-school science exam as a clean, high-resolution black-and-white diagram on a pure white background. Keep every label, number, symbol, axis, arrow and the exact layout and proportions. Remove any logos, watermarks, publisher or school names, page numbers and question numbers. Do not add anything new. Output only the image.';
+
+/* 검수 두 개 합치기: 같은 곳을 둘 다 지적 = 빨강, 하나만 = 노랑 */
+function mergeReview(results) {
+  const items = [], ran = results.filter(r => r.ok).map(r => r.tool), failed = results.filter(r => !r.ok).map(r => ({ tool: r.tool, error: r.error }));
+  const norm = w => String(w || '').toLowerCase().replace(/\s/g, '').replace(/^choice(\d)$/, 'c$1');
+  for (const r of results) if (r.ok) for (const it of r.issues) {
+    const same = items.find(x => norm(x.where) === norm(it.where) && !x.by.includes(r.tool) && (sim(x.wrong, it.wrong) > .3 || !x.wrong || !it.wrong));
+    if (same) { same.by.push(r.tool); same.alt = it; } else items.push({ ...it, by: [r.tool] });
+  }
+  items.forEach(x => { x.level = x.by.length >= 2 ? 'red' : 'yellow'; });
+  const level = items.some(x => x.level === 'red') ? 'red' : items.length ? 'yellow' : ran.length ? 'ok' : 'none';
+  return { level, items, ran, failed, at: new Date().toISOString() };
+}
+function sim(a, b) { a = String(a || '').replace(/\s/g, ''); b = String(b || '').replace(/\s/g, ''); if (!a || !b) return 0; if (a.includes(b) || b.includes(a)) return 1; const s = new Set(a); let c = 0; for (const ch of new Set(b)) if (s.has(ch)) c++; return c / Math.max(new Set(a).size, new Set(b).size); }
+
+async function aiReview(typed, images) {
+  const tools = PREF.reviewers.filter(aiHas);
+  const res = await Promise.all(tools.map(async tool => {
+    try { const j = aiJson(await aiRun(tool, reviewPrompt(typed), images)); return { tool, ok: true, issues: Array.isArray(j.issues) ? j.issues.slice(0, 30) : [] }; }
+    catch (e) { return { tool, ok: false, error: String(e.message || e).slice(0, 300) }; }
+  }));
+  return mergeReview(res);
+}
+
+/* 그림 영역 잘라 내기 (bbox 0~1000) */
+function cropFig(canvas, bbox, pxmm) {
+  let [x0, y0, x1, y1] = (bbox || [0, 0, 1000, 1000]).map(Number);
+  if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) [x0, y0, x1, y1] = [0, 0, 1000, 1000];
+  const W = canvas.width, H = canvas.height, pad = 6;
+  const sx = Math.max(0, Math.floor(x0 / 1000 * W) - pad), sy = Math.max(0, Math.floor(y0 / 1000 * H) - pad);
+  const sw = Math.min(W - sx, Math.ceil((x1 - x0) / 1000 * W) + pad * 2), sh = Math.min(H - sy, Math.ceil((y1 - y0) / 1000 * H) + pad * 2);
+  const c = document.createElement('canvas'); c.width = Math.max(1, sw); c.height = Math.max(1, sh);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+  return { url: c.toDataURL('image/png'), w_mm: Math.round(sw / pxmm * 10) / 10, h_mm: Math.round(sh / pxmm * 10) / 10 };
+}
+async function redraw(url) {
+  const p = dataUrlParts(url); if (!p) throw new Error('그림이 없어요');
+  const r = await invoke('gemini_image', { prompt: REDRAW_PROMPT, image: p.data, mime: p.mime, model: PREF.imgModel || null });
+  return `data:${r.mime};base64,${r.data}`;
+}
+
+/* AI 결과 → 저장 형식(typed) 정리 */
+function cleanTyped(j, extra = {}) {
+  const t = {
+    stem: String(j.stem || '').replace(/^\s*\d{1,3}\s*[.)]\s*/, '').trim(),
+    choices: Array.isArray(j.choices) ? j.choices.map(c => String(c ?? '').replace(/^\s*[①②③④⑤]\s*/, '').trim()).filter((c, i, a) => c || i < a.length) : [],
+    answer: String(j.answer ?? '').trim(), explain: String(j.explain || '').trim(), figs: [], ...extra,
+  };
+  if (t.choices.every(c => !c)) t.choices = [];
+  return t;
+}
+
+/* 문제 하나 타이핑 + 그림 + 검수. 진행은 onStep(글)로 알려요. */
+async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} }) {
+  const images = [{ name: 'img1.png', data: canvasB64(qCanvas) }];
+  if (sCanvas) images.push({ name: 'img2.png', data: canvasB64(sCanvas) });
+  const unitNames = unitsOf(subject).map(u => u.name);
+  onStep('타이핑 중 (Gemini)');
+  const typist = aiHas(PREF.typist) ? PREF.typist : ['gemini', 'claude', 'codex'].find(aiHas);
+  if (!typist) throw new Error('이 PC에 AI 프로그램(Gemini·Codex·Claude)이 없어요. 설정에서 확인해 주세요.');
+  const j = aiJson(await aiRun(typist, typingPrompt({ subject, units: unitNames, hasSol: !!sCanvas }), images));
+  const t = cleanTyped(j, { typist, _hasSol: !!sCanvas });
+  const figs = Array.isArray(j.figures) ? j.figures.slice(0, 8) : [];
+  for (let i = 0; i < figs.length; i++) { const f = cropFig(qCanvas, figs[i].bbox, pxmm); t.figs.push({ orig: f.url, gen: null, use: 'orig', w_mm: f.w_mm, h_mm: f.h_mm, desc: String(figs[i].desc || '') }); }
+  // 본문에 없는 그림 표시는 끝에 붙여요
+  t.figs.forEach((_, i) => { if (!t.stem.includes(`[[그림${i + 1}]]`)) t.stem += `\n[[그림${i + 1}]]`; });
+  const meta = { units: (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)), difficulty: Math.min(5, Math.max(1, Math.round(+j.difficulty) || 3)), feature: String(j.feature || '').slice(0, 200), kind: j.kind === 'sa' || !t.choices.length ? 'sa' : 'mc' };
+  if (PREF.redraw && t.figs.length && await gkeyOk()) {
+    for (let i = 0; i < t.figs.length; i++) { onStep(`그림 ${i + 1} 다시 그리는 중 (Gemini)`); try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; } catch (e) { t.figs[i].genError = String(e.message || e).slice(0, 200); } }
+  }
+  onStep('검수 중 (' + PREF.reviewers.filter(aiHas).map(x => AI_NAME[x]).join('·') + ')');
+  const review = await aiReview(t, images);
+  delete t._hasSol;
+  return { typed: t, review, meta };
+}
+let GKEY = null;
+async function gkeyOk(force) { if (!DESK) return false; if (GKEY === null || force) { try { GKEY = await invoke('gkey_status'); } catch { GKEY = false; } } return GKEY; }

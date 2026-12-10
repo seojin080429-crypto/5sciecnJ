@@ -1,0 +1,219 @@
+// 5CIENCE 문제은행: 공용 도구·로그인·화면 틀
+'use strict';
+const SUPABASE_URL = 'https://api-production-79a62a1c.up.railway.app';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6IjVjaWVuY2UiLCJpYXQiOjE3NjUxNTIwMDAsImV4cCI6MjA4MDUxMjAwMH0.kSzqhfAuOSky2zkq-LWM0E_foXMVl8tKTefuWzaiVyA'; // 공개 키(운영실과 같음). 비밀 키는 절대 넣지 마세요.
+const LOGIN_DOMAIN = 'ta.example.com';
+const BANK_VERSION = '__BANK_VERSION__';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: '5cience-bank-auth' } });
+const TAURI = window.__TAURI__ || null;
+const DESK = !!(TAURI && TAURI.core);
+const invoke = (cmd, args) => DESK ? TAURI.core.invoke(cmd, args) : Promise.reject(new Error('설치형 문제은행 프로그램에서만 할 수 있어요.'));
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const digits = s => String(s || '').replace(/\D/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const b64 = {
+  fromBytes(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
+  toBytes(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; },
+};
+const dataUrlParts = u => { const m = /^data:([^;]+);base64,(.*)$/.exec(u || ''); return m ? { mime: m[1], data: m[2] } : null; };
+const fmtDate = s => { if (!s) return ''; const d = new Date(s); return `${d.getFullYear() % 100}.${d.getMonth() + 1}.${d.getDate()}`; };
+const PREF_KEY = '5cience-bank-pref';
+const PREF = Object.assign({ theme: 'auto', typist: 'gemini', reviewers: ['codex', 'claude'], models: {}, imgModel: 'gemini-3.1-flash-image', redraw: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
+const savePref = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF)); } catch {} };
+function applyTheme() {
+  const dark = PREF.theme === 'dark' || (PREF.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+/* ---------- 작은 창 ---------- */
+function toast(t, ms = 2800) { const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), ms); }
+function dialog({ title, text = '', input = null, ok = '확인', cancel = '취소', danger = false, html = '' }) {
+  return new Promise(res => {
+    const v = document.createElement('div'); v.className = 'veil';
+    v.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}${html}
+      ${input ? `<label class="f" style="margin-top:12px">${esc(input.label)}${input.area ? `<textarea name="v" rows="${input.rows || 6}">${esc(input.value || '')}</textarea>` : `<input name="v" type="${input.type || 'text'}" value="${esc(input.value || '')}" autocomplete="off" placeholder="${esc(input.ph || '')}">`}</label>` : ''}
+      <div class="bar">${cancel ? `<button type="button" class="btn" data-x>${esc(cancel)}</button>` : ''}<button class="btn solid ${danger ? 'danger' : ''}">${esc(ok)}</button></div></form>`;
+    const close = val => { v.remove(); document.removeEventListener('keydown', onKey); res(val); };
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
+    v.querySelector('form').addEventListener('submit', e => { e.preventDefault(); close(input ? e.target.v.value : (html ? new FormData(e.target) : true)); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(v);
+    const fi = v.querySelector('input,textarea'); if (fi) fi.focus(); else v.querySelector('button.solid').focus();
+  });
+}
+const alertBox = (title, text) => dialog({ title, text, cancel: '' });
+
+/* ---------- 과목·단원 (운영실 '과목·단원'과 같은 표) ---------- */
+const CURRICULUM_BASE = [
+  ['통합과학1', [
+    ['Ⅰ. 과학의 기초', ['자연 세계의 이해']],
+    ['Ⅱ. 물질과 규칙성', ['우주 초기 원소의 형성', '별의 진화와 다양한 원소의 형성', '자연의 규칙성', '화학 결합과 물질의 성질', '지각과 생명체를 구성하는 물질의 규칙성', '물질의 전기적 성질']],
+    ['Ⅲ. 시스템과 상호작용', ['지구시스템과 상호작용', '지권의 변화와 판의 운동', '중력이 작용하는 물체의 운동', '운동량과 충격량', '생명 시스템의 기본 단위와 물질대사', '유전 정보와 세포 내 정보의 흐름']]]],
+  ['통합과학2', [
+    ['Ⅰ. 변화와 다양성', ['지질 시대 환경과 생물', '자연 선택과 생물 다양성', '산화·환원 반응', '산과 염기, 중화 반응', '물질 변화에서 에너지의 출입']],
+    ['Ⅱ. 환경과 에너지', ['생태계 구성 요소와 환경', '생태계 평형', '기후 변화와 지구 환경 변화', '태양 에너지의 생성과 전환', '전기 에너지의 생산', '에너지 효율과 지속 가능한 에너지']],
+    ['Ⅲ. 과학과 미래 사회', ['과학의 유용성과 필요성', '빅데이터와 과학기술사회', '과학기술 발전과 미래 사회', '과학의 사회적 쟁점과 과학 윤리']]]],
+  ['화학', [
+    ['Ⅰ. 화학의 언어', ['화학과 우리 생활', '물질 양의 단위, 몰', '화학 반응의 양적 관계']],
+    ['Ⅱ. 물질의 구조와 성질', ['화학 결합의 전기적 성질', '전기 음성도와 결합의 극성', '루이스 전자점식과 분자의 구조', '분자의 구조와 물질의 성질']],
+    ['Ⅲ. 화학 평형', ['화학 평형', '평형 상수와 반응의 진행 방향', '화학 평형 이동']],
+    ['Ⅳ. 역동적인 화학 반응', ['몰 농도', '물의 자동 이온화와 pH', '중화 반응과 중화 적정']]]],
+  ['물질과 에너지', [
+    ['Ⅰ. 물질의 세 가지 상태', ['기체', '액체', '고체']],
+    ['Ⅱ. 용액의 성질', ['물의 성질', '용액의 끓는점과 어는점', '삼투 현상']],
+    ['Ⅲ. 화학 변화의 자발성', ['반응 엔탈피와 열화학 반응식', '헤스 법칙', '화학 변화의 자발성']],
+    ['Ⅳ. 반응 속도', ['반응 속도', '유효 충돌과 활성화 에너지', '반응 속도에 영향을 주는 요인']]]],
+  ['화학 반응의 세계', [
+    ['Ⅰ. 산 염기 평형', ['산과 염기', '중화 적정 곡선', '염의 가수 분해', '완충 작용']],
+    ['Ⅱ. 산화·환원 반응', ['산화·환원 반응', '화학 전지', '전기 분해', '산화·환원 반응과 우리 생활']],
+    ['Ⅲ. 탄소 화합물과 반응', ['탄소 화합물', '탄소 화합물의 반응', '고분자', '탄소 화합물과 과학·기술·사회']]]],
+  ['지구과학', [
+    ['Ⅰ. 대기와 해양의 상호작용', ['해수의 순환과 대기의 변화', '대기와 해양의 상호작용과 기후 변화']],
+    ['Ⅱ. 지구의 역사와 한반도의 암석', ['지구의 역사', '한반도의 암석']],
+    ['Ⅲ. 태양계 천체와 별과 우주의 진화', ['태양계 천체', '별과 우주의 진화']]]],
+];
+let CUR = null;
+async function curLoad(force) {
+  if (CUR && !force) return CUR;
+  try { const { data } = await sb.from('app_settings').select('value').eq('key', 'curriculum').maybeSingle(); const l = data?.value?.list; CUR = Array.isArray(l) && l.length ? l : CURRICULUM_BASE; } catch { CUR = CUR || CURRICULUM_BASE; }
+  return CUR;
+}
+const curNorm = v => String(v || '').replace(/[\s·.]/g, '').toLowerCase();
+const SUBJECTS = () => (CUR || CURRICULUM_BASE).map(x => x[0]);
+const unitsOf = subject => { const k = curNorm(subject); const e = (CUR || CURRICULUM_BASE).find(x => curNorm(x[0]) === k); return e ? e[1].flatMap(([maj, mins]) => mins.map(m => ({ major: maj, name: m }))) : []; };
+const SUBJ_CODE = s => ({ '통합과학1': 'IS1', '통합과학2': 'IS2', '화학': 'CH', '물질과에너지': 'ME', '화학반응의세계': 'CR', '지구과학': 'ES' })[String(s || '').replace(/\s/g, '')] || 'GN';
+const CAT = { own: '선생님 자체', private: '사설', variant: '사설 변형' };
+const CAT_DIR = { own: '자체', private: '사설', variant: '변형' };
+const DIFF = ['', '1 쉬움', '2 조금 쉬움', '3 보통', '4 조금 어려움', '5 어려움'];
+const DIFF_S = ['', '하', '중하', '중', '중상', '상'];
+const subjOptions = (sel, blank = '과목 고르기') => `<option value="">${esc(blank)}</option>` + SUBJECTS().map(s => `<option${s === sel ? ' selected' : ''}>${esc(s)}</option>`).join('');
+const unitOptions = (subject, sel = []) => unitsOf(subject).map(u => `<option value="${esc(u.name)}"${sel.includes(u.name) ? ' selected' : ''}>${esc(u.major.replace(/^[^.]*\.\s*/, ''))} · ${esc(u.name)}</option>`).join('');
+/* 여러 단원 고르기: 체크 목록 팝업 */
+async function pickUnits(subject, cur = []) {
+  const us = unitsOf(subject);
+  if (!us.length) { toast('과목을 먼저 골라 주세요.'); return null; }
+  const html = `<div style="max-height:50vh;overflow:auto;margin-top:8px">${us.map(u => `<label class="chk" style="display:flex;padding:4px 0"><input type="checkbox" name="u" value="${esc(u.name)}"${cur.includes(u.name) ? ' checked' : ''}> <span class="dim">${esc(u.major.replace(/^([^.]*)\..*/, '$1'))}</span> ${esc(u.name)}</label>`).join('')}</div>`;
+  const fd = await dialog({ title: `${subject} 단원 고르기`, html, ok: '고르기' });
+  return fd ? fd.getAll('u') : null;
+}
+
+/* ---------- 로그인 ---------- */
+let ME = null;
+const isAdmin = () => ME?.role === 'admin';
+const jwt = async () => (await sb.auth.getSession()).data.session?.access_token || '';
+function showGate(msg = '') {
+  document.body.innerHTML = `<div class="gate"><div class="card">
+    <p class="eyebrow">5CIENCE</p><h1>문제은행</h1><p class="lead" style="font-size:var(--qb-text-body-sm)">운영실과 같은 휴대폰 번호·비밀번호로 로그인해요.</p>
+    <form id="lf" novalidate>
+      <label class="f">휴대폰 번호<input id="ph" type="tel" inputmode="numeric" placeholder="010-0000-0000" maxlength="13" autocomplete="username"></label>
+      <label class="f">비밀번호<input id="pw" type="password" autocomplete="current-password"></label>
+      <button class="btn solid wide" id="go" style="height:44px">로그인</button>
+      <p class="msg bad" id="err" role="alert">${esc(msg)}</p>
+    </form></div></div>`;
+  const ph = $('#ph'), pw = $('#pw'), err = $('#err');
+  ph.addEventListener('input', () => { const d = digits(ph.value).slice(0, 11); ph.value = d.length < 4 ? d : d.length < 8 ? d.slice(0, 3) + '-' + d.slice(3) : `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`; });
+  $('#lf').addEventListener('submit', async e => {
+    e.preventDefault(); const d = digits(ph.value);
+    if (!/^01\d{8,9}$/.test(d)) { err.textContent = '010으로 시작하는 번호를 넣어 주세요.'; return ph.focus(); }
+    if (!pw.value) { err.textContent = '비밀번호를 넣어 주세요.'; return pw.focus(); }
+    $('#go').disabled = true; $('#go').textContent = '확인 중…';
+    const { error } = await sb.auth.signInWithPassword({ email: `${d}@${LOGIN_DOMAIN}`, password: pw.value });
+    if (error) { err.textContent = /ban/i.test(error.message) ? '꺼진 계정이에요.' : '번호나 비밀번호가 맞지 않아요.'; $('#go').disabled = false; $('#go').textContent = '로그인'; }
+  });
+  ph.focus();
+}
+async function boot(session) {
+  if (!session) { ME = null; return showGate(); }
+  if (ME && ME.id === session.user.id) return;
+  const { data } = await sb.from('profiles').select('id, name, role, active, phone').eq('id', session.user.id).single();
+  if (!data || !data.active || !['admin', 'ta'].includes(data.role)) { await sb.auth.signOut(); return showGate(data ? '쓸 수 없는 계정이에요.' : '계정 정보를 찾지 못했어요.'); }
+  const ch = await sb.rpc('must_change_initial_password');
+  if (!ch.error && ch.data === true) { await sb.auth.signOut(); return showGate('처음 로그인이에요. 운영실 앱에서 비밀번호를 먼저 바꿔 주세요.'); }
+  ME = data;
+  { const mt = await sb.rpc('is_materials_teacher'); ME.teacher = !mt.error && mt.data === true; }
+  await curLoad();
+  shell();
+}
+sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_OUT') { ME = null; showGate(); } else if (s) boot(s); });
+
+/* ---------- 화면 틀·메뉴 ---------- */
+const NAV = [
+  ['home', '', '홈'],
+  ['add', '문제 넣기', 'PDF로 문제 올리기'],
+  ['import', '문제 넣기', '기존 한글 문제 옮기기'],
+  ['review', '문제 넣기', '확인 기다리는 문제'],
+  ['search', '문제 쓰기', '문제 찾기'],
+  ['paper', '문제 쓰기', '시험지 만들기'],
+  ['variant', '문제 쓰기', '변형 문제 만들기'],
+  ['wrong', '문제 쓰기', '오답노트'],
+  ['book', '문제 쓰기', '교재 작업용 꺼내기'],
+  ['settings', '', '설정'],
+];
+const VIEWS = {};
+let ROUTE_SEQ = 0;
+const live = () => { const s = ROUTE_SEQ; return () => s === ROUTE_SEQ; };
+function shell() {
+  document.body.innerHTML = `<div class="shell"><nav class="nav" aria-label="메뉴">
+    <div class="brand"><i>Q</i>문제은행</div><div id="navl"></div><div class="grow"></div>
+    <div class="me"><span><b>${esc(ME.name || '')}</b> · ${ME.role === 'admin' ? '선생님' : '조교'}</span><span class="faint">v${esc(BANK_VERSION)} <span id="upd"></span></span>
+      <div class="row"><button class="btn sm" id="theme">${PREF.theme === 'dark' ? '밝게' : '어둡게'}</button><button class="btn sm" id="out">로그아웃</button></div></div>
+  </nav><main class="main" id="main"></main></div>`;
+  $('#out').onclick = () => sb.auth.signOut();
+  $('#theme').onclick = e => { PREF.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; savePref(); applyTheme(); e.target.textContent = PREF.theme === 'dark' ? '밝게' : '어둡게'; };
+  route(); checkUpdate(); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
+}
+function drawNav(k) {
+  let g = null, h = '';
+  for (const [key, grp, name] of NAV) {
+    if (grp !== g) { if (grp) h += `<h6>${esc(grp)}</h6>`; g = grp; }
+    const badge = key === 'review' && NAV_BADGE.review ? `<span class="n">${NAV_BADGE.review}</span>` : key === 'paper' && PAPER.items.length ? `<span class="n">${PAPER.items.length}</span>` : '';
+    h += `<a href="#${key}" class="${key === k ? 'on' : ''}">${esc(name)}${badge}</a>`;
+  }
+  $('#navl').innerHTML = h;
+}
+const NAV_BADGE = { review: 0 };
+async function refreshBadge() { const r = await sb.from('bank_questions').select('id', { count: 'exact', head: true }).eq('status', 'draft'); if (!r.error) { NAV_BADGE.review = r.count || 0; drawNav(curKey()); } }
+const curKey = () => (location.hash.slice(1).split('/')[0] || 'home');
+function route() {
+  if (!ME) return;
+  ROUTE_SEQ++;
+  const [k, ...sub] = location.hash.slice(1).split('/');
+  const key = VIEWS[k] ? k : 'home';
+  drawNav(key);
+  const main = $('#main'); main.scrollTop = 0;
+  main.innerHTML = '<div class="wrap"><p class="empty">불러오는 중…</p></div>';
+  Promise.resolve(VIEWS[key](main, sub.map(decodeURIComponent))).catch(e => { console.error(e); main.innerHTML = `<div class="wrap"><div class="card"><h3>화면을 열지 못했어요</h3><p class="msg bad">${esc(e.message || e)}</p></div></div>`; });
+  refreshBadge();
+}
+window.addEventListener('hashchange', route);
+const head = (eyebrow, title, lead = '') => `<header class="head"><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1>${lead ? `<p class="lead">${esc(lead)}</p>` : ''}</header>`;
+
+/* ---------- 모든 줄 받기 (1000줄 넘게) ---------- */
+async function fetchAll(make, page = 1000) {
+  const out = []; for (let i = 0; ; i += page) { const r = await make().range(i, i + page - 1); if (r.error) throw r.error; out.push(...(r.data || [])); if ((r.data || []).length < page) return out; }
+}
+
+/* ---------- 업데이트 ---------- */
+async function checkUpdate() {
+  if (!DESK) return;
+  try { const u = await invoke('app_update_check'); if (!u) return;
+    const el = $('#upd'); el.innerHTML = `<button class="btn sm solid" style="height:22px">v${esc(u.version)} 설치</button>`;
+    el.querySelector('button').onclick = async () => { if (await dialog({ title: `새 버전 v${u.version}`, text: (u.notes || '').trim() + '\n\n설치가 끝나면 프로그램이 다시 켜져요.', ok: '지금 설치' })) { toast('내려받는 중이에요…', 8000); try { await invoke('app_update_install'); } catch (e) { toast(String(e), 5000); } } };
+  } catch {}
+}
+
+/* ---------- 파일 고르기 (설치형: PC 창, 웹: input) ---------- */
+async function pickFiles(kind) {
+  if (DESK) { const l = await invoke('pick_files', { kind }); return l.map(f => new File([b64.toBytes(f.data)], f.name, { type: /\.pdf$/i.test(f.name) ? 'application/pdf' : /\.(png|jpe?g|webp)$/i.test(f.name) ? 'image/' + f.name.split('.').pop().toLowerCase().replace('jpg', 'jpeg') : 'application/octet-stream' })); }
+  return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = kind === 'hwp' ? '.hwp,.hwpx' : 'application/pdf,image/*'; i.onchange = () => res([...i.files]); i.click(); });
+}
+async function saveFile(name, bytes) {
+  if (DESK) return invoke('save_file', { name, data: b64.fromBytes(bytes) });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return true;
+}
+
+document.addEventListener('DOMContentLoaded', async () => { const { data } = await sb.auth.getSession(); boot(data.session); });

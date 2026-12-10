@@ -1,0 +1,377 @@
+// 화면 1: 홈 · PDF로 문제 올리기 · 확인 기다리는 문제 · 문제 확인/고치기 · 기존 한글 문제 옮기기
+'use strict';
+const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, year, school, feature, status, review, created_at, updated_at, created_by';
+const catTag = c => `<span class="tag ${esc(c)}">${esc(CAT[c] || c)}</span>`;
+const revTag = r => !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
+
+/* ---------- 저장 공통 ---------- */
+/* 문제 저장: 새 문제면 insert(코드는 서버가 붙임), done이면 한글 파일도 만들어 저장 */
+async function saveQuestion(row, { done = false, id = null } = {}) {
+  if (row.typed) row.body_text = [row.typed.stem, ...(row.typed.choices || [])].join(' ').replace(/\[\[그림\d+\]\]/g, ' ').replace(/\s+/g, ' ').slice(0, 4000);
+  const r = id ? await sb.from('bank_questions').update(row).eq('id', id).select('*').single() : await sb.from('bank_questions').insert(row).select('*').single();
+  if (r.error) throw r.error;
+  const q = r.data;
+  if (done) await writeHwpx(q);
+  return q;
+}
+async function writeHwpx(q) {
+  const bytes = await buildHwpx([q], { withAnswer: true, noNum: false });
+  let img = null;
+  if (!q.img || q.category === 'variant' || (!q.source_q && q.typed)) {   // 원본 그림이 없는 문제는 한글 모양 그림을 저장해서 목록·오답노트에 써요
+    try { const svgs = await hwpxSvgs(bytes, 1); const png = svgs[0] && await svgToPng(svgs[0]); if (png) img = png; } catch (e) { console.warn('미리보기 그림 실패', e); }
+  }
+  const f = await sb.from('bank_files').upsert({ question_id: q.id, hwpx: b64.fromBytes(bytes), size: bytes.length, updated_at: new Date().toISOString(), updated_by: ME.id, drive_synced_at: null }, { onConflict: 'question_id' });
+  if (f.error) throw f.error;
+  if (img) await sb.from('bank_questions').update({ img: img.url, w_mm: img.w_mm, h_mm: img.h_mm }).eq('id', q.id);
+  if (ME.teacher) driveSyncQuiet();
+  return bytes;
+}
+
+/* ---------- Drive 동기화 (선생님 PC) ---------- */
+let SYNCING = false;
+async function driveSyncQuiet() {
+  if (!DESK || !ME?.teacher || SYNCING) return;
+  SYNCING = true;
+  try {
+    const st = await invoke('drive_status', { jwt: await jwt() }).catch(() => null);
+    if (!st || !st.connected) return;
+    const todo = await sb.from('bank_files').select('question_id, drive_file_id').is('drive_synced_at', null).limit(200);
+    if (todo.error || !todo.data.length) return;
+    const ids = todo.data.map(x => x.question_id);
+    const qs = await sb.from('bank_questions').select('id, code, category, subject').in('id', ids);
+    const byId = new Map((qs.data || []).map(q => [q.id, q]));
+    for (const f of todo.data) {
+      const q = byId.get(f.question_id); if (!q?.code) continue;
+      const one = await sb.from('bank_files').select('hwpx, updated_at').eq('question_id', q.id).single(); if (one.error) continue;
+      try {
+        const fid = await invoke('drive_put', { jwt: await jwt(), path: ['5CIENCE 문제은행', CAT_DIR[q.category] || '사설', q.subject || '과목 없음'], name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: one.data.hwpx, fileId: f.drive_file_id || null });
+        await sb.from('bank_files').update({ drive_file_id: fid, drive_synced_at: new Date().toISOString() }).eq('question_id', q.id).eq('updated_at', one.data.updated_at);
+      } catch (e) { console.warn('Drive 올리기 실패', q.code, e); }
+    }
+  } finally { SYNCING = false; }
+}
+
+/* ---------- 홈 ---------- */
+VIEWS.home = async main => {
+  const ok = live();
+  const [all, drafts, recent] = await Promise.all([
+    sb.from('bank_questions').select('category, status').limit(20000),
+    sb.from('bank_questions').select('id', { count: 'exact', head: true }).eq('status', 'draft'),
+    sb.from('bank_questions').select(Q_COLS).order('created_at', { ascending: false }).limit(6),
+  ]);
+  await aiDetect();
+  if (!ok()) return;
+  const rows = all.data || [], cnt = c => rows.filter(r => r.category === c).length;
+  const tools = AI_TOOLS || [];
+  main.innerHTML = `<div class="wrap">${head('5CIENCE', `${ME.name || ''} 님, 안녕하세요`, 'PDF를 올리면 AI가 한글로 타이핑하고 두 AI가 검수해요. 확인한 문제는 한글 파일로 저장되고 코드로 찾을 수 있어요.')}
+    <div class="grid g4">
+      <div class="card stat"><b>${rows.length}</b><span>전체 문제</span></div>
+      <div class="card stat"><b>${cnt('own')}</b><span>선생님 자체</span></div>
+      <div class="card stat"><b>${cnt('private')}</b><span>사설 (학원 안에서만)</span></div>
+      <div class="card stat"><b>${cnt('variant')}</b><span>사설 변형</span></div>
+    </div>
+    <div class="grid g2" style="margin-top:16px">
+      <div class="card"><h3>할 일</h3>
+        ${JOB.items.length ? `<p>AI 타이핑 ${JOB.items.filter(x => x.st === 'done').length}/${JOB.items.length} ${JOB.running ? '진행 중' : '끝'} · <a href="#add">보기</a></p>` : ''}
+        <p>${drafts.count ? `<a href="#review">확인 기다리는 문제 <b>${drafts.count}</b>개</a>` : '확인 기다리는 문제가 없어요.'}</p>
+        <div class="bar" style="margin-top:12px"><a class="btn solid" href="#add">PDF로 문제 올리기</a><a class="btn" href="#import">기존 한글 문제 옮기기</a><a class="btn" href="#search">문제 찾기</a></div></div>
+      <div class="card"><h3>이 PC의 AI 프로그램</h3>
+        ${DESK ? ['gemini', 'codex', 'claude'].map(id => { const t = tools.find(x => x.id === id); return `<p><span class="dot ${t?.found ? 'on' : 'off'}"></span> ${AI_NAME[id]} <small class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'} · ${id === 'gemini' ? '타이핑' : '검수'}</small></p>`; }).join('') : '<p class="dim">설치형 프로그램에서만 AI를 쓸 수 있어요.</p>'}
+        <a class="btn sm" href="#settings">설정</a></div>
+    </div>
+    <div class="card"><div class="bar"><h3 style="margin:0">최근 넣은 문제</h3><span class="sp"></span><a href="#search">모두 보기</a></div>
+      <table class="tbl" style="margin-top:8px"><tbody>${(recent.data || []).map(q => qRow(q)).join('') || '<tr><td class="empty">아직 문제가 없어요.</td></tr>'}</tbody></table></div></div>`;
+  main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#q/' + tr.dataset.id);
+};
+const qRow = q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''} ${revTag(q.review)}</td><td>${esc(q.subject || '')}</td><td class="dim">${esc((q.units || []).join(', '))}</td><td class="dim">${esc(q.source || '')}${q.source_q ? ` ${q.source_q}번` : ''}</td><td class="dim">${fmtDate(q.created_at)}</td></tr>`;
+
+/* ---------- PDF로 문제 올리기 ---------- */
+const JOB = { items: [], running: false, meta: null };
+VIEWS.add = async main => {
+  main.innerHTML = `<div class="wrap wide">${head('문제 넣기', 'PDF로 문제 올리기', '시험지 PDF(또는 사진)를 열면 문항 번호로 문제 칸을 자동으로 잡아요. 해설 PDF도 같이 열면 정답·해설까지 타이핑해요.')}
+    <div class="cut"><div class="pages" id="pages"><div class="drop"><h3>시험지·해설 파일을 고르세요</h3><p class="dim">PDF·사진 여러 개 가능 · 한글(HWP) 문제는 '기존 한글 문제 옮기기'에서</p><button class="btn solid" id="pick">PC에서 파일 고르기</button></div></div>
+    <div class="side"><div class="card" style="padding:16px">
+      <div class="bar"><div class="seg" id="mode"><button data-m="q" class="on">문제 칸</button><button data-m="s">해설 칸</button></div><span class="sp"></span><button class="btn sm" id="pick2">다른 파일</button></div>
+      <p class="cap dim" style="margin:8px 0">빈 곳을 끌면 새 칸, 칸을 끌면 옮기기, 모서리로 크기 조절, Delete로 지우기. 해설 칸은 같은 번호 문제에 붙어요.</p>
+      <div class="bar"><button class="btn sm" id="auto">번호로 칸 다시 찾기</button><button class="btn sm" id="clr">칸 모두 지우기</button></div>
+    </div>
+    <form class="card" style="padding:16px" id="meta" novalidate><div class="grid" style="gap:10px">
+      <div class="f"><span>구분</span><div class="seg" id="cat"><button type="button" data-c="private" class="on">사설</button><button type="button" data-c="own">선생님 자체</button></div></div>
+      <label class="f">과목<select name="subject">${subjOptions('')}</select></label>
+      <div class="grid g2" style="gap:10px"><label class="f">연도<input name="year" type="number" min="1990" max="2100" value="${new Date().getFullYear()}"></label><label class="f">학교 <small class="faint">선택</small><input name="school" autocomplete="off"></label></div>
+      <label class="f">출처 이름<input name="source" placeholder="예: 2026 1학기 중간 ○○고" autocomplete="off"></label>
+    </div></form>
+    <div class="card" style="padding:16px"><h3>칸 <small class="dim" id="cnt"></small></h3><div class="rows" id="rows"></div>
+      <div class="bar" style="margin-top:12px"><button class="btn solid" id="go">AI로 타이핑 시작</button><button class="btn" id="noai" title="AI 없이 문제 그림만 저장">그림만 저장</button></div>
+      <p class="msg" id="msg"></p><div class="steps" id="steps"></div></div>
+    </div></div></div>`;
+  const pagesEl = $('#pages'), msg = $('#msg'), meta = $('#meta');
+  let cat = 'private';
+  const C = cutter(pagesEl, drawRows);
+  $('#cat').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; $$('#cat button').forEach(x => x.classList.toggle('on', x === b)); };
+  $('#mode').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; C.setMode(b.dataset.m); $$('#mode button').forEach(x => x.classList.toggle('on', x === b)); };
+  async function openFiles(files) {
+    pagesEl.innerHTML = '<div class="card"><p class="empty">파일을 여는 중…</p></div>';
+    try {
+      const keep = C.S.pages, keepBoxes = C.S.boxes;
+      const np = []; for (const f of files) np.push(...await bankPagesFrom(f));
+      const sol = files.every(f => /해설|답지|정답|풀이/.test(f.name));
+      C.S.pages = [...keep, ...np];
+      pagesEl.innerHTML = C.S.pages.map((P, i) => `<div class="pg" data-p="${i}" style="aspect-ratio:${P.wMm}/${P.hMm}"><div class="ov"></div><span class="pn">${i + 1}쪽</span></div>`).join('');
+      C.S.pages.forEach((P, i) => pagesEl.querySelector(`[data-p="${i}"]`).prepend(P.canvas));
+      C.S.boxes = keepBoxes;
+      // 새로 연 쪽에서만 번호 찾기
+      const off = keep.length, found = bankDetect(np, sol ? 's' : 'q').map(b => ({ ...b, p: b.p + off, id: ++C.S.seq }));
+      C.S.boxes.push(...found);
+      if (!meta.source.value) meta.source.value = files[0].name.replace(/\.[^.]+$/, '').replace(/[_ ]?(해설|답지|정답|풀이)$/, '');
+      msg.className = 'msg'; msg.textContent = found.length ? `${sol ? '해설' : '문제'} 칸 ${found.length}개를 찾았어요. 칸이 맞는지 확인해 주세요.` : (np.some(P => P.items.length) ? '문항 번호를 찾지 못했어요. 칸을 직접 그려 주세요.' : '스캔·사진이라 칸을 직접 그려야 해요.');
+      if (sol) { C.setMode('s'); $$('#mode button').forEach(x => x.classList.toggle('on', x.dataset.m === 's')); }
+      C.redraw();
+    } catch (e) { toast('파일을 열지 못했어요: ' + e.message, 5000); }
+  }
+  $('#pick').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
+  $('#pick2').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
+  $('#auto').onclick = () => { if (!C.S.pages.length) return; const n = C.auto(); msg.textContent = n ? `칸 ${n}개를 찾았어요.` : '번호를 찾지 못했어요.'; };
+  $('#clr').onclick = () => C.clear();
+  function drawRows() {
+    const qg = C.groups('q'), sg = C.groups('s');
+    $('#cnt').textContent = qg.size ? `문제 ${qg.size}개${sg.size ? ` · 해설 ${sg.size}개` : ''}` : '';
+    $('#rows').innerHTML = [...C.S.boxes].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'q' ? -1 : 1) || a.n - b.n).map(b => `<div class="r${b.id === C.S.sel ? ' on' : ''}" data-id="${b.id}"><span class="tag ${b.kind === 's' ? 'variant' : 'private'}">${b.kind === 's' ? '해설' : '문제'}</span><input type="number" min="1" max="200" value="${b.n}" aria-label="번호"> 번 ${b.kind === 'q' && sg.has(b.n) ? '<small class="dim">해설 있음</small>' : ''}<button class="x" aria-label="지우기">×</button></div>`).join('') || '<p class="dim cap">파일을 열면 칸 목록이 나와요.</p>';
+  }
+  $('#rows').addEventListener('click', e => { const r = e.target.closest('.r'); if (!r) return; const id = +r.dataset.id; if (e.target.closest('.x')) return C.remove(id); if (e.target.tagName !== 'INPUT') C.select(id); });
+  $('#rows').addEventListener('change', e => { const r = e.target.closest('.r'); if (!r) return; const b = C.S.boxes.find(x => x.id === +r.dataset.id); const n = Math.max(1, Math.round(+e.target.value) || 1); if (b.nb && n !== b.n) b.nb = null; b.n = n; C.redraw(); });
+
+  async function collect() {
+    const subject = meta.subject.value, source = meta.source.value.trim();
+    msg.className = 'msg bad';
+    if (!C.S.boxes.some(b => b.kind === 'q')) { msg.textContent = '문제 칸이 없어요.'; return null; }
+    if (!subject) { meta.subject.focus(); msg.textContent = '과목을 골라 주세요.'; return null; }
+    if (!source) { meta.source.focus(); msg.textContent = '출처 이름을 적어 주세요.'; return null; }
+    const ex = await sb.from('bank_questions').select('source_q').eq('source', source);
+    const have = new Set((ex.data || []).map(x => x.source_q));
+    const qg = C.groups('q'), sg = C.groups('s');
+    const dup = [...qg.keys()].filter(n => have.has(n));
+    if (dup.length && !await dialog({ title: '이미 있는 번호', text: `'${source}'에 ${dup.join(', ')}번이 이미 있어요. 그 번호는 건너뛸까요?`, ok: '건너뛰기' })) return null;
+    msg.className = 'msg';
+    return { subject, source, cat, year: +meta.year.value || null, school: meta.school.value.trim() || null, list: [...qg.keys()].filter(n => !have.has(n)).map(n => ({ n, q: qg.get(n), s: sg.get(n) || null })), pages: C.S.pages };
+  }
+  $('#noai').onclick = async () => {
+    const m = await collect(); if (!m) return;
+    let k = 0;
+    for (const it of m.list) { msg.textContent = `저장 중… ${++k}/${m.list.length}`;
+      const im = await bankStitch(m.pages, it.q), sim = it.s ? await bankStitch(m.pages, it.s) : null;
+      await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null, body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' '), status: 'draft', kind: 'mc' }); }
+    msg.className = 'msg good'; msg.textContent = `${m.list.length}문제를 저장했어요(확인 전). AI 타이핑은 문제 화면에서 다시 할 수 있어요.`; refreshBadge();
+  };
+  $('#go').onclick = async () => {
+    if (JOB.running) return toast('타이핑이 이미 진행 중이에요.');
+    await aiDetect(true);
+    if (!['gemini', 'codex', 'claude'].some(aiHas)) return alertBox('AI 프로그램이 없어요', '이 PC에 Gemini CLI·Codex·Claude Code가 설치·로그인되어 있어야 해요. 설정 화면에서 확인해 주세요. 지금은 "그림만 저장"을 쓸 수 있어요.');
+    const m = await collect(); if (!m) return;
+    runTyping(m);
+  };
+  drawJob();
+};
+function drawJob() {
+  const el = $('#steps'); if (!el) return;
+  el.innerHTML = JOB.items.map(x => `<div class="s"><span class="dot ${x.st === 'done' ? 'on' : x.st === 'err' ? 'off' : ''}"></span><b>${x.n}번</b> <span class="dim">${esc(x.msg || '')}</span>${x.id ? ` <a href="#q/${x.id}">열기</a>` : ''}</div>`).join('');
+}
+async function runTyping(m) {
+  JOB.running = true; JOB.items = m.list.map(it => ({ n: it.n, st: 'wait', msg: '기다리는 중' }));
+  drawJob();
+  const one = async (it, j) => {
+    const row = JOB.items[j];
+    try {
+      row.st = 'run'; row.msg = '문제 그림 만드는 중'; drawJob();
+      const im = await bankStitch(m.pages, it.q), sim = it.s ? await bankStitch(m.pages, it.s) : null;
+      const r = await aiTypeOne({ qCanvas: im.canvas, sCanvas: sim?.canvas || null, pxmm: im.canvas.width / im.w, subject: m.subject, onStep: t => { row.msg = t; drawJob(); } });
+      row.msg = '저장 중'; drawJob();
+      const q = await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null,
+        body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' });
+      row.st = 'done'; row.id = q.id; row.msg = `${q.code} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
+    } catch (e) { row.st = 'err'; row.msg = '실패: ' + (e.message || e); }
+    drawJob(); refreshBadge();
+  };
+  // 동시에 2문제씩 (AI 프로그램 하나가 너무 많이 돌지 않게)
+  let next = 0; const worker = async () => { while (next < m.list.length) { const j = next++; await one(m.list[j], j); } };
+  await Promise.all([worker(), worker()]);
+  JOB.running = false; drawJob();
+  toast(`타이핑 끝: ${JOB.items.filter(x => x.st === 'done').length}/${JOB.items.length}문제. '확인 기다리는 문제'에서 확인해 주세요.`, 6000);
+}
+
+/* ---------- 확인 기다리는 문제 ---------- */
+VIEWS.review = async main => {
+  const ok = live();
+  const r = await sb.from('bank_questions').select(Q_COLS).eq('status', 'draft').order('created_at').limit(500);
+  if (!ok()) return;
+  if (r.error) throw r.error;
+  const L = r.data || [], rank = q => ({ red: 0, yellow: 1, none: 2, ok: 3 })[q.review?.level || 'none'] ?? 2;
+  L.sort((a, b) => rank(a) - rank(b));
+  main.innerHTML = `<div class="wrap">${head('문제 넣기', '확인 기다리는 문제', '원본과 AI 타이핑을 나란히 보고 고친 뒤 "확인 끝"을 누르면 한글 파일이 만들어져요. 빨강 = 두 AI가 모두 지적, 노랑 = 하나만 지적.')}
+    <div class="card">${L.length ? `<table class="tbl"><thead><tr><th>코드</th><th>상태</th><th>과목</th><th>단원</th><th>출처</th><th>넣은 날</th></tr></thead><tbody>${L.map(qRow).join('')}</tbody></table>` : '<p class="empty">확인 기다리는 문제가 없어요.</p>'}</div></div>`;
+  main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#q/' + tr.dataset.id);
+};
+
+/* ---------- 문제 확인·고치기 ---------- */
+VIEWS.q = async (main, [id]) => {
+  const ok = live();
+  const r = await sb.from('bank_questions').select('*').eq('id', id).single();
+  if (!ok()) return;
+  if (r.error) throw r.error;
+  const q = r.data, t = q.typed ? JSON.parse(JSON.stringify(q.typed)) : { stem: '', choices: [], answer: q.answer || '', explain: '', figs: [] };
+  t.figs = t.figs || [];
+  let origin = null; if (q.origin_id) { const o = await sb.from('bank_questions').select('id, code, typed, img').eq('id', q.origin_id).maybeSingle(); origin = o.data; }
+  const variants = await sb.from('bank_questions').select('id, code').eq('origin_id', q.id);
+  const rv = q.review || null;
+  let units = Array.isArray(q.units) ? [...q.units] : [];
+  main.innerHTML = `<div class="wrap wide">
+    <div class="bar" style="margin-bottom:12px"><a class="btn sm" href="#${q.status === 'draft' ? 'review' : 'search'}">← 목록</a><span class="qcode" style="font-size:var(--qb-text-title)">${esc(q.code || '')}</span>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : '<span class="tag ok">확인 끝</span>'} ${revTag(rv)}
+      ${origin ? `<span class="dim cap">원본 <a href="#q/${origin.id}" class="qcode">${esc(origin.code)}</a></span>` : ''}${(variants.data || []).length ? `<span class="dim cap">변형 ${(variants.data || []).map(v => `<a href="#q/${v.id}" class="qcode">${esc(v.code)}</a>`).join(' ')}</span>` : ''}
+      <span class="sp"></span>${q.category !== 'variant' ? `<button class="btn sm" id="mkvar">변형 만들기</button>` : ''}<button class="btn sm" id="dl">한글 파일 받기</button>${isAdmin() ? '<button class="btn sm danger" id="del">삭제</button>' : ''}</div>
+    <div class="split">
+      <div class="pane"><div class="card" style="padding:16px"><div class="bar"><h3 style="margin:0">${q.img && q.source_q ? '원본' : origin ? '원본 문제(변형 전)' : '미리보기'}</h3><span class="sp"></span><div class="seg" id="lv"><button class="on" data-v="orig">원본</button><button data-v="html">타이핑</button><button data-v="hwp">한글 모양</button></div></div>
+        <div id="left" style="margin-top:12px"></div></div>
+        <div class="card" style="padding:16px"><div class="bar"><h3 style="margin:0">검수</h3><span class="sp"></span><button class="btn sm" id="rerev">다시 검수</button><button class="btn sm" id="retype">다시 타이핑</button></div><div id="flags"></div></div></div>
+      <div><form class="card ed" id="ed" novalidate style="padding:16px">
+        <h3>타이핑 <small class="dim cap">수식은 $ $ 사이 한글 수식 · 그림은 [[그림1]]</small></h3>
+        <label class="f">본문<textarea name="stem" rows="9">${esc(t.stem)}</textarea></label>
+        <div id="chs"></div><div class="bar" style="margin-top:6px"><button type="button" class="btn sm" id="addch">보기 더하기</button><button type="button" class="btn sm" id="noch">서술형(보기 없음)</button></div>
+        <div class="grid g2" style="gap:10px;margin-top:10px"><label class="f">정답 <small class="faint">복수 정답 2|4</small><input name="answer" value="${esc(t.answer || q.answer || '')}"></label>
+          <label class="f">난이도<select name="difficulty"><option value="">안 정함</option>${[1, 2, 3, 4, 5].map(d => `<option value="${d}"${q.difficulty === d ? ' selected' : ''}>${DIFF[d]}</option>`).join('')}</select></label></div>
+        <label class="f" style="margin-top:10px">해설<textarea name="explain" rows="5">${esc(t.explain || '')}</textarea></label>
+        <h3 style="margin-top:16px">그림 <small class="dim cap">원본 또는 다시 그린 그림 중 골라요</small></h3><div class="figs" id="figs"></div>
+        <h3 style="margin-top:16px">문제 정보</h3>
+        <div class="grid g2" style="gap:10px">
+          <label class="f">구분<select name="category"${q.category === 'variant' ? ' disabled' : ''}>${['private', 'own', 'variant'].map(c => `<option value="${c}"${q.category === c ? ' selected' : ''}>${CAT[c]}</option>`).join('')}</select></label>
+          <label class="f">과목<select name="subject">${subjOptions(q.subject || '')}</select></label>
+          <div class="f" style="grid-column:1/-1"><span>단원</span><div class="bar" id="units"></div></div>
+          <label class="f">연도<input name="year" type="number" value="${q.year || ''}"></label><label class="f">학교<input name="school" value="${esc(q.school || '')}"></label>
+          <label class="f">출처<input name="source" value="${esc(q.source || '')}"></label><label class="f">출처 번호<input name="source_q" type="number" value="${q.source_q || ''}"></label>
+          <label class="f" style="grid-column:1/-1">문제 특징<input name="feature" value="${esc(q.feature || '')}" placeholder="예: 몰 농도 계산, 그래프 해석"></label>
+          <label class="f" style="grid-column:1/-1">메모<input name="memo" value="${esc(q.memo || '')}"></label>
+        </div>
+        <div class="bar" style="margin-top:16px"><button class="btn solid" id="done">${q.status === 'draft' ? '확인 끝 · 한글 파일 만들기' : '저장 · 한글 파일 다시 만들기'}</button><button type="button" class="btn" id="keep">고친 것만 저장</button><span class="sp"></span><span class="cap dim">${q.updated_at ? '마지막 저장 ' + fmtDate(q.updated_at) : ''}</span></div>
+        <p class="msg" id="msg"></p></form></div></div></div>`;
+  const ed = $('#ed'), msg = $('#msg');
+  const drawCh = () => { $('#chs').innerHTML = t.choices.map((c, i) => `<div class="row"><span>${CIRC[i] || i + 1}</span><input data-ch="${i}" value="${esc(c)}"></div>`).join(''); };
+  drawCh();
+  $('#chs').addEventListener('input', e => { if (e.target.dataset.ch != null) t.choices[+e.target.dataset.ch] = e.target.value; });
+  $('#addch').onclick = () => { if (t.choices.length < 7) { t.choices.push(''); drawCh(); } };
+  $('#noch').onclick = () => { t.choices = []; drawCh(); };
+  const drawUnits = () => { $('#units').innerHTML = units.map(u => `<span class="tag">${esc(u)}</span>`).join('') + `<button type="button" class="btn sm" id="pu">단원 고르기</button>`; $('#pu').onclick = async () => { const l = await pickUnits(ed.subject.value, units); if (l) { units = l; drawUnits(); } }; };
+  drawUnits();
+  ed.subject.onchange = () => { units = units.filter(u => unitsOf(ed.subject.value).some(x => x.name === u)); drawUnits(); };
+  const drawFigs = () => { $('#figs').innerHTML = t.figs.map((f, i) => `<div class="figc" data-i="${i}"><b class="cap">그림 ${i + 1}</b> <small class="dim">${esc(f.desc || '')}</small>
+      <div class="two" style="margin-top:6px"><label class="${f.use !== 'gen' ? 'on' : ''}"><img src="${f.orig}" alt="원본"><span><input type="radio" name="fu${i}" value="orig"${f.use !== 'gen' ? ' checked' : ''}> 원본</span></label>
+      <label class="${f.use === 'gen' ? 'on' : ''}">${f.gen ? `<img src="${f.gen}" alt="다시 그림">` : `<span class="dim cap" style="padding:20px 0">${f.genError ? '실패' : '아직 없음'}</span>`}<span><input type="radio" name="fu${i}" value="gen"${f.use === 'gen' ? ' checked' : ''}${f.gen ? '' : ' disabled'}> 다시 그림</span></label></div>
+      <div class="bar" style="margin-top:6px"><button type="button" class="btn sm" data-a="redraw">다시 그리기</button><span class="sp"></span><small class="dim">${f.w_mm || ''}mm</small></div></div>`).join('') || '<p class="dim cap">그림이 없어요.</p>'; };
+  drawFigs();
+  $('#figs').addEventListener('change', e => { const c = e.target.closest('.figc'); if (!c) return; t.figs[+c.dataset.i].use = e.target.value; drawFigs(); });
+  $('#figs').addEventListener('click', async e => { const b = e.target.closest('[data-a=redraw]'); if (!b) return; const i = +b.closest('.figc').dataset.i;
+    if (!await gkeyOk(true)) return alertBox('Gemini API 키가 없어요', '설정에서 Gemini API 키를 넣으면 그림을 다시 그릴 수 있어요.');
+    b.disabled = true; b.textContent = '그리는 중…'; try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; delete t.figs[i].genError; } catch (err) { toast(String(err.message || err), 5000); } drawFigs(); });
+  const readForm = () => { t.stem = ed.stem.value; t.answer = ed.answer.value.trim(); t.explain = ed.explain.value; t.choices = t.choices.map(c => String(c)); return t; };
+  let lv = q.img && q.source_q ? 'orig' : 'html';
+  const left = $('#left');
+  async function drawLeft() {
+    $$('#lv button').forEach(b => b.classList.toggle('on', b.dataset.v === lv));
+    if (lv === 'orig') left.innerHTML = origin && !q.img ? typedHtml(origin.typed, { answer: true }) : q.img ? `<img class="orig-img" src="${q.img}" alt="원본 문제">${q.sol_img ? `<p class="cap dim" style="margin:10px 0 4px">원본 해설</p><img class="orig-img" src="${q.sol_img}" alt="원본 해설">` : ''}` : '<p class="dim">원본 그림이 없어요(한글 파일에서 옮긴 문제).</p>';
+    else if (lv === 'html') left.innerHTML = typedHtml(readForm(), { answer: true });
+    else { const bytes = await buildHwpx([{ ...q, typed: readForm() }], { withAnswer: true }); await hwpxPreviewInto(left, bytes); }
+  }
+  $('#lv').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { lv = b.dataset.v; drawLeft(); } };
+  ed.addEventListener('input', () => { if (lv === 'html') { clearTimeout(ed._t); ed._t = setTimeout(drawLeft, 300); } });
+  drawLeft();
+  const drawFlags = review => {
+    const r2 = review || {};
+    $('#flags').innerHTML = (r2.items || []).map(it => `<div class="flag ${it.level}"><b>${esc(it.where || '')}</b> · ${it.by.map(x => AI_NAME[x] || x).join('·')}<br>틀림: <code>${esc(it.wrong || '')}</code><br>고침: <code>${esc(it.right || '')}</code>${it.why ? `<br><span class="dim">${esc(it.why)}</span>` : ''}${it.right && it.wrong ? ` <button type="button" class="btn sm" data-fix="${esc(it.where)}" data-w="${esc(it.wrong)}" data-r="${esc(it.right)}">고침 적용</button>` : ''}</div>`).join('')
+      + (r2.level === 'ok' ? `<p class="msg good">${(r2.ran || []).map(x => AI_NAME[x]).join('·')} 모두 틀린 곳을 못 찾았어요.</p>` : '')
+      + ((r2.failed || []).length ? `<p class="msg bad">${r2.failed.map(f => `${AI_NAME[f.tool]}: ${esc(f.error)}`).join('<br>')}</p>` : '')
+      + (!review ? '<p class="dim cap">아직 검수하지 않았어요.</p>' : '');
+  };
+  drawFlags(rv);
+  $('#flags').addEventListener('click', e => { const b = e.target.closest('[data-fix]'); if (!b) return; readForm();
+    const w = b.dataset.w, rr = b.dataset.r, where = b.dataset.fix;
+    const m = where.match(/(\d)/), key = /choice/.test(where) && m ? null : where === 'answer' ? 'answer' : where === 'explain' ? 'explain' : 'stem';
+    if (key === null) { const i = +m[1] - 1; if (t.choices[i] != null && t.choices[i].includes(w)) t.choices[i] = t.choices[i].replace(w, rr); else t.choices[i] = rr; drawCh(); }
+    else if (key === 'answer') { ed.answer.value = rr; }
+    else if (ed[key].value.includes(w)) ed[key].value = ed[key].value.replace(w, rr); else return toast('그 글을 찾지 못했어요. 직접 고쳐 주세요.');
+    b.disabled = true; b.textContent = '적용함'; drawLeft(); });
+  const imgsForAI = async () => { const out = []; if (q.img) out.push({ name: 'img1.png', data: await urlToPngB64(q.img) }); if (q.sol_img) out.push({ name: 'img2.png', data: await urlToPngB64(q.sol_img) }); return out; };
+  $('#rerev').onclick = async e => { if (!q.img) return toast('원본 그림이 없어서 검수할 수 없어요.'); await aiDetect(); const b = e.target; b.disabled = true; b.textContent = '검수 중…';
+    try { const res = await aiReview({ ...readForm(), _hasSol: !!q.sol_img }, await imgsForAI()); q.review = res; drawFlags(res); await sb.from('bank_questions').update({ review: res, typed: readForm() }).eq('id', q.id); } catch (err) { toast(String(err.message || err), 5000); }
+    b.disabled = false; b.textContent = '다시 검수'; };
+  $('#retype').onclick = async e => { if (!q.img) return toast('원본 그림이 없어서 타이핑할 수 없어요.');
+    if (t.stem && !await dialog({ title: '다시 타이핑', text: '지금 타이핑한 내용을 AI가 새로 친 것으로 바꿔요.', ok: '다시 타이핑' })) return;
+    await aiDetect(); const b = e.target; b.disabled = true;
+    try { const qc = await urlToCanvas(q.img), sc = q.sol_img ? await urlToCanvas(q.sol_img) : null;
+      const res = await aiTypeOne({ qCanvas: qc, sCanvas: sc, pxmm: qc.width / (q.w_mm || 100), subject: ed.subject.value, onStep: s => { b.textContent = s; } });
+      await sb.from('bank_questions').update({ typed: res.typed, review: res.review, answer: res.typed.answer || q.answer || '', units: units.length ? units : res.meta.units, difficulty: q.difficulty || res.meta.difficulty, feature: q.feature || res.meta.feature, kind: res.meta.kind }).eq('id', q.id);
+      route();
+    } catch (err) { toast(String(err.message || err), 6000); b.disabled = false; b.textContent = '다시 타이핑'; } };
+  const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', difficulty: +ed.difficulty.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null }; };
+  $('#keep').onclick = async () => { msg.className = 'msg'; msg.textContent = '저장 중…'; try { await saveQuestion(rowOf(), { id: q.id }); msg.className = 'msg good'; msg.textContent = '저장했어요.'; } catch (e) { msg.className = 'msg bad'; msg.textContent = e.message; } };
+  ed.addEventListener('submit', async e => { e.preventDefault(); const row = rowOf();
+    msg.className = 'msg bad';
+    if (!row.typed.stem.trim()) return msg.textContent = '본문이 비어 있어요.';
+    if (!row.subject) return msg.textContent = '과목을 골라 주세요.';
+    if (rv?.level === 'red' && q.status === 'draft' && !await dialog({ title: '빨강 표시가 있어요', text: '두 AI가 모두 틀렸다고 한 곳이 있어요. 원본과 비교해 고쳤나요?', ok: '확인했어요' })) return msg.textContent = '';
+    msg.className = 'msg'; msg.textContent = '한글 파일 만드는 중…';
+    try { await saveQuestion({ ...row, status: 'done' }, { id: q.id, done: true }); msg.className = 'msg good'; msg.textContent = '저장했어요. 한글 파일도 만들었어요' + (ME.teacher ? ' (Drive에 올리는 중).' : '.'); refreshBadge();
+      if (q.status === 'draft') { const nx = await sb.from('bank_questions').select('id').eq('status', 'draft').neq('id', q.id).order('created_at').limit(1); if (nx.data?.[0] && await dialog({ title: '저장했어요', text: '다음 확인할 문제로 갈까요?', ok: '다음 문제' })) location.hash = '#q/' + nx.data[0].id; }
+    } catch (err) { msg.className = 'msg bad'; msg.textContent = '저장하지 못했어요: ' + (err.message || err); } });
+  $('#dl').onclick = async () => { const f = await sb.from('bank_files').select('hwpx').eq('question_id', q.id).maybeSingle(); const bytes = f.data ? b64.toBytes(f.data.hwpx) : await buildHwpx([{ ...q, typed: readForm() }], { withAnswer: true }); if (await saveFile(`${q.code || '문제'}.hwpx`, bytes)) toast('저장했어요.'); };
+  $('#del')?.addEventListener('click', async () => { if (!await dialog({ title: '문제 삭제', text: `${q.code} 문제를 지울까요? 한글 파일도 같이 지워져요(Drive 파일은 그대로 남아요).`, ok: '삭제', danger: true })) return;
+    const d = await sb.from('bank_questions').delete().eq('id', q.id); if (d.error) return toast(d.error.message, 5000); toast('지웠어요.'); location.hash = '#search'; });
+  $('#mkvar')?.addEventListener('click', () => makeVariant(q));
+};
+
+/* ---------- 기존 한글 문제 옮기기 ---------- */
+VIEWS.import = async main => {
+  main.innerHTML = `<div class="wrap">${head('문제 넣기', '기존 한글 문제 옮기기', '한글 파일(HWP·HWPX)을 고르면 문항 번호로 문제를 나누고, 수식·그림까지 그대로 옮겨요. 나눈 결과를 확인하고 저장해요.')}
+    <div class="card"><div class="bar"><button class="btn solid" id="pick">한글 파일 고르기</button><span class="dim cap">여러 파일 가능 · 파일 하나에 문제 하나여도 돼요</span></div><p class="msg" id="msg"></p></div><div id="out"></div></div>`;
+  const msg = $('#msg'), out = $('#out');
+  $('#pick').onclick = async () => {
+    const files = await pickFiles('hwp'); if (!files.length) return;
+    msg.className = 'msg'; msg.textContent = '파일을 읽는 중…';
+    const found = [];
+    for (const f of files) {
+      try {
+        let bytes = new Uint8Array(await f.arrayBuffer());
+        if (bytes[0] === 0xD0 && bytes[1] === 0xCF) { msg.textContent = `${f.name}: 옛 한글(HWP)을 HWPX로 바꾸는 중…`; bytes = await hwpToHwpx(bytes); }
+        const doc = await Hwpx.read(bytes);
+        const figs = await Promise.all(doc.figs.map(async fg => { if (!fg.bytes) return null; const ext = (fg.href || '').split('.').pop().toLowerCase(); const mime = ext === 'png' ? 'image/png' : /jpe?g/.test(ext) ? 'image/jpeg' : ext === 'bmp' ? 'image/bmp' : ext === 'gif' ? 'image/gif' : 'image/png';
+          let url = `data:${mime};base64,${b64.fromBytes(fg.bytes)}`; if (!/png|jpeg/.test(mime)) { try { url = (await urlToCanvas(url)).toDataURL('image/png'); } catch { return null; } } return { orig: url, gen: null, use: 'orig', w_mm: Math.round(fg.w_mm * 10) / 10, h_mm: Math.round(fg.h_mm * 10) / 10, desc: '' }; }));
+        let qs = Hwpx.splitQuestions(doc.lines);
+        if (!qs.length) qs = [{ num: 1, ...Hwpx.splitQuestions(['1. ' + doc.lines.join('\n')])[0] }];
+        for (const s of qs) {
+          // 그림 번호를 문제마다 1부터 다시 매겨요
+          const used = []; const stem = s.stem.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${used.length}]]`; });
+          let k = used.length; const choices = s.choices.map(c => c.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${++k}]]`; }));
+          found.push({ file: f.name, num: s.num, typed: { stem, choices, answer: '', explain: '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
+        }
+      } catch (e) { found.push({ file: f.name, error: e.message || String(e) }); }
+    }
+    msg.textContent = `${found.filter(x => !x.error).length}문제를 찾았어요.`;
+    draw(found);
+  };
+  function draw(L) {
+    const good = L.filter(x => !x.error);
+    out.innerHTML = `<form class="card" id="meta" novalidate><h3>저장할 정보 (모든 문제)</h3><div class="grid g4" style="gap:10px">
+      <label class="f">구분<select name="category"><option value="own">선생님 자체</option><option value="private">사설</option></select></label>
+      <label class="f">과목<select name="subject">${subjOptions('')}</select></label>
+      <label class="f">연도<input name="year" type="number" value="${new Date().getFullYear()}"></label>
+      <label class="f">상태<select name="status"><option value="draft">확인 기다림(한 번 더 보기)</option><option value="done">바로 확인 끝</option></select></label></div>
+      <p class="cap dim">출처는 파일 이름, 출처 번호는 문항 번호로 넣어요. 정답·단원은 문제 화면에서 넣을 수 있어요.</p>
+      <div class="bar" style="margin-top:8px"><button class="btn solid">고른 ${good.length}문제 저장</button><span class="msg" id="smsg"></span></div></form>
+      ${L.map((x, i) => x.error ? `<div class="card"><b>${esc(x.file)}</b><p class="msg bad">${esc(x.error)}</p></div>` : `<div class="card"><label class="chk"><input type="checkbox" data-i="${i}" checked> <b>${esc(x.file)}</b> · ${x.num}번</label><div style="margin-top:8px">${typedHtml(x.typed, { num: x.num })}</div></div>`).join('')}`;
+    out.addEventListener('change', e => { if (e.target.dataset.i != null) L[+e.target.dataset.i].on = e.target.checked; });
+    $('#meta').addEventListener('submit', async e => { e.preventDefault(); const f = e.target, sm = $('#smsg');
+      if (!f.subject.value) { sm.className = 'msg bad'; return sm.textContent = '과목을 골라 주세요.'; }
+      const pick = L.filter(x => !x.error && x.on); let n = 0;
+      for (const x of pick) { sm.className = 'msg'; sm.textContent = `저장 중… ${++n}/${pick.length}`;
+        try { await saveQuestion({ category: f.category.value, subject: f.subject.value, year: +f.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_q: x.num, typed: x.typed, kind: x.typed.choices.length ? 'mc' : 'sa', status: f.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: f.status.value === 'done' }); }
+        catch (err) { sm.className = 'msg bad'; sm.textContent = `${x.file} ${x.num}번에서 멈췄어요: ${err.message}`; return; } }
+      sm.className = 'msg good'; sm.textContent = `${pick.length}문제를 저장했어요.`; refreshBadge(); });
+  }
+};

@@ -1,0 +1,85 @@
+/* 5CIENCE 문제은행 디자인 토큰
+   출처: getdesign 연결로 받은 토큰(코디네이터 전달, 2026-12-10). 색·크기는 모두 var(--qb-…)로만 써요.
+   글꼴은 Pretendard(앱 안에 포함, SIL OFL). 큰 표시용 글자 크기는 쓰지 않아요. */
+@font-face {
+  font-family: 'Pretendard Variable';
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+  src: url('vendor/PretendardVariable.woff2') format('woff2-variations');
+}
+:root {
+  --qb-font: 'Pretendard Variable', Pretendard, 'Malgun Gothic', system-ui, sans-serif;
+  --qb-font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --qb-color-primary: #0075de;
+  --qb-color-primary-active: #005bab;
+  --qb-color-secondary: #213183;
+  --qb-color-on-primary: #fff;
+  --qb-color-canvas: #fff;
+  --qb-color-canvas-soft: #f6f5f4;
+  --qb-color-surface: #fff;
+  --qb-color-ink: #000;
+  --qb-color-ink-secondary: #31302e;
+  --qb-color-ink-muted: #615d59;
+  --qb-color-ink-faint: #a39e98;
+  --qb-color-hairline: #e6e6e6;
+
+  --qb-color-accent-sky: #62aef0;
+  --qb-color-accent-purple: #d6b6f6;
+  --qb-color-accent-purple-deep: #391c57;
+  --qb-color-accent-pink: #ff64c8;
+  --qb-color-accent-orange: #dd5b00;
+  --qb-color-accent-orange-deep: #793400;
+  --qb-color-accent-teal: #2a9d99;
+  --qb-color-accent-green: #1aae39;
+  --qb-color-accent-brown: #523410;
+
+  /* 파생(상태 표시용 옅은 바탕) */
+  --qb-color-primary-soft: #e6f1fc;
+  --qb-color-red: #d4351c;
+  --qb-color-red-soft: #fde8e4;
+  --qb-color-yellow: #b07800;
+  --qb-color-yellow-soft: #fff4d1;
+  --qb-color-green-soft: #e3f6e7;
+  --qb-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 18px rgba(0, 0, 0, .06);
+
+  --qb-text-heading-1: 40px; --qb-leading-heading-1: 1.1;  --qb-font-weight-heading-1: 700; --qb-tracking-heading-1: -1px;
+  --qb-text-heading-2: 26px; --qb-leading-heading-2: 1.23; --qb-font-weight-heading-2: 700; --qb-tracking-heading-2: -0.625px;
+  --qb-text-heading-3: 22px; --qb-leading-heading-3: 1.27; --qb-font-weight-heading-3: 700; --qb-tracking-heading-3: -0.25px;
+  --qb-text-title: 20px;     --qb-leading-title: 1.4;      --qb-font-weight-title: 600;     --qb-tracking-title: -0.125px;
+  --qb-text-body-md: 16px;   --qb-leading-body-md: 1.5;    --qb-font-weight-body-md: 400;   --qb-tracking-body-md: 0;
+  --qb-text-body-sm: 15px;   --qb-leading-body-sm: 1.33;   --qb-font-weight-body-sm: 400;   --qb-tracking-body-sm: 0;
+  --qb-text-button: 16px;    --qb-leading-button: 1.5;     --qb-font-weight-button: 500;    --qb-tracking-button: 0;
+  --qb-text-caption: 14px;   --qb-leading-caption: 1.43;   --qb-font-weight-caption: 400;   --qb-tracking-caption: 0;
+  --qb-text-eyebrow: 12px;   --qb-leading-eyebrow: 1.33;   --qb-font-weight-eyebrow: 600;   --qb-tracking-eyebrow: 0.125px;
+
+  --qb-radius-xs: 4px; --qb-radius-sm: 5px; --qb-radius-md: 8px; --qb-radius-lg: 12px; --qb-radius-xl: 16px; --qb-radius-full: 9999px;
+  --qb-space-xxs: 4px; --qb-space-xs: 8px; --qb-space-sm: 12px; --qb-space-md: 16px; --qb-space-lg: 24px; --qb-space-xl: 28px; --qb-space-xxl: 32px;
+
+  --qb-nav-w: 232px;
+  color-scheme: light;
+}
+/* 어두운 화면: 같은 이름의 토큰을 어두운 값으로 바꿔요 */
+:root[data-theme='dark'] {
+  --qb-color-primary: #3a95ec;
+  --qb-color-primary-active: #62aef0;
+  --qb-color-secondary: #9fb0ff;
+  --qb-color-on-primary: #fff;
+  --qb-color-canvas: #191919;
+  --qb-color-canvas-soft: #202020;
+  --qb-color-surface: #252525;
+  --qb-color-ink: #f2f1ee;
+  --qb-color-ink-secondary: #d9d6d0;
+  --qb-color-ink-muted: #a39e98;
+  --qb-color-ink-faint: #6f6b66;
+  --qb-color-hairline: #363636;
+  --qb-color-primary-soft: #16324d;
+  --qb-color-red: #ff7a66;
+  --qb-color-red-soft: #43211b;
+  --qb-color-yellow: #f0c050;
+  --qb-color-yellow-soft: #3d3216;
+  --qb-color-green-soft: #173a22;
+  --qb-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 18px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}

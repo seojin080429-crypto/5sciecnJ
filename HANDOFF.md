@@ -176,3 +176,12 @@
 - 자동 인식(bankDetect): pdf.js 글자 위치에서 줄 맨 앞 번호를 찾고, 1씩 이어지는 가장 긴 번호 줄을 문항으로 봐요. 2단이면 가운데 세로줄을 빼고 왼쪽 단 글자 끝까지 잘라요. 자르기는 mm당 7화소(≈178dpi), 같은 번호 칸 여러 개는 위아래로 이어 붙여요.
 - 인쇄는 A4 mm 배치(examPages) + body.bank-printing 인쇄 CSS. 인쇄 창의 'PDF로 저장'으로 PDF를 받아요.
 - 검증: 가짜 Supabase·Playwright로 가상 2단 영어 시험지(12문항)·해설 PDF에서 자동 인식 12/12, 정답·단원 연결, 해설 붙이기, 사진 수동 칸, 작업장 담기·배점·미리보기·PDF 출력(4쪽), 시험지 등록을 라이트·다크에서 확인. Rust는 이 환경에 GTK가 없어 cargo check를 못 했고 Actions 빌드로 확인해요. 실제 한글 시험지 PDF, 운영 DB 권한, 390px 화면은 미확인.
+
+## 문제은행 프로그램 bank/ (Claude, 2026-12-10, 0.2.0, DB 047·048)
+- 별도 Tauri 앱: bank/ (화면 index.html + core·cut·ai·render·views1·views2.js, 디자인 design-tokens.css(--qb-*)·app.css). Rust bank/src-tauri: drive.rs·extract.rs는 desktop 것을 #[path]로 같이 쓰고(drive.rs에 put_bytes 추가), ai.rs = AI 프로그램 실행·Gemini 키·그림 API. prepare.mjs가 node_modules에서 supabase-js·pdf.js·rhwp·Pretendard를 dist/vendor로 복사(CDN 안 씀).
+- 한글 파일: hwpx.js(쓰기·읽기·zip), hwpx-skel.js(python-hwpx Skeleton.hwpx), eqdata.js+eqmeasure.js(수식 크기, python-hwpx와 41개 식 값 일치 확인). 문제 내용 형식 typed = {stem, choices, answer, explain, figs[{orig,gen,use,w_mm,h_mm,desc}]}, 수식 $…$, 그림 [[그림N]].
+- DB 047: bank_questions에 code(트리거)·category·origin_id·variant_no·year·school·feature·typed·review·status(draft/done), img nullable, 직원 insert/update·관리자 delete. bank_files(question_id, hwpx base64, drive_file_id, drive_synced_at=null이면 다시 올림). DB 048: bank_notes(token, items) + get_bank_note(t) (anon, own·variant·done만).
+- 운영실 index.html: ?n=<token> 오답노트 공개 화면(notePage), 기록 내보내기 '오답노트' 시트.
+- 릴리스: .github/workflows/bank-release.yml (prerelease bank-v<버전>, latest.json을 bank-latest에 덮어씀). 버전은 bank/src-tauri/tauri.conf.json·Cargo.toml·package.json, 바뀐 점 bank/CHANGELOG.md.
+- 검증: 가짜 Supabase·가짜 AI 응답·Playwright로 PDF 12문항 자동 칸→타이핑→빨강/노랑 검수→고침 적용→확인 끝(HWPX·Drive 올리기 호출)→찾기·담기→시험지 HWPX(rhwp 4쪽·python-hwpx 열림)→시험지 등록→변형(-V1)→오답노트→교재 꺼내기→HWPX 옮기기(24문단 문제)를 라이트·다크에서 확인. PGlite로 046~048 두 번 적용·코드·get_bank_note(사설·확인 전 제외) 확인. cargo check(bank·desktop) 통과(Linux, Windows 전용 코드는 Actions 빌드로 확인).
+- 미확인: 실제 Gemini/Codex/Claude CLI 출력 형식(특히 Gemini @파일 그림 첨부), Gemini 그림 모델 이름(기본 gemini-3.1-flash-image, 설정에서 변경), 실제 한글 프로그램에서 수식·그림 모양, 실제 HWP 변환, 운영 DB 권한.

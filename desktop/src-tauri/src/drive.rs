@@ -1261,6 +1261,77 @@ impl Drive {
         Ok(FileBytes { name, mime_type: out_mime, data: base64::engine::general_purpose::STANDARD.encode(&bytes) })
     }
 
+    /// 문제은행: 파일 하나를 내 Drive 폴더 경로(예: 5CIENCE 문제은행/사설/화학)에 올리거나(file_id 없음), 같은 파일을 새 내용으로 바꿔요.
+    /// 돌려주는 값은 Drive 파일 id. 이름·경로가 바뀌면 옮기고 이름도 바꿔요.
+    #[allow(dead_code)] // 문제은행 프로그램(bank/)에서 써요
+    pub async fn put_bytes(&self, jwt: &str, path: Vec<String>, name: &str, mime: &str, data_b64: &str, file_id: Option<String>) -> R<String> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
+        if path.is_empty() || path.len() > 6 || path.iter().any(|p| p.trim().is_empty() || p.len() > 100 || p.contains('/')) {
+            return Err(DriveError::new("input", "Drive 폴더 경로가 올바르지 않아요."));
+        }
+        if name.trim().is_empty() || name.len() > 200 || name.contains('/') {
+            return Err(DriveError::new("input", "파일 이름이 올바르지 않아요."));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64.as_bytes()).map_err(|_| DriveError::new("input", "파일 내용을 읽지 못했어요."))?;
+        if bytes.len() as u64 > MAX_TEXT_FILE {
+            return Err(DriveError::new("toolarge", "파일이 너무 커요(60MB 넘음)."));
+        }
+        let tok = self.access_token(&uid).await?;
+        let folder = self.ensure_folder(&tok, &path).await?;
+        let boundary = format!("5cience{}", random_b64(18).replace(['-', '_'], "x"));
+        let existing = file_id.filter(|id| valid_file_id(id));
+        let meta = if existing.is_some() { serde_json::json!({"name": name}) } else { serde_json::json!({"name": name, "parents": [folder]}) }.to_string();
+        let mut body = Vec::with_capacity(bytes.len() + meta.len() + 256);
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: {mime}\r\n\r\n").as_bytes());
+        body.extend_from_slice(&bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let req = match &existing {
+            Some(id) => {
+                // 지금 부모 폴더를 알아 와서 새 폴더로 옮겨요(구분·과목이 바뀐 경우).
+                let cur = self
+                    .http
+                    .get(format!("{}/files/{}", self.ep.drive, id))
+                    .query(&[("fields", "parents,trashed"), ("supportsAllDrives", "true")])
+                    .bearer_auth(&tok)
+                    .send()
+                    .await
+                    .map_err(|_| DriveError::network())?;
+                if !cur.status().is_success() {
+                    // 지워졌으면 새로 만들어요.
+                    return Box::pin(self.put_bytes(jwt, path, name, mime, data_b64, None)).await;
+                }
+                let v: serde_json::Value = cur.json().await.map_err(|_| DriveError::network())?;
+                if v["trashed"].as_bool() == Some(true) {
+                    return Box::pin(self.put_bytes(jwt, path, name, mime, data_b64, None)).await;
+                }
+                let old: Vec<String> = v["parents"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                let mut q: Vec<(&str, String)> = vec![("uploadType", "multipart".into()), ("fields", "id".into()), ("supportsAllDrives", "true".into())];
+                if !old.iter().any(|p| p == &folder) {
+                    q.push(("addParents", folder.clone()));
+                    if !old.is_empty() {
+                        q.push(("removeParents", old.join(",")));
+                    }
+                }
+                self.http.patch(format!("{}/files/{}", self.ep.upload, id)).query(&q)
+            }
+            None => self.http.post(format!("{}/files", self.ep.upload)).query(&[("uploadType", "multipart"), ("fields", "id"), ("supportsAllDrives", "true")]),
+        };
+        let r = req
+            .bearer_auth(&tok)
+            .header("Content-Type", format!("multipart/related; boundary={boundary}"))
+            .body(body)
+            .timeout(Duration::from_secs(10 * 60))
+            .send()
+            .await
+            .map_err(|_| DriveError::network())?;
+        if !r.status().is_success() {
+            return Err(DriveError::new("upload", "Drive에 올리지 못했어요."));
+        }
+        let v: serde_json::Value = r.json().await.map_err(|_| DriveError::network())?;
+        v["id"].as_str().filter(|id| valid_file_id(id)).map(String::from).ok_or_else(|| DriveError::new("upload", "Drive에 올리지 못했어요."))
+    }
+
     /// 연결 끊기: 이 PC의 갱신 토큰을 지우고 Google에 폐기를 요청해요.
     /// (Google 폐기는 이 앱이 그 계정에서 받은 허락 전체를 끝내요. 이미 준 공유 권한은 그대로예요.)
     pub async fn disconnect(&self, jwt: &str) -> R<()> {

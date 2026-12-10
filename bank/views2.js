@@ -1,0 +1,329 @@
+// 화면 2: 문제 찾기 · 시험지 만들기 · 변형 문제 · 오답노트 · 교재 작업용 꺼내기 · 설정
+'use strict';
+/* ---------- 시험지에 담은 문제 (이 PC에 저장) ---------- */
+const PAPER_KEY = '5cience-bank-paper';
+const PAPER = Object.assign({ title: '', cols: 2, items: [], answerSheet: true, codes: true, startNo: 1 }, (() => { try { return JSON.parse(localStorage.getItem(PAPER_KEY)) || {}; } catch { return {}; } })());
+const paperSave = () => { try { localStorage.setItem(PAPER_KEY, JSON.stringify(PAPER)); } catch {} drawNav(curKey()); };
+const inPaper = id => PAPER.items.includes(id);
+const paperToggle = id => { const i = PAPER.items.indexOf(id); if (i >= 0) PAPER.items.splice(i, 1); else PAPER.items.push(id); paperSave(); };
+
+/* ---------- 오답률 (반별 성적에서 이 문제를 쓴 시험지) ---------- */
+let RATE = null;
+async function wrongRates(force) {
+  if (RATE && !force) return RATE;
+  RATE = new Map();
+  try {
+    const tt = await sb.from('tests').select('id, answers, bank_items').not('bank_items', 'is', null).limit(2000);
+    const tests = (tt.data || []).filter(t => Array.isArray(t.bank_items) && t.bank_items.length); if (!tests.length) return RATE;
+    const rr = await fetchAll(() => sb.from('rounds').select('id, test_id').in('test_id', tests.map(t => t.id)));
+    const byT = new Map(tests.map(t => [t.id, t])), byR = new Map(rr.map(r => [r.id, byT.get(r.test_id)]));
+    for (let i = 0; i < rr.length; i += 150) {
+      const res = await fetchAll(() => sb.from('results').select('round_id, answers, absent').in('round_id', rr.slice(i, i + 150).map(r => r.id)));
+      for (const x of res) { if (x.absent) continue; const t = byR.get(x.round_id); if (!t) continue;
+        t.bank_items.forEach((qid, k) => { if (!qid) return; const s = RATE.get(qid) || { n: 0, wrong: 0 }; s.n++; if (!isRight(t.answers?.[k], x.answers?.[k])) s.wrong++; RATE.set(qid, s); }); }
+    }
+  } catch (e) { console.warn('오답률 계산 실패', e); }
+  return RATE;
+}
+function isRight(key, a) { key = String(key ?? '').replace(/\s/g, ''); a = String(a ?? '').replace(/\s/g, ''); if (!key) return true; if (!a) return false; return key.split('|').some(k => k === a || k.split(',').sort().join(',') === a.split(',').sort().join(',')); }
+const rateTxt = id => { const s = RATE?.get(id); return s && s.n >= 3 ? `오답률 ${Math.round(s.wrong / s.n * 100)}%` : ''; };
+
+/* ---------- 문제 찾기 ---------- */
+const SF = { q: '', cat: '', subject: '', unit: '', diff: '', kind: '', status: 'done', year: '', school: '', page: 0 };
+let QMETA = null;
+async function loadMeta(force) {
+  if (QMETA && !force) return QMETA;
+  QMETA = await fetchAll(() => sb.from('bank_questions').select(Q_COLS + ', body_text, memo').order('created_at', { ascending: false }));
+  return QMETA;
+}
+const IMG_CACHE = new Map();
+async function loadImgs(ids) { const need = ids.filter(id => !IMG_CACHE.has(id)); for (let i = 0; i < need.length; i += 20) { const r = await sb.from('bank_questions').select('id, img').in('id', need.slice(i, i + 20)); (r.data || []).forEach(x => IMG_CACHE.set(x.id, x.img)); } }
+function filterQs(L) {
+  const words = SF.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return L.filter(q => (!SF.cat || q.category === SF.cat) && (!SF.subject || q.subject === SF.subject) && (!SF.unit || (q.units || []).includes(SF.unit)) && (!SF.diff || String(q.difficulty) === SF.diff)
+    && (!SF.kind || q.kind === SF.kind) && (!SF.status || q.status === SF.status) && (!SF.year || String(q.year) === SF.year) && (!SF.school || (q.school || '').includes(SF.school))
+    && words.every(w => [q.code, q.body_text, q.feature, q.source, q.school, q.memo, ...(q.units || [])].join(' ').toLowerCase().includes(w)));
+}
+VIEWS.search = async main => {
+  const ok = live();
+  const [L] = await Promise.all([loadMeta(true), wrongRates()]);
+  if (!ok()) return;
+  const years = [...new Set(L.map(q => q.year).filter(Boolean))].sort((a, b) => b - a);
+  main.innerHTML = `<div class="wrap wide">${head('문제 쓰기', '문제 찾기', '코드·글자·단원·난이도로 찾고, 시험지에 담아요. 사설 문제는 학원 안에서만 써요.')}
+    <form class="card" id="sf" style="padding:16px" novalidate><div class="grid g4" style="gap:10px">
+      <label class="f" style="grid-column:span 2">찾기<input type="search" name="q" value="${esc(SF.q)}" placeholder="코드, 본문 글자, 특징, 출처"></label>
+      <label class="f">구분<select name="cat"><option value="">모두</option>${Object.entries(CAT).map(([k, v]) => `<option value="${k}"${SF.cat === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="f">상태<select name="status"><option value="">모두</option><option value="done"${SF.status === 'done' ? ' selected' : ''}>확인 끝</option><option value="draft"${SF.status === 'draft' ? ' selected' : ''}>확인 전</option></select></label>
+      <label class="f">과목<select name="subject">${subjOptions(SF.subject, '모두')}</select></label>
+      <label class="f">단원<select name="unit"><option value="">모두</option>${unitOptions(SF.subject, [SF.unit])}</select></label>
+      <label class="f">난이도<select name="diff"><option value="">모두</option>${[1, 2, 3, 4, 5].map(d => `<option value="${d}"${SF.diff === String(d) ? ' selected' : ''}>${DIFF[d]}</option>`).join('')}</select></label>
+      <label class="f">형식<select name="kind"><option value="">모두</option><option value="mc"${SF.kind === 'mc' ? ' selected' : ''}>객관식</option><option value="sa"${SF.kind === 'sa' ? ' selected' : ''}>서술형</option></select></label>
+      <label class="f">연도<select name="year"><option value="">모두</option>${years.map(y => `<option${SF.year === String(y) ? ' selected' : ''}>${y}</option>`).join('')}</select></label>
+      <label class="f">학교<input name="school" value="${esc(SF.school)}"></label>
+    </div></form>
+    <div class="bar" style="margin:16px 0 8px"><b id="cnt"></b><span class="sp"></span><button class="btn sm" id="addall">이 쪽 모두 담기</button><a class="btn sm solid" href="#paper">시험지 만들기 (<span id="pc">${PAPER.items.length}</span>)</a></div>
+    <div class="qlist" id="ql"></div><div class="bar" style="justify-content:center;margin-top:16px" id="pager"></div></div>`;
+  const sf = $('#sf');
+  sf.addEventListener('input', e => { const n = e.target.name; if (!n) return; SF[n] = e.target.value; if (n === 'subject') { SF.unit = ''; sf.unit.innerHTML = `<option value="">모두</option>${unitOptions(SF.subject)}`; } SF.page = 0; clearTimeout(sf._t); sf._t = setTimeout(draw, 200); });
+  sf.addEventListener('submit', e => e.preventDefault());
+  const PER = 30;
+  async function draw() {
+    const R = filterQs(L), pages = Math.ceil(R.length / PER), cur = R.slice(SF.page * PER, SF.page * PER + PER);
+    $('#cnt').textContent = `${R.length}문제`;
+    await loadImgs(cur.map(q => q.id)); if (!ok()) return;
+    $('#ql').innerHTML = cur.map(q => `<div class="qc${inPaper(q.id) ? ' on' : ''}" data-id="${q.id}"><div class="top"><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''}${q.kind === 'sa' ? '<span class="tag">서술형</span>' : ''}</div>
+      <div class="body">${IMG_CACHE.get(q.id) ? `<img class="orig" src="${IMG_CACHE.get(q.id)}" alt="${esc(q.code)}" loading="lazy">` : `<p>${esc((q.body_text || '').slice(0, 200))}</p>`}</div>
+      <div class="meta"><span>${esc(q.subject || '')}</span><span>${esc((q.units || []).join(', '))}</span>${q.difficulty ? `<span>난이도 ${DIFF_S[q.difficulty]}</span>` : ''}${rateTxt(q.id) ? `<span>${rateTxt(q.id)}</span>` : ''}${q.year ? `<span>${q.year}</span>` : ''}${q.school ? `<span>${esc(q.school)}</span>` : ''}${q.feature ? `<span>${esc(q.feature)}</span>` : ''}</div>
+      <div class="acts"><button class="btn sm ${inPaper(q.id) ? '' : 'solid'}" data-a="pick">${inPaper(q.id) ? '빼기' : '담기'}</button><a class="btn sm" href="#q/${q.id}">열기</a></div></div>`).join('') || '<p class="empty">찾는 문제가 없어요.</p>';
+    $('#pager').innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<button class="btn sm ${i === SF.page ? 'solid' : ''}" data-p="${i}">${i + 1}</button>`).join('') : '';
+    $('#addall').onclick = () => { cur.forEach(q => { if (!inPaper(q.id)) PAPER.items.push(q.id); }); paperSave(); draw(); $('#pc').textContent = PAPER.items.length; };
+  }
+  $('#ql').addEventListener('click', e => { const b = e.target.closest('[data-a=pick]'); if (!b) return; paperToggle(b.closest('.qc').dataset.id); $('#pc').textContent = PAPER.items.length; draw(); });
+  $('#pager').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { SF.page = +b.dataset.p; draw(); $('#main').scrollTop = 0; } });
+  draw();
+};
+
+/* ---------- 시험지 만들기 ---------- */
+VIEWS.paper = async main => {
+  const ok = live();
+  const r = PAPER.items.length ? await sb.from('bank_questions').select('*').in('id', PAPER.items) : { data: [] };
+  if (!ok()) return;
+  const byId = new Map((r.data || []).map(q => [q.id, q]));
+  PAPER.items = PAPER.items.filter(id => byId.has(id)); paperSave();
+  const items = () => PAPER.items.map(id => byId.get(id));
+  main.innerHTML = `<div class="wrap">${head('문제 쓰기', '시험지 만들기', '담은 문제를 순서대로 한 한글 파일로 합쳐요. (선생님 시험지 양식을 받으면 그 모양으로 바꿀게요. 지금은 임시 양식이에요.)')}
+    <form class="card" id="pf" novalidate><div class="grid g4" style="gap:10px">
+      <label class="f" style="grid-column:span 2">시험지 이름<input name="title" value="${esc(PAPER.title)}" placeholder="예: 화학 3월 단원평가"></label>
+      <label class="f">단<select name="cols"><option value="2"${PAPER.cols === 2 ? ' selected' : ''}>2단</option><option value="1"${PAPER.cols === 1 ? ' selected' : ''}>1단</option></select></label>
+      <label class="f">시작 번호<input name="startNo" type="number" min="1" value="${PAPER.startNo || 1}"></label>
+    </div><div class="bar" style="margin-top:10px"><label class="chk"><input type="checkbox" name="answerSheet"${PAPER.answerSheet ? ' checked' : ''}> 맨 뒤에 정답·해설</label><label class="chk"><input type="checkbox" name="codes"${PAPER.codes ? ' checked' : ''}> 문제 코드 찍기</label></div>
+    <div class="bar" style="margin-top:14px"><button class="btn solid" data-a="save">한글 파일로 저장</button><button type="button" class="btn" data-a="prev">한글 모양 미리보기</button><button type="button" class="btn" data-a="reg">시험지·정답에 등록</button><span class="sp"></span><button type="button" class="btn sm danger" data-a="clear">모두 빼기</button></div>
+    <p class="msg" id="pm"></p></form>
+    <div class="card"><h3>담은 문제 <small class="dim" id="pn"></small></h3><div class="paper-list" id="pl"></div></div><div id="prev"></div></div>`;
+  const pf = $('#pf'), pm = $('#pm');
+  const read = () => { PAPER.title = pf.title.value.trim(); PAPER.cols = +pf.cols.value; PAPER.startNo = Math.max(1, +pf.startNo.value || 1); PAPER.answerSheet = pf.answerSheet.checked; PAPER.codes = pf.codes.checked; paperSave(); };
+  pf.addEventListener('change', read);
+  function drawList() {
+    const L = items(), priv = L.filter(q => q.category === 'private').length;
+    $('#pn').textContent = `${L.length}문제${priv ? ` · 사설 ${priv}문제(학원 안에서만)` : ''}`;
+    $('#pl').innerHTML = L.map((q, i) => `<div class="it" data-id="${q.id}"><span class="no">${(PAPER.startNo || 1) + i}</span><div><div class="bar"><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}<small class="dim">${esc(q.subject || '')} · ${esc((q.units || []).join(', '))}${q.answer ? ` · 정답 ${esc(q.answer)}` : ''}</small></div><div style="margin-top:6px">${q.typed ? typedHtml(q.typed) : q.img ? `<img class="orig-img" src="${q.img}" style="max-width:420px">` : ''}</div></div>
+      <div class="bar" style="flex-direction:column"><button class="btn sm" data-m="-1" ${i ? '' : 'disabled'}>위로</button><button class="btn sm" data-m="1" ${i < L.length - 1 ? '' : 'disabled'}>아래로</button><button class="btn sm danger" data-m="x">빼기</button></div></div>`).join('') || '<p class="empty">담은 문제가 없어요. <a href="#search">문제 찾기</a>에서 담아 주세요.</p>';
+  }
+  drawList();
+  $('#pl').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; const id = b.closest('.it').dataset.id, i = PAPER.items.indexOf(id);
+    if (b.dataset.m === 'x') PAPER.items.splice(i, 1); else { const j = i + +b.dataset.m; [PAPER.items[i], PAPER.items[j]] = [PAPER.items[j], PAPER.items[i]]; } paperSave(); drawList(); });
+  const make = () => buildHwpx(items(), { title: PAPER.title || '시험지', cols: PAPER.cols, answerSheet: PAPER.answerSheet, codes: PAPER.codes, startNo: PAPER.startNo });
+  pf.addEventListener('click', async e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; e.preventDefault(); read();
+    const L = items(); if (!L.length && a !== 'clear') return toast('담은 문제가 없어요.');
+    if (a === 'save') { if (L.some(q => q.category === 'private') && !await dialog({ title: '사설 문제가 들어 있어요', text: '사설 문제는 학원 안에서만 써요. 학원 밖으로 나가는 자료라면 변형 문제로 바꿔 주세요.', ok: '학원 안에서 써요' })) return;
+      pm.textContent = '한글 파일 만드는 중…'; try { const bytes = await make(); if (await saveFile(`${PAPER.title || '시험지'}.hwpx`, bytes)) { pm.className = 'msg good'; pm.textContent = '저장했어요.'; } else pm.textContent = ''; } catch (err) { pm.className = 'msg bad'; pm.textContent = err.message; } }
+    if (a === 'prev') hwpxPreviewInto($('#prev'), await make());
+    if (a === 'clear' && await dialog({ title: '모두 빼기', text: '담은 문제를 모두 뺄까요?', ok: '빼기', danger: true })) { PAPER.items = []; paperSave(); drawList(); }
+    if (a === 'reg') registerTest(L);
+  });
+};
+async function registerTest(items) {
+  const title = PAPER.title || await dialog({ title: '시험지 이름', input: { label: '시험지·정답에 등록할 이름' }, ok: '다음' });
+  if (!title || !String(title).trim()) return;
+  const noAns = items.map((q, i) => q.answer ? 0 : i + 1).filter(Boolean);
+  if (!await dialog({ title: '시험지·정답에 등록', text: `'${title}' ${items.length}문항을 운영실 '시험지·정답'에 등록할까요? 정답·단원이 같이 들어가서 반별 성적·OMR 채점·오답노트에 바로 쓸 수 있어요.${noAns.length ? `\n정답이 없는 문항: ${noAns.join(', ')}번` : ''}`, ok: '등록' })) return;
+  const maxC = Math.max(5, ...items.flatMap(q => q.kind === 'mc' ? String(q.answer || '').split('|').map(Number).filter(Boolean) : []));
+  const n = items.length, base = Math.floor(1000 / n) / 10, pts = items.map((_, i) => i < n - 1 ? base : Math.round((100 - base * (n - 1)) * 10) / 10);
+  const row = { title: String(title).trim(), subject: items[0].subject || null, choices: Math.min(9, maxC), answers: items.map(q => String(q.answer || '')), points: pts, units: items.map(q => { const u = q.units || []; return u.length > 1 ? u : u[0] || ''; }), bank_items: items.map(q => q.id) };
+  const r = await sb.from('tests').insert(row).select('id').single();
+  if (r.error) return alertBox('등록하지 못했어요', r.error.message);
+  alertBox('등록했어요', `'${row.title}'를 운영실 시험지·정답에 등록했어요.`);
+}
+
+/* ---------- 변형 문제 ---------- */
+VIEWS.variant = async main => {
+  const ok = live();
+  const L = await loadMeta(true); await wrongRates(); if (!ok()) return;
+  const src = L.filter(q => q.category !== 'variant' && q.status === 'done');
+  const varCount = new Map(); L.filter(q => q.origin_id).forEach(q => varCount.set(q.origin_id, (varCount.get(q.origin_id) || 0) + 1));
+  const rate = q => { const s = RATE.get(q.id); return s && s.n >= 3 ? s.wrong / s.n : -1; };
+  src.sort((a, b) => rate(b) - rate(a));
+  main.innerHTML = `<div class="wrap">${head('문제 쓰기', '변형 문제 만들기', '사설 문제를 AI가 숫자·상황을 바꾼 변형 문제로 만들어요. 변형은 원본 코드 뒤에 -V1, -V2가 붙고 학원 밖 자료(오답노트 등)에 쓸 수 있어요. 오답률 높은 문제가 위에 있어요.')}
+    <div class="card"><input type="search" id="vq" placeholder="코드·글자로 찾기" style="width:100%"><table class="tbl" style="margin-top:10px"><thead><tr><th>코드</th><th>과목·단원</th><th>오답률</th><th>변형</th><th></th></tr></thead><tbody id="vt"></tbody></table></div></div>`;
+  const draw = () => { const w = $('#vq').value.trim().toLowerCase();
+    $('#vt').innerHTML = src.filter(q => !w || [q.code, q.body_text, q.feature, q.source].join(' ').toLowerCase().includes(w)).slice(0, 100).map(q => `<tr data-id="${q.id}"><td><a class="qcode" href="#q/${q.id}">${esc(q.code)}</a> ${catTag(q.category)}</td><td class="dim">${esc(q.subject || '')} · ${esc((q.units || []).join(', '))}</td><td>${rateTxt(q.id) || '-'}</td><td>${varCount.get(q.id) || 0}개</td><td><button class="btn sm solid" data-a="mk">변형 만들기</button></td></tr>`).join('') || '<tr><td class="empty" colspan="5">확인 끝난 문제가 없어요.</td></tr>'; };
+  $('#vq').oninput = draw; draw();
+  $('#vt').addEventListener('click', async e => { const b = e.target.closest('[data-a=mk]'); if (!b) return; const r = await sb.from('bank_questions').select('*').eq('id', b.closest('tr').dataset.id).single(); if (r.data) makeVariant(r.data); });
+};
+function variantCheckPrompt(t) {
+  return `너는 고등학교 과학 선생님이야. 아래는 AI가 만든 새 문제야. 직접 풀어 보고 문제·정답·해설이 맞는지 검사해.
+- 정답이 하나로 정해지는지, 숫자·단위·화학식이 맞는지, 보기 중 정답이 아닌 것이 정말 틀렸는지, 해설이 맞는지.
+- 수식은 $ $ 안 한글 수식 문법(분수 {a} over {b}, 첨자 ^{ } _{ }, rm 바로 선 글자)이야.
+문제(JSON):
+${JSON.stringify({ stem: t.stem, choices: t.choices, answer: t.answer, explain: t.explain }, null, 1)}
+아래 JSON 하나만 답해. 문제없으면 issues 는 [].
+{"my_answer":"내가 푼 정답","issues":[{"where":"stem|choice1~choice5|answer|explain","wrong":"문제 있는 부분","right":"고친 글","why":"이유"}]}`;
+}
+async function makeVariant(q) {
+  if (!DESK) return toast('설치형 프로그램에서만 할 수 있어요.');
+  await aiDetect();
+  const tools = ['gemini', 'codex', 'claude'].filter(aiHas);
+  if (!tools.length) return alertBox('AI 프로그램이 없어요', '설정에서 AI 프로그램을 확인해 주세요.');
+  const fd = await dialog({ title: `${q.code} 변형 만들기`, html: `<label class="f" style="margin-top:8px">만드는 AI<select name="tool">${tools.map(t => `<option value="${t}">${AI_NAME[t]}</option>`).join('')}</select></label>
+    <label class="f" style="margin-top:10px">요청 <small class="faint">선택</small><textarea name="how" rows="3" placeholder="예: 숫자만 바꿔 줘 / 난이도를 조금 올려 줘 / 보기 ㄱㄴㄷ 내용을 바꿔 줘"></textarea></label>
+    <label class="f" style="margin-top:10px">몇 개<select name="n"><option>1</option><option>2</option><option>3</option></select></label>`, ok: '만들기' });
+  if (!fd) return;
+  const tool = fd.get('tool'), how = String(fd.get('how') || '').trim(), n = +fd.get('n') || 1;
+  const veil = document.createElement('div'); veil.className = 'veil'; veil.innerHTML = '<div class="modal"><h3>변형 문제 만드는 중</h3><p id="vs">AI에게 보내는 중…</p></div>'; document.body.appendChild(veil);
+  const say = t => { const e = veil.querySelector('#vs'); if (e) e.textContent = t; };
+  let lastId = null;
+  try {
+    const images = q.img ? [{ name: 'img1.png', data: await urlToPngB64(q.img) }] : [];
+    for (let k = 0; k < n; k++) {
+      say(`${k + 1}/${n} · ${AI_NAME[tool]}가 만드는 중…`);
+      const prompt = variantPrompt(q, { subject: q.subject, units: q.units, how }) + (images.length ? '\n(참고: img1.png 는 원본 문제 그림이야.)' : '') + (k ? `\n이번이 ${k + 1}번째 변형이야. 앞의 변형과 다르게 만들어.` : '');
+      const j = aiJson(await aiRun(tool, prompt, images));
+      const t = cleanTyped(j, { typist: tool });
+      // 원본 그림 중 변형에서 쓰는 것만 옮겨요
+      const figs = q.typed?.figs || []; const used = [];
+      t.stem = t.stem.replace(/\[\[그림(\d+)\]\]/g, (_, m) => { const f = figs[m - 1]; if (!f) return ''; used.push(f); return `[[그림${used.length}]]`; });
+      t.figs = used;
+      say(`${k + 1}/${n} · 다른 AI가 풀어 보며 검사하는 중…`);
+      const checkers = tools.filter(x => x !== tool).slice(0, 2);
+      const res = await Promise.all(checkers.map(async tool2 => { try { const r = aiJson(await aiRun(tool2, variantCheckPrompt(t), [])); const issues = Array.isArray(r.issues) ? r.issues : []; if (r.my_answer && t.answer && String(r.my_answer).replace(/\s/g, '') !== t.answer.replace(/\s/g, '')) issues.push({ where: 'answer', wrong: t.answer, right: String(r.my_answer), why: `${AI_NAME[tool2]}가 푼 답이 달라요` }); return { tool: tool2, ok: true, issues }; } catch (e) { return { tool: tool2, ok: false, error: String(e.message || e) }; } }));
+      const review = mergeReview(res);
+      const row = await saveQuestion({ category: 'variant', origin_id: q.id, subject: q.subject, units: q.units || [], difficulty: Math.min(5, Math.max(1, +j.difficulty || q.difficulty || 3)), kind: t.choices.length ? 'mc' : 'sa', answer: t.answer, typed: t, review, feature: String(j.feature || '').slice(0, 200), year: new Date().getFullYear(), source: `${q.code} 변형`, status: 'draft', body_text: t.stem.slice(0, 4000) });
+      lastId = row.id;
+    }
+    veil.remove(); refreshBadge();
+    toast(`변형 ${n}개를 만들었어요. 확인해 주세요.`, 5000);
+    if (lastId) location.hash = '#q/' + lastId;
+  } catch (e) { veil.remove(); alertBox('변형을 만들지 못했어요', String(e.message || e)); }
+}
+
+/* ---------- 오답노트 ---------- */
+const NOTE_BASE = 'https://5cience-report.up.railway.app/?n=';
+VIEWS.wrong = async (main, [roundId]) => {
+  const ok = live();
+  if (!roundId) {
+    const tt = await sb.from('tests').select('id, title, bank_items').not('bank_items', 'is', null).limit(1000);
+    const tests = (tt.data || []).filter(t => (t.bank_items || []).length), tIds = tests.map(t => t.id);
+    const rr = tIds.length ? await sb.from('rounds').select('id, class_id, test_id, round_no, held_on').in('test_id', tIds).order('held_on', { ascending: false }).limit(200) : { data: [] };
+    const cl = await sb.from('classes').select('id, name');
+    if (!ok()) return;
+    const tName = new Map(tests.map(t => [t.id, t.title])), cName = new Map((cl.data || []).map(c => [c.id, c.name]));
+    main.innerHTML = `<div class="wrap">${head('문제 쓰기', '오답노트', '문제은행에서 만든 시험지(시험지·정답에 등록한 것)로 본 시험이면, 학생마다 틀린 문제의 변형·비슷한 문제를 모아 링크로 만들어요. 사설 원본은 넣지 않아요.')}
+      <div class="card"><table class="tbl"><thead><tr><th>날짜</th><th>반</th><th>시험지</th><th></th></tr></thead><tbody>${(rr.data || []).map(r => `<tr class="click" data-r="${r.id}"><td>${esc(r.held_on)}</td><td>${esc(cName.get(r.class_id) || r.class_id)}</td><td>${esc(tName.get(r.test_id) || '')} <small class="dim">${r.round_no}회</small></td><td><span class="btn sm">고르기</span></td></tr>`).join('') || '<tr><td class="empty" colspan="4">문제은행 시험지로 본 시험이 아직 없어요. 시험지 만들기 → 시험지·정답에 등록 → 운영실에서 채점하면 여기에 나와요.</td></tr>'}</tbody></table></div></div>`;
+    main.querySelectorAll('tr[data-r]').forEach(tr => tr.onclick = () => location.hash = '#wrong/' + tr.dataset.r);
+    return;
+  }
+  const rd = await sb.from('rounds').select('id, class_id, test_id, round_no, held_on, tests(title, answers, bank_items)').eq('id', roundId).single();
+  if (rd.error) throw rd.error;
+  const t = rd.data.tests, items = t.bank_items || [];
+  const [res, L, notes] = await Promise.all([sb.from('results').select('student_id, answers, absent, students(name)').eq('round_id', roundId), loadMeta(true), sb.from('bank_notes').select('student_id, token, created_at, opened_at').eq('round_id', roundId), wrongRates()]);
+  if (!ok()) return;
+  const byId = new Map(L.map(q => [q.id, q]));
+  const studs = (res.data || []).filter(x => !x.absent).map(x => ({ id: x.student_id, name: x.students?.name || '', wrong: items.map((qid, i) => isRight(t.answers?.[i], x.answers?.[i]) ? null : { i, qid }).filter(Boolean) })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const noteOf = new Map((notes.data || []).map(n => [n.student_id, n]));
+  // 반에서 오답률 높은 문항 (위 3개)
+  const classRate = items.map((qid, i) => ({ qid, i, w: studs.filter(s => s.wrong.some(x => x.i === i)).length })).sort((a, b) => b.w - a.w).filter(x => x.w > 0).slice(0, 3);
+  const outward = q => q && q.status === 'done' && (q.category === 'own' || q.category === 'variant');
+  const variantsOf = id => L.filter(q => q.origin_id === id && outward(q));
+  const rateOf = id => { const s = RATE.get(id); return s && s.n ? s.wrong / s.n : 0; };
+  function pickFor(s, opt) {
+    if (!s.wrong.length) return [];
+    const out = [], has = new Set(), add = (q, why, of) => { if (q && outward(q) && !has.has(q.id) && out.length < opt.max) { has.add(q.id); out.push({ q: q.id, why, of }); } };
+    for (const w of s.wrong) { const q = byId.get(w.qid); if (!q) continue;
+      add(q, 'wrong', w.qid);
+      variantsOf(q.origin_id || q.id).slice(0, opt.var).forEach(v => add(v, 'variant', w.qid));
+      L.filter(x => outward(x) && x.id !== q.id && x.subject === q.subject && (x.units || []).some(u => (q.units || []).includes(u))).sort((a, b) => rateOf(b.id) - rateOf(a.id) || Math.abs((a.difficulty || 3) - (q.difficulty || 3)) - Math.abs((b.difficulty || 3) - (q.difficulty || 3))).slice(0, opt.sim).forEach(x => add(x, 'similar', w.qid)); }
+    if (opt.hot) classRate.forEach(h => { const q = byId.get(h.qid); if (q) variantsOf(q.origin_id || q.id).slice(0, 1).forEach(v => add(v, 'hot', h.qid)); });
+    return out;
+  }
+  main.innerHTML = `<div class="wrap">${head('오답노트', `${t.title} · ${rd.data.held_on}`, '학생마다 틀린 문제를 바탕으로 오답노트를 만들어요. 링크를 복사해 운영실 공지사항 발송에서 보내 주세요.')}
+    <form class="card" id="nf"><div class="bar"><label class="chk">틀린 문제마다 변형 <select name="var"><option>1</option><option selected>2</option><option>0</option></select>개</label>
+      <label class="chk">비슷한 문제 <select name="sim"><option>0</option><option selected>1</option><option>2</option></select>개</label>
+      <label class="chk"><input type="checkbox" name="hot" checked> 반 오답률 높은 문제 변형</label><label class="chk">최대 <select name="max"><option>10</option><option selected>15</option><option>20</option></select>문제</label>
+      <span class="sp"></span><button class="btn solid">고른 학생 링크 만들기</button></div><p class="msg" id="nm"></p></form>
+    <div class="card"><table class="tbl"><thead><tr><th><input type="checkbox" id="all" checked aria-label="모두"></th><th>학생</th><th>틀린 문항</th><th>넣을 문제</th><th>링크</th></tr></thead><tbody id="nt"></tbody></table></div></div>`;
+  const nf = $('#nf'), opt = () => ({ var: +nf.var.value, sim: +nf.sim.value, hot: nf.hot.checked, max: +nf.max.value });
+  const draw = () => { const o = opt(); $('#nt').innerHTML = studs.map(s => { const p = pickFor(s, o), n = noteOf.get(s.id);
+    return `<tr data-s="${s.id}"><td><input type="checkbox" data-c${s.wrong.length ? ' checked' : ' disabled'}></td><td>${esc(s.name)}</td><td>${s.wrong.map(w => w.i + 1).join(', ') || '<span class="dim">다 맞음</span>'}</td><td>${p.length}문제 <small class="dim">${p.filter(x => x.why === 'variant').length ? `변형 ${p.filter(x => x.why === 'variant').length}` : ''}</small>${s.wrong.length && !p.length ? '<br><small class="msg bad">넣을 변형·자체 문제가 없어요</small>' : ''}</td>
+      <td>${n ? `<button type="button" class="btn sm" data-copy="${NOTE_BASE}${n.token}">링크 복사</button> <small class="dim">${n.opened_at ? '열어 봄' : '안 열어 봄'}</small>` : '-'}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">결과가 없어요.</td></tr>'; };
+  nf.addEventListener('change', draw); draw();
+  $('#all').onchange = e => $$('#nt input[data-c]:not(:disabled)').forEach(c => { c.checked = e.target.checked; });
+  $('#nt').addEventListener('click', async e => { const b = e.target.closest('[data-copy]'); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); toast('링크를 복사했어요.'); } catch { dialog({ title: '링크', input: { label: '복사해 주세요', value: b.dataset.copy } }); } });
+  nf.addEventListener('submit', async e => { e.preventDefault(); const o = opt(), nm = $('#nm');
+    const sel = $$('#nt tr[data-s]').filter(tr => tr.querySelector('input[data-c]')?.checked).map(tr => studs.find(s => s.id === tr.dataset.s));
+    const rows = sel.map(s => ({ student_id: s.id, round_id: roundId, title: `${t.title} 오답노트`, items: pickFor(s, o) })).filter(r => r.items.length);
+    if (!rows.length) { nm.className = 'msg bad'; return nm.textContent = '만들 오답노트가 없어요.'; }
+    nm.className = 'msg'; nm.textContent = '만드는 중…';
+    await sb.from('bank_notes').delete().eq('round_id', roundId).in('student_id', rows.map(r => r.student_id));
+    const ins = await sb.from('bank_notes').insert(rows).select('student_id, token, created_at, opened_at');
+    if (ins.error) { nm.className = 'msg bad'; return nm.textContent = ins.error.message; }
+    ins.data.forEach(n => noteOf.set(n.student_id, n)); draw();
+    nm.className = 'msg good'; nm.textContent = `${ins.data.length}명 오답노트 링크를 만들었어요. 각 줄의 '링크 복사'로 보내 주세요.`; });
+};
+
+/* ---------- 교재 작업용 꺼내기 ---------- */
+VIEWS.book = async main => {
+  const ok = live();
+  const L = await loadMeta(true); if (!ok()) return;
+  main.innerHTML = `<div class="wrap">${head('문제 쓰기', '교재 작업용 꺼내기', '코드 범위(예: CH-P-26-0001 ~ 0020)나 담은 문제를 한글 파일 + AI에게 줄 글로 꺼내요. AI에게 "이 문제들을 이 교재 n쪽에 넣어 줘"처럼 같이 주면 돼요.')}
+    <form class="card" id="bf" novalidate><div class="grid g2" style="gap:10px"><label class="f">처음 코드<input name="a" placeholder="CH-P-26-0001" class="code"></label><label class="f">끝 코드<input name="b" placeholder="CH-P-26-0020" class="code"></label></div>
+      <label class="f" style="margin-top:10px">또는 코드 목록 <small class="faint">쉼표·줄바꿈</small><textarea name="list" rows="3" class="code"></textarea></label>
+      <div class="bar" style="margin-top:10px"><button type="button" class="btn" data-a="cart">시험지에 담은 문제 ${PAPER.items.length}개 쓰기</button><span class="sp"></span><button class="btn solid">꺼내기</button></div><p class="msg" id="bm"></p></form><div id="bo"></div></div>`;
+  const bf = $('#bf'); let useCart = false;
+  bf.addEventListener('click', e => { if (e.target.closest('[data-a=cart]')) { useCart = true; bf.requestSubmit(); } });
+  bf.addEventListener('submit', async e => { e.preventDefault(); const bm = $('#bm');
+    let ids;
+    if (useCart) { ids = [...PAPER.items]; useCart = false; }
+    else { const list = bf.list.value.split(/[\s,]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+      if (list.length) ids = list.map(c => L.find(q => q.code === c)?.id).filter(Boolean);
+      else { const a = bf.a.value.trim().toUpperCase(), b0 = bf.b.value.trim().toUpperCase(); if (!a) { bm.className = 'msg bad'; return bm.textContent = '코드를 넣어 주세요.'; }
+        const b = /^\d+$/.test(b0) ? a.replace(/\d+$/, b0.padStart(4, '0')) : (b0 || a);
+        const pre = a.replace(/-\d+(-V\d+)?$/, '');
+        ids = L.filter(q => q.code && q.code.startsWith(pre + '-') && q.code >= a && q.code <= b + '~').sort((x, y) => x.code.localeCompare(y.code)).map(q => q.id); } }
+    if (!ids.length) { bm.className = 'msg bad'; return bm.textContent = '맞는 문제가 없어요.'; }
+    const r = await sb.from('bank_questions').select('*').in('id', ids); const byId = new Map((r.data || []).map(q => [q.id, q])); const qs = ids.map(id => byId.get(id)).filter(Boolean);
+    const md = qs.map((q, i) => `## ${i + 1}. [${q.code}] ${CAT[q.category]} · ${q.subject || ''} · ${(q.units || []).join(', ')}${q.difficulty ? ` · 난이도 ${q.difficulty}` : ''}\n${q.typed ? q.typed.stem + (q.typed.choices?.length ? '\n' + q.typed.choices.map((c, k) => `${CIRC[k]} ${c}`).join('\n') : '') : '(타이핑 없음: 한글 파일의 그림 참고)'}\n정답: ${q.answer || ''}${q.typed?.explain ? `\n해설: ${q.typed.explain}` : ''}`).join('\n\n');
+    const intro = `# 5CIENCE 문제은행 · 교재 작업용 ${qs.length}문제\n수식은 $ $ 안 한글(HWP) 수식 문법, [[그림N]]은 함께 준 한글 파일의 그림이에요. 사설 문제는 학원 안 교재에만 쓰고, 밖으로 나가는 교재엔 변형·자체 문제만 써 주세요.\n\n`;
+    $('#bo').innerHTML = `<div class="card"><div class="bar"><b>${qs.length}문제</b>${qs.some(q => q.category === 'private') ? '<span class="tag private">사설 포함</span>' : ''}<span class="sp"></span><button class="btn" id="cp">AI에게 줄 글 복사</button><button class="btn" id="smd">글 파일(.md) 저장</button><button class="btn solid" id="shw">한글 파일 저장</button></div><textarea rows="16" style="width:100%;margin-top:10px" class="code" readonly>${esc(intro + md)}</textarea></div>`;
+    $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(intro + md); toast('복사했어요.'); } catch { toast('복사하지 못했어요. 글 상자에서 직접 복사해 주세요.'); } };
+    $('#smd').onclick = () => saveFile(`교재작업_${qs[0].code}_${qs.length}문제.md`, new TextEncoder().encode(intro + md));
+    $('#shw').onclick = async () => saveFile(`교재작업_${qs[0].code}_${qs.length}문제.hwpx`, await buildHwpx(qs, { title: '교재 작업용', withAnswer: true, codes: true }));
+    bm.className = 'msg'; bm.textContent = ''; });
+};
+
+/* ---------- 설정 ---------- */
+VIEWS.settings = async main => {
+  const ok = live();
+  await aiDetect(true); const gk = await gkeyOk(true);
+  let drive = null; if (DESK && ME.teacher) drive = await invoke('drive_status', { jwt: await jwt() }).catch(e => ({ error: e?.message || String(e) }));
+  if (!ok()) return;
+  const T = AI_TOOLS || [];
+  main.innerHTML = `<div class="wrap">${head('설정', '설정', '이 PC의 AI 프로그램, Gemini API 키, Drive 연결을 정해요. 키·로그인 정보는 이 PC에만 있고 서버·저장소에 올라가지 않아요.')}
+    <div class="card"><h3>AI 프로그램 (이 PC에 설치·로그인된 것)</h3>
+      ${DESK ? `<table class="tbl"><tbody>${['gemini', 'codex', 'claude'].map(id => { const t = T.find(x => x.id === id); return `<tr><td><span class="dot ${t?.found ? 'on' : 'off'}"></span> <b>${AI_NAME[id]}</b></td><td class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'}</td><td><input data-model="${id}" placeholder="모델 이름(비우면 기본)" value="${esc(PREF.models[id] || '')}" style="width:220px"></td></tr>`; }).join('')}</tbody></table>
+      <div class="grid g2" style="gap:10px;margin-top:12px"><label class="f">타이핑 담당<select id="typist">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.typist === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
+        <div class="f"><span>검수 담당 (둘 다 지적 = 빨강)</span><div class="bar">${['codex', 'claude', 'gemini'].map(id => `<label class="chk"><input type="checkbox" data-rev="${id}"${PREF.reviewers.includes(id) ? ' checked' : ''}> ${AI_NAME[id]}</label>`).join('')}</div></div></div>
+      <details style="margin-top:12px"><summary class="cap">설치·로그인 방법</summary><div class="cap dim" style="margin-top:8px;line-height:1.8">
+        1) Node.js(LTS)를 설치해요.<br>2) 명령 프롬프트에서: <code>npm install -g @google/gemini-cli @openai/codex @anthropic-ai/claude-code</code><br>
+        3) 각각 한 번 실행해서 로그인해요: <code>gemini</code> (구글 계정), <code>codex</code> (ChatGPT 계정), <code>claude</code> (Claude 계정)<br>4) 이 화면에서 '다시 찾기'를 눌러요.</div></details>
+      <div class="bar" style="margin-top:12px"><button class="btn" id="redetect">다시 찾기</button><button class="btn" id="test">시험 실행</button><span class="msg" id="tm"></span></div>` : '<p class="dim">설치형 프로그램에서만 쓸 수 있어요.</p>'}</div>
+    <div class="card"><h3>그림 다시 그리기 (Gemini API 키)</h3><p class="cap dim">문제 그림을 로고 없이 깨끗하게 다시 그려요. 키는 Google AI Studio에서 만들고, 사용량에 따라 요금이 나올 수 있어요. 키는 이 PC의 Windows 자격 증명 관리자에만 저장해요.</p>
+      <div class="bar"><span><span class="dot ${gk ? 'on' : 'off'}"></span> ${gk ? '키 있음' : '키 없음'}</span><button class="btn" id="gset">${gk ? '키 바꾸기' : '키 넣기'}</button>${gk ? '<button class="btn danger" id="gclr">키 지우기</button>' : ''}<button class="btn" id="aistudio">키 만드는 곳 열기</button></div>
+      <div class="grid g2" style="gap:10px;margin-top:12px"><label class="f">그림 모델<input id="imgm" value="${esc(PREF.imgModel || '')}"></label><label class="chk" style="align-self:end"><input type="checkbox" id="redraw"${PREF.redraw ? ' checked' : ''}> 타이핑할 때 그림도 자동으로 다시 그리기</label></div></div>
+    ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제의 한글 파일을 내 Drive '5CIENCE 문제은행/자체·사설·변형/과목' 폴더로 올려요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
+      <div class="bar"><span><span class="dot ${drive?.connected ? 'on' : 'off'}"></span> ${drive?.connected ? `연결됨 ${esc(drive.email || '')}` : drive?.error ? esc(drive.error) : '연결 안 됨'}</span>${drive?.connected ? '<button class="btn" id="dsync">지금 올리기</button><button class="btn danger" id="ddis">연결 끊기</button>' : '<button class="btn solid" id="dcon">Drive 연결</button>'}</div></div>` : ''}
+    <div class="card"><h3>화면</h3><div class="seg" id="th">${[['auto', '시스템'], ['light', '밝게'], ['dark', '어둡게']].map(([k, v]) => `<button data-t="${k}" class="${PREF.theme === k ? 'on' : ''}">${v}</button>`).join('')}</div><p class="cap dim" style="margin-top:12px">문제은행 v${esc(BANK_VERSION)}</p></div></div>`;
+  main.addEventListener('change', e => { const m = e.target.dataset.model; if (m != null) { PREF.models[m] = e.target.value.trim(); savePref(); }
+    if (e.target.dataset.rev) { PREF.reviewers = $$('[data-rev]').filter(c => c.checked).map(c => c.dataset.rev); savePref(); }
+    if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'imgm') { PREF.imgModel = e.target.value.trim(); savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } });
+  $('#th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; PREF.theme = b.dataset.t; savePref(); applyTheme(); $$('#th button').forEach(x => x.classList.toggle('on', x === b)); };
+  $('#redetect')?.addEventListener('click', () => route());
+  $('#test')?.addEventListener('click', async () => { const tm = $('#tm'); tm.className = 'msg'; const out = [];
+    for (const id of ['gemini', 'codex', 'claude'].filter(aiHas)) { tm.textContent = `${AI_NAME[id]} 시험 중…`; try { const s = await aiRun(id, '숫자 1+1의 답만 써 줘.', [], 180); out.push(`${AI_NAME[id]}: ${s.trim().slice(0, 30)}`); } catch (e) { out.push(`${AI_NAME[id]}: ${e.message || e}`); } }
+    tm.textContent = out.join(' / ') || '찾은 AI 프로그램이 없어요.'; });
+  $('#gset')?.addEventListener('click', async () => { const k = await dialog({ title: 'Gemini API 키', text: '키는 이 PC에만 저장되고 화면에 다시 보이지 않아요.', input: { label: 'API 키', type: 'password' }, ok: '저장' }); if (!k) return; try { await invoke('gkey_set', { key: k }); toast('저장했어요.'); route(); } catch (e) { toast(String(e), 5000); } });
+  $('#gclr')?.addEventListener('click', async () => { if (await dialog({ title: '키 지우기', text: '이 PC에서 Gemini API 키를 지울까요?', ok: '지우기', danger: true })) { await invoke('gkey_clear'); route(); } });
+  $('#aistudio')?.addEventListener('click', () => invoke('open_external', { url: 'https://aistudio.google.com/apikey' }).catch(() => {}));
+  $('#dcon')?.addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = '브라우저에서 로그인해 주세요…'; try { await invoke('drive_connect', { jwt: await jwt() }); route(); } catch (err) { toast(err?.message || String(err), 5000); e.target.disabled = false; e.target.textContent = 'Drive 연결'; } });
+  $('#ddis')?.addEventListener('click', async () => { if (await dialog({ title: 'Drive 연결 끊기', text: '운영실 앱의 Drive 연결도 같이 끊겨요.', ok: '끊기', danger: true })) { await invoke('drive_disconnect', { jwt: await jwt() }).catch(() => {}); route(); } });
+  $('#dsync')?.addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = '올리는 중…'; await driveSyncQuiet(); e.target.disabled = false; e.target.textContent = '지금 올리기'; toast('올릴 파일을 모두 올렸어요.'); });
+};

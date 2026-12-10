@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "문제은행 기본 창. Drive·AI 명령은 앱이 직접 등록한 명령이고, Google 토큰·Gemini 키는 화면에 넘기지 않아요.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
