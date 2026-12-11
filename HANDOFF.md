@@ -10,6 +10,12 @@
 - 디자인: 다크 #030710/#cce9ff/#7fc8ff, 라이트 #f2faff/#030710/#006ddd, JetBrains Mono 및 Inter/Pretendard, 컨트롤 7px/카드 18px. 실제 CSS 우선.
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
+
+## 연습용 가상 데이터 (DB 051, Claude 2026-12-12)
+- 러셀 부천 통합과학(bc-ts)에 가상 학생 16명 `이름(연습)`과 1~8주차(2027-01-02~02-20, 개강일 기준) 복습 테스트 8회·문항별 답·출결·숙제·수업 기록·목표/피드백·클리닉·1·2월 월말 평가·내신을 넣었어요. 연락처 없음(발송 안 됨). id는 모두 5eed로 시작.
+- 노션 동기화는 이 기록을 뺌(notion-records.mjs dropPractice). 지우기: 새 마이그레이션에 `select public.clear_practice_data();`. 자세한 건 supabase/practice/README.md.
+- 기존 bc-ts의 테스트학생001~020·이름만 있는 학생들은 건드리지 않았어요.
+
 ## 조교 교육 영상 (v0.1.77, Claude 2026-12-11)
 - 튜토리얼 탭 위쪽에 '영상으로 배우기' 8편(할 일·출결·숙제·시험 답 입력·수업 기록·클리닉·자료·급여, 24~43초). 카드를 누르면 창에서 재생, 이전/다음, 다 보면 ✓(localStorage '5cience-vid-done'). 조교는 볼 수 있는 메뉴의 영상만, 관리자는 전부.
 - 영상 파일은 tutorial/videos/(GitHub Pages에서 재생, 앱은 CSP media-src 추가). 만드는 도구는 tools/tutorial-video/(가짜 데이터 mock + Playwright 녹화 + ffmpeg), README 참고. 화면이 크게 바뀌면 다시 녹화.
