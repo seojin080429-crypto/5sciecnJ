@@ -177,6 +177,83 @@ fn command_for(exe: &Path) -> tokio::process::Command {
     c
 }
 
+#[derive(Serialize, Debug)]
+pub struct AuthState {
+    /// "in" 로그인됨, "out" 로그인 안 됨, "unknown" 확인 못 함
+    pub state: String,
+    /// 계정·요금제 등 화면에 보여 줄 짧은 글 (토큰 같은 비밀은 담지 않아요)
+    pub detail: Option<String>,
+}
+
+/// 로그인 상태 확인(프롬프트를 보내지 않는 명령으로).
+/// - claude: `claude auth status` (JSON loggedIn)
+/// - codex: `codex login status` (종료 코드 0 = 로그인됨)
+/// - gemini: agy는 `agy usage --json`(로그인돼 있으면 바로 끝남), 예전 Gemini CLI는 ~/.gemini/oauth_creds.json
+pub async fn auth(tool: &str) -> Result<AuthState, String> {
+    let exe = find_tool(tool).ok_or("먼저 설치해 주세요.")?;
+    let st = |s: &str, d: Option<String>| AuthState { state: s.into(), detail: d.map(|x| x.chars().take(80).collect()) };
+    let (args, secs): (Vec<&str>, u64) = match tool {
+        "claude" => (vec!["auth", "status"], 20),
+        "codex" => (vec!["login", "status"], 20),
+        "gemini" if is_agy(&exe) => (vec!["usage", "--json"], 25),
+        "gemini" => {
+            let ok = home().map(|h| h.join(".gemini").join("oauth_creds.json").is_file()).unwrap_or(false);
+            return Ok(st(if ok { "in" } else { "unknown" }, None));
+        }
+        _ => return Err("알 수 없는 AI 프로그램이에요.".into()),
+    };
+    let dir = std::env::temp_dir();
+    let mut c = command_for(&exe);
+    c.args(&args).current_dir(&dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let o = match tokio::time::timeout(Duration::from_secs(secs), c.output()).await {
+        Ok(Ok(o)) => o,
+        Ok(Err(_)) => return Ok(st("unknown", None)),
+        Err(_) => return Ok(st("out", Some("확인 시간이 지났어요(로그인이 필요해 보여요)".into()))),
+    };
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    let err = String::from_utf8_lossy(&o.stderr).to_string();
+    Ok(match tool {
+        "claude" => match json_tail(&out) {
+            Some(v) => {
+                if v["loggedIn"].as_bool() == Some(true) {
+                    let who = ["email", "account", "orgName", "subscriptionType", "authMethod"]
+                        .iter()
+                        .filter_map(|k| v[*k].as_str().filter(|x| !x.is_empty() && *x != "none"))
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    st("in", if who.is_empty() { None } else { Some(who) })
+                } else {
+                    st("out", None)
+                }
+            }
+            None => st("unknown", None),
+        },
+        "codex" => {
+            let line = format!("{out}\n{err}").lines().map(|l| l.trim()).find(|l| !l.is_empty()).unwrap_or("").to_string();
+            if o.status.success() && !line.to_ascii_lowercase().contains("not logged") {
+                st("in", Some(line))
+            } else {
+                st("out", None)
+            }
+        }
+        _ => {
+            if o.status.success() && !isauth_text(&format!("{out}{err}")) {
+                st("in", None)
+            } else if isauth_text(&format!("{out}{err}")) || !o.status.success() {
+                st("out", None)
+            } else {
+                st("unknown", None)
+            }
+        }
+    })
+}
+
+fn isauth_text(s: &str) -> bool {
+    let s = s.to_ascii_lowercase();
+    ["authenticat", "sign in", "log in", "login", "oauth", "unauthor"].iter().any(|k| s.contains(k))
+}
+
 pub async fn detect() -> Vec<Tool> {
     let mut out = vec![];
     for id in ["gemini", "codex", "claude"] {
@@ -248,6 +325,10 @@ pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64,
                 p.push_str(&format!(" @{n}"));
             }
             c.arg("-p").arg(p).arg("--output-format").arg("json");
+            if agy {
+                // agy는 기본으로 시간 제한이 없어요. 로그인 안 됐을 때도 이 시간 안에 끝나게.
+                c.arg("--print-timeout").arg(format!("{}s", timeout_s.clamp(30, 1800)));
+            }
             if let Some(m) = &model {
                 c.arg(if agy { "--model" } else { "-m" }).arg(m);
             }

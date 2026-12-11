@@ -127,6 +127,11 @@ async fn ai_run(tool: String, prompt: String, images: Vec<ai::InImage>, timeout_
 async fn ai_install(http: State<'_, Http>, tool: String) -> Result<ai::Tool, String> {
     ai::install(&http.0, &tool).await
 }
+/// 설정 화면 로그인 표시: 로그인됐는지 확인
+#[tauri::command]
+async fn ai_auth(tool: String) -> Result<ai::AuthState, String> {
+    ai::auth(&tool).await
+}
 /// 설정 화면 '로그인' 버튼: AI 프로그램을 보이는 창으로 열어 로그인
 #[tauri::command]
 fn ai_login(tool: String) -> Result<(), String> {
@@ -178,6 +183,7 @@ fn main() {
             ai_run,
             ai_install,
             ai_login,
+            ai_auth,
             app_update_check,
             app_update_install,
             app_version

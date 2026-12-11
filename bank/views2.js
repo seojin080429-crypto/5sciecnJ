@@ -293,16 +293,33 @@ VIEWS.book = async main => {
 };
 
 /* ---------- 설정 ---------- */
+/* 로그인 표시 */
+function authBadge(id) {
+  const a = AI_AUTH[id];
+  if (!a || a.state === 'unknown') return '<span class="tag">로그인 확인 전</span>';
+  if (a.state === 'in') return `<span class="tag ok">✓ 로그인됨</span>${a.detail ? ` <small class="dim">${esc(a.detail)}</small>` : ''}`;
+  return '<span class="tag red">로그인 필요</span>';
+}
+// '로그인'을 누르고 터미널·브라우저에서 돌아오면(창이 다시 앞으로 오면) 그 AI 로그인을 다시 확인해요
+let AUTH_WAIT = null, AUTH_TRY = 0;
+window.addEventListener('focus', async () => {
+  if (!AUTH_WAIT) return; const t = AUTH_WAIT; AUTH_WAIT = null;
+  const a = await aiAuthCheck(t);
+  if (a?.state === 'in') toast(`${AI_NAME[t]} 로그인됐어요.`); else if (++AUTH_TRY < 3) AUTH_WAIT = t;   // 아직이면 다음에 돌아올 때 다시(최대 3번)
+  if (location.hash.startsWith('#settings')) route();
+});
 VIEWS.settings = async main => {
   const ok = live();
   await aiDetect(true);
+  // Claude·ChatGPT는 빨리 확인돼서 열 때마다, Gemini(agy)는 로그인 안 된 상태로 확인하면 브라우저가 열릴 수 있어 '확인'·로그인 뒤에만 확인해요
+  if (DESK) await Promise.all(['codex', 'claude'].filter(aiHas).map(aiAuthCheck));
   let drive = null; if (DESK && ME.teacher) drive = await invoke('drive_status', { jwt: await jwt() }).catch(e => ({ error: e?.message || String(e) }));
   if (!ok()) return;
   const T = AI_TOOLS || [];
   main.innerHTML = `<div class="wrap">${head('설정', '설정', '이 PC의 AI 프로그램과 Drive 연결을 정해요. 로그인 정보는 이 PC에만 있고 서버·저장소에 올라가지 않아요.')}
     <div class="card"><h3>AI 프로그램 (이 PC에 설치·로그인된 것)</h3>
       ${DESK ? `<p class="cap dim">Node.js 같은 다른 프로그램은 필요 없어요. 없는 것은 '설치'를 누르고, 설치되면 '로그인'을 눌러 열린 창에서 각 계정으로 한 번 로그인해요(Gemini = 구글 계정, ChatGPT = ChatGPT 계정, Claude = Claude 유료 계정).</p>
-      <table class="tbl"><tbody>${['gemini', 'codex', 'claude'].map(id => { const t = T.find(x => x.id === id); return `<tr><td><span class="dot ${t?.found ? 'on' : 'off'}"></span> <b>${AI_NAME[id]}</b></td><td class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'}</td><td><div class="bar">${t?.found ? `<button class="btn sm" data-login="${id}">로그인</button><button class="btn sm" data-inst="${id}">다시 설치</button>` : `<button class="btn sm solid" data-inst="${id}">설치</button>`}</div></td><td><input data-model="${id}" placeholder="모델 이름(비우면 기본)" value="${esc(PREF.models[id] || '')}" style="width:200px"></td></tr>`; }).join('')}</tbody></table>
+      <table class="tbl"><tbody>${['gemini', 'codex', 'claude'].map(id => { const t = T.find(x => x.id === id); return `<tr><td><span class="dot ${t?.found ? 'on' : 'off'}"></span> <b>${AI_NAME[id]}</b></td><td class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'}</td><td>${t?.found ? authBadge(id) : ''}</td><td><div class="bar">${t?.found ? `${AI_AUTH[id]?.state === 'in' ? '' : `<button class="btn sm${AI_AUTH[id]?.state === 'out' ? ' solid' : ''}" data-login="${id}">로그인</button>`}<button class="btn sm" data-auth="${id}">확인</button><button class="btn sm" data-inst="${id}">다시 설치</button>` : `<button class="btn sm solid" data-inst="${id}">설치</button>`}</div></td><td><input data-model="${id}" placeholder="모델 이름(비우면 기본)" value="${esc(PREF.models[id] || '')}" style="width:200px"></td></tr>`; }).join('')}</tbody></table>
       <div class="grid g2" style="gap:10px;margin-top:12px"><label class="f">타이핑 담당<select id="typist">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.typist === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
         <div class="f"><span>검수 담당 (둘 다 지적 = 빨강)</span><div class="bar">${['codex', 'claude', 'gemini'].map(id => `<label class="chk"><input type="checkbox" data-rev="${id}"${PREF.reviewers.includes(id) ? ' checked' : ''}> ${AI_NAME[id]}</label>`).join('')}</div></div>
         <label class="f">그림 다시 그리기 담당<select id="drawer">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.drawer === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
@@ -317,8 +334,9 @@ VIEWS.settings = async main => {
     if (e.target.dataset.rev) { PREF.reviewers = $$('[data-rev]').filter(c => c.checked).map(c => c.dataset.rev); savePref(); }
     if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'drawer') { PREF.drawer = e.target.value; savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } });
   $('#th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; PREF.theme = b.dataset.t; savePref(); applyTheme(); $$('#th button').forEach(x => x.classList.toggle('on', x === b)); };
-  $('#redetect')?.addEventListener('click', () => route());
+  $('#redetect')?.addEventListener('click', () => { aiLoginReset(); route(); });
   $('#test')?.addEventListener('click', async () => { const tm = $('#tm'); tm.className = 'msg'; const out = [];
+    aiLoginReset();
     for (const id of ['gemini', 'codex', 'claude'].filter(aiHas)) { tm.textContent = `${AI_NAME[id]} 시험 중…`; try { const s = await aiRun(id, '숫자 1+1의 답만 써 줘.', [], 180); out.push(`${AI_NAME[id]}: ${s.trim().slice(0, 30)}`); } catch (e) { out.push(`${AI_NAME[id]}: ${e.message || e}`); } }
     tm.textContent = out.join(' / ') || '찾은 AI 프로그램이 없어요.'; });
   W.addEventListener('click', async e => {
@@ -326,7 +344,9 @@ VIEWS.settings = async main => {
     if (ib) { const id = ib.dataset.inst; $$('[data-inst],[data-login]').forEach(x => x.disabled = true); ib.textContent = '설치 중… (몇 분 걸려요)'; const tm = $('#tm'); tm.className = 'msg'; tm.textContent = `${AI_NAME[id]} 설치 중이에요. 창을 닫지 말아 주세요.`;
       try { await invoke('ai_install', { tool: id }); toast(`${AI_NAME[id]} 설치를 마쳤어요. 이제 '로그인'을 눌러 주세요.`, 5000); route(); }
       catch (err) { toast(String(err?.message || err), 8000); route(); } return; }
-    if (lb) { try { await invoke('ai_login', { tool: lb.dataset.login }); toast('열린 창에서 로그인을 마친 뒤 창을 닫고 "시험 실행"을 눌러 보세요.', 6000); } catch (err) { toast(String(err?.message || err), 5000); } }
+    const ab = e.target.closest('[data-auth]');
+    if (ab) { ab.disabled = true; ab.textContent = '확인 중…'; await aiAuthCheck(ab.dataset.auth); route(); return; }
+    if (lb) { aiLoginReset(lb.dataset.login); AUTH_WAIT = lb.dataset.login; AUTH_TRY = 0; try { await invoke('ai_login', { tool: lb.dataset.login }); toast('열린 창에서 로그인을 마친 뒤 창을 닫고 "시험 실행"을 눌러 보세요.', 6000); } catch (err) { toast(String(err?.message || err), 5000); } }
   });
   $('#dcon')?.addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = '브라우저에서 로그인해 주세요…'; try { await invoke('drive_connect', { jwt: await jwt() }); route(); } catch (err) { toast(err?.message || String(err), 5000); e.target.disabled = false; e.target.textContent = 'Drive 연결'; } });
   $('#ddis')?.addEventListener('click', async () => { if (await dialog({ title: 'Drive 연결 끊기', text: '운영실 앱의 Drive 연결도 같이 끊겨요.', ok: '끊기', danger: true })) { await invoke('drive_disconnect', { jwt: await jwt() }).catch(() => {}); route(); } });

@@ -10,10 +10,41 @@ async function aiDetect(force) {
   return AI_TOOLS;
 }
 const aiHas = id => !!(AI_TOOLS || []).find(t => t.id === id && t.found);
-async function aiRun(tool, prompt, images = [], timeoutS = 420) {
-  const r = await invoke('ai_run', { tool, prompt, images, timeoutS, model: PREF.models[tool] || null });
-  return r.text;
+/* 로그인이 안 된(인증 실패한) AI는 이번에 켜 있는 동안 빼고, 로그인된 다른 AI가 대신해요. 설정의 로그인·다시 찾기·시험 실행에서 다시 풀려요. */
+const AI_LOGIN = new Set(), AI_RETRIED = new Set();
+/* 로그인 표시(설정 화면): 이 PC에 마지막으로 확인한 상태를 기억해요 {tool: {state:'in'|'out'|'unknown', detail, at}} */
+const AUTH_KEY = '5cience-bank-ai-auth';
+const AI_AUTH = (() => { try { return JSON.parse(localStorage.getItem(AUTH_KEY)) || {}; } catch { return {}; } })();
+function authSet(tool, state, detail) { const old = AI_AUTH[tool]; AI_AUTH[tool] = { state, detail: detail ?? (state === 'in' ? old?.detail : null) ?? null, at: Date.now() }; try { localStorage.setItem(AUTH_KEY, JSON.stringify(AI_AUTH)); } catch {} }
+async function aiAuthCheck(tool) {
+  if (!DESK) return null;
+  try { const r = await invoke('ai_auth', { tool }); authSet(tool, r.state, r.detail); if (r.state === 'in') aiLoginReset(tool); return AI_AUTH[tool]; }
+  catch { return AI_AUTH[tool] || null; }
 }
+const aiReady = id => aiHas(id) && !AI_LOGIN.has(id);
+const isAuthErr = m => /authenticat|unauthori[sz]ed|not (logged|signed) in|log ?in|sign ?in|credential|oauth|api key|401|로그인/i.test(String(m || ''));
+const loginMsg = tool => `${AI_NAME[tool] || tool}에 로그인해 주세요(설정 → ${AI_NAME[tool] || tool} 옆 '로그인'). 로그인이 안 돼 있어서 답을 받지 못했어요.`;
+// Gemini(agy)는 동시에 두 개를 띄우면 인증이 꼬이는 경우가 있어 하나씩 돌려요.
+const AI_LOCK = {};
+async function aiRun(tool, prompt, images = [], timeoutS = 420) {
+  if (AI_LOGIN.has(tool)) { const e = new Error(loginMsg(tool)); e.login = true; throw e; }
+  const prev = tool === 'gemini' ? AI_LOCK[tool] || Promise.resolve() : Promise.resolve();
+  let done; const mine = new Promise(r => { done = r; }); if (tool === 'gemini') AI_LOCK[tool] = prev.then(() => mine);
+  await prev;
+  try {
+    const r = await invoke('ai_run', { tool, prompt, images, timeoutS, model: PREF.models[tool] || null });
+    AI_RETRIED.add(tool);   // 한 번이라도 됐으면 로그인은 된 것
+    if (AI_AUTH[tool]?.state !== 'in') authSet(tool, 'in');
+    return r.text;
+  } catch (e) {
+    const m = String(e?.message || e);
+    if (!isAuthErr(m)) throw e instanceof Error ? e : new Error(m);
+    if (!AI_RETRIED.has(tool)) { AI_RETRIED.add(tool); done(); return aiRun(tool, prompt, images, timeoutS); }   // 인증이 가끔 한 번 꼬이는 경우가 있어 한 번만 다시
+    AI_LOGIN.add(tool); authSet(tool, 'out');
+    const err = new Error(loginMsg(tool)); err.login = true; throw err;
+  } finally { done(); }
+}
+function aiLoginReset(tool) { if (tool) { AI_LOGIN.delete(tool); AI_RETRIED.delete(tool); } else { AI_LOGIN.clear(); AI_RETRIED.clear(); } }
 /* 답 글에서 JSON 꺼내기 (```json … ``` 이나 앞뒤 설명이 붙어도) */
 function aiJson(text) {
   let t = String(text || '').trim();
@@ -103,7 +134,7 @@ Rules:
 - If the figure is a photograph or too detailed to redraw faithfully as vector art (photos, microscope images, realistic illustrations), output exactly NO_SVG instead.`;
 }
 const AI_DRAW_ORDER = ['gemini', 'claude', 'codex'];
-const drawerTool = () => aiHas(PREF.drawer) ? PREF.drawer : AI_DRAW_ORDER.find(aiHas);
+const drawerTool = () => aiReady(PREF.drawer) ? PREF.drawer : AI_DRAW_ORDER.find(aiReady);
 
 /* AI가 준 SVG에서 위험하거나 바깥을 부르는 것 지우기 */
 function svgClean(text) {
@@ -153,7 +184,7 @@ function mergeReview(results) {
 function sim(a, b) { a = String(a || '').replace(/\s/g, ''); b = String(b || '').replace(/\s/g, ''); if (!a || !b) return 0; if (a.includes(b) || b.includes(a)) return 1; const s = new Set(a); let c = 0; for (const ch of new Set(b)) if (s.has(ch)) c++; return c / Math.max(new Set(a).size, new Set(b).size); }
 
 async function aiReview(typed, images) {
-  const tools = PREF.reviewers.filter(aiHas);
+  const tools = PREF.reviewers.filter(aiReady);
   const res = await Promise.all(tools.map(async tool => {
     try { const j = aiJson(await aiRun(tool, reviewPrompt(typed), images)); return { tool, ok: true, issues: Array.isArray(j.issues) ? j.issues.slice(0, 30) : [] }; }
     catch (e) { return { tool, ok: false, error: String(e.message || e).slice(0, 300) }; }
@@ -196,10 +227,17 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} })
   const images = [{ name: 'img1.png', data: canvasB64(qCanvas) }];
   if (sCanvas) images.push({ name: 'img2.png', data: canvasB64(sCanvas) });
   const unitNames = unitsOf(subject).map(u => u.name);
-  const typist = aiHas(PREF.typist) ? PREF.typist : ['gemini', 'claude', 'codex'].find(aiHas);
-  onStep(`타이핑 중 (${AI_NAME[typist] || 'AI'})`);
-  if (!typist) throw new Error('이 PC에 AI 프로그램(Gemini·Codex·Claude)이 없어요. 설정에서 확인해 주세요.');
-  const j = aiJson(await aiRun(typist, typingPrompt({ subject, units: unitNames, hasSol: !!sCanvas }), images));
+  // 고른 타이핑 담당 → 안 되면(로그인 안 됨) 로그인된 다른 AI가 대신해요
+  const order = [PREF.typist, 'gemini', 'claude', 'codex'].filter((x, i, a) => a.indexOf(x) === i && aiHas(x));
+  if (!order.length) throw new Error('이 PC에 AI 프로그램(Gemini·Codex·Claude)이 없어요. 설정에서 설치해 주세요.');
+  let j = null, typist = null; const why = [];
+  for (const tool of order) {
+    if (AI_LOGIN.has(tool)) { why.push(tool); continue; }
+    onStep(`타이핑 중 (${AI_NAME[tool]})`);
+    try { j = aiJson(await aiRun(tool, typingPrompt({ subject, units: unitNames, hasSol: !!sCanvas }), images)); typist = tool; break; }
+    catch (e) { if (!e.login) throw e; why.push(tool); }
+  }
+  if (!j) throw new Error(why.length > 1 ? `AI에 로그인이 안 돼 있어요(${why.map(x => AI_NAME[x]).join('·')}). 설정에서 '로그인'을 눌러 로그인해 주세요.` : loginMsg(why[0]));
   const t = cleanTyped(j, { typist, _hasSol: !!sCanvas });
   const figs = Array.isArray(j.figures) ? j.figures.slice(0, 8) : [];
   for (let i = 0; i < figs.length; i++) { const f = cropFig(qCanvas, figs[i].bbox, pxmm); t.figs.push({ orig: f.url, gen: null, use: 'orig', w_mm: f.w_mm, h_mm: f.h_mm, desc: String(figs[i].desc || '') }); }
@@ -209,7 +247,7 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} })
   if (PREF.redraw && t.figs.length && drawerTool()) {
     for (let i = 0; i < t.figs.length; i++) { onStep(`그림 ${i + 1} 다시 그리는 중 (${AI_NAME[drawerTool()]})`); try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; } catch (e) { t.figs[i].genError = String(e.message || e).slice(0, 200); } }
   }
-  onStep('검수 중 (' + PREF.reviewers.filter(aiHas).map(x => AI_NAME[x]).join('·') + ')');
+  onStep('검수 중 (' + PREF.reviewers.filter(aiReady).map(x => AI_NAME[x]).join('·') + ')');
   const review = await aiReview(t, images);
   delete t._hasSol;
   return { typed: t, review, meta };
