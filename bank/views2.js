@@ -297,6 +297,7 @@ VIEWS.book = async main => {
 /* 로그인 표시 */
 function authBadge(id) {
   const a = AI_AUTH[id];
+  if (typeof quotaOn === 'function' && quotaOn(id)) return `<span class="tag yellow">사용량 초과</span> <small class="dim">${esc(hm(AI_QUOTA[id].until))}쯤 풀려요 · 그동안 다른 AI가 이어받아요</small>`;
   if (!a || a.state === 'unknown') return '<span class="tag">로그인 확인 전</span>';
   if (a.state === 'in') return `<span class="tag ok">✓ 로그인됨</span>${a.detail ? ` <small class="dim">${esc(a.detail)}</small>` : ''}`;
   return '<span class="tag red">로그인 필요</span>';
@@ -355,9 +356,9 @@ VIEWS.settings = async main => {
     if (e.target.dataset.rev) { PREF.reviewers = $$('[data-rev]').filter(c => c.checked).map(c => c.dataset.rev); savePref(); }
     if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'drawer') { PREF.drawer = e.target.value; savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } });
   $('#th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; PREF.theme = b.dataset.t; savePref(); applyTheme(); $$('#th button').forEach(x => x.classList.toggle('on', x === b)); };
-  $('#redetect')?.addEventListener('click', () => { aiLoginReset(); route(); });
+  $('#redetect')?.addEventListener('click', () => { aiLoginReset(); for (const k of Object.keys(AI_QUOTA)) delete AI_QUOTA[k]; localStorage.removeItem(QUOTA_KEY); route(); });
   $('#test')?.addEventListener('click', async () => { const tm = $('#tm'); tm.className = 'msg'; const out = [];
-    aiLoginReset();
+    aiLoginReset(); for (const k of Object.keys(AI_QUOTA)) delete AI_QUOTA[k]; localStorage.removeItem(QUOTA_KEY);
     for (const id of ['gemini', 'codex', 'claude'].filter(aiHas)) { tm.textContent = `${AI_NAME[id]} 시험 중…`; try { const s = await aiRun(id, '숫자 1+1의 답만 써 줘.', [], 180); out.push(`${AI_NAME[id]}: ${s.trim().slice(0, 30)}`); } catch (e) { out.push(`${AI_NAME[id]}: ${e.message || e}`); } }
     tm.textContent = out.join(' / ') || '찾은 AI 프로그램이 없어요.'; });
   W.addEventListener('click', async e => {
