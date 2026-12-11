@@ -89,7 +89,7 @@ ${hint?.section ? `[문제집 소제목] 이 문제는 '${hint.section}' 부분�
 ${units && units.length ? `이 과목 단원 목록(이 중에서만 골라): ${units.join(' / ')}` : ''}
 
 아래 JSON 하나만 답해. 다른 말은 쓰지 마.
-{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
+{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"unit_reason":"그 단원을 고른 이유 한 줄","difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
 difficulty 는 1(쉬움)~5(어려움).${wb ? ' 번호 옆에 하·중·상 표시가 있으면 하=2, 중=3, 상=4.' : ''}
 ${SCOPE}`;
 }
@@ -330,6 +330,7 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, wb = false, blue = f
   const ox = (Array.isArray(j.ox) ? j.ox : []).map(v => /^\s*(o|○|참|true)\s*$/i.test(String(v)) ? '○' : /^\s*(x|×|✕|거짓|false)\s*$/i.test(String(v)) ? '×' : '');
   if (j.kind === 'ox' || ox.some(Boolean)) { t.choices = []; t.ox = ox; if (ox.some(Boolean)) t.answer = ox.map((v, i) => `(${i + 1})${v || '?'}`).join(' '); }
   if (hint?.section) t.section = String(hint.section).slice(0, 80);
+  t.unit_ai = (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)); t.unit_reason = String(j.unit_reason || '').slice(0, 200);
   const figs = Array.isArray(j.figures) ? j.figures.slice(0, 8) : [];
   for (let i = 0; i < figs.length; i++) { const f = cropFig(qCanvas, figs[i].bbox, pxmm); t.figs.push({ orig: f.url, gen: null, use: 'orig', w_mm: f.w_mm, h_mm: f.h_mm, desc: String(figs[i].desc || '') }); }
   // 본문에 없는 그림 표시는 끝에 붙여요

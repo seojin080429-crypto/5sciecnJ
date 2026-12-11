@@ -91,7 +91,15 @@ const CAT_DIR = { own: '자체', private: '사설', variant: '변형' };
 const DIFF = ['', '1 쉬움', '2 조금 쉬움', '3 보통', '4 조금 어려움', '5 어려움'];
 const DIFF_S = ['', '하', '중하', '중', '중상', '상'];
 const subjOptions = (sel, blank = '과목 고르기') => `<option value="">${esc(blank)}</option>` + SUBJECTS().map(s => `<option${s === sel ? ' selected' : ''}>${esc(s)}</option>`).join('');
-const unitOptions = (subject, sel = []) => unitsOf(subject).map(u => `<option value="${esc(u.name)}"${sel.includes(u.name) ? ' selected' : ''}>${esc(u.major.replace(/^[^.]*\.\s*/, ''))} · ${esc(u.name)}</option>`).join('');
+/* 단원 번호: 과목·단원 메뉴 순서로 'Ⅰ-2 물질 양의 단위, 몰'처럼 (대단원 번호-그 안 순번) */
+function unitNo(subject, name) {
+  const k = curNorm(subject), e = (CUR || CURRICULUM_BASE).find(x => curNorm(x[0]) === k); if (!e) return '';
+  for (const [maj, mins] of e[1]) { const i = mins.indexOf(name); if (i >= 0) { const r = (maj.match(/^\s*([^.\s]+)\s*\./) || [])[1] || ''; return r ? `${r}-${i + 1}` : String(i + 1); } }
+  return '';
+}
+const unitLabel = (subject, name) => { const n = unitNo(subject, name); return n ? `${n} ${name}` : name; };
+const unitsText = q => (q.units || []).map(u => unitLabel(q.subject, u)).join(', ');
+const unitOptions = (subject, sel = []) => unitsOf(subject).map(u => `<option value="${esc(u.name)}"${sel.includes(u.name) ? ' selected' : ''}>${esc(unitLabel(subject, u.name))}</option>`).join('');
 /* 여러 단원 고르기: 체크 목록 팝업 */
 async function pickUnits(subject, cur = []) {
   const us = unitsOf(subject);

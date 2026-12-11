@@ -118,7 +118,7 @@ VIEWS.home = async main => {
       <table class="tbl" style="margin-top:8px"><tbody>${(recent.data || []).map(q => qRow(q)).join('') || '<tr><td class="empty">아직 문제가 없어요.</td></tr>'}</tbody></table></div></div>`;
   main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#q/' + tr.dataset.id);
 };
-const qRow = q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''} ${revTag(q.review)}</td><td>${esc(q.subject || '')}</td><td class="dim">${esc((q.units || []).join(', '))}</td><td class="dim">${esc(q.source || '')}${q.source_q ? ` ${q.source_q}번` : ''}</td><td class="dim">${fmtDate(q.created_at)}</td></tr>`;
+const qRow = q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''} ${revTag(q.review)}</td><td>${esc(q.subject || '')}</td><td class="dim">${esc(unitsText(q))}</td><td class="dim">${esc(q.source || '')}${q.source_q ? ` ${q.source_q}번` : ''}</td><td class="dim">${fmtDate(q.created_at)}</td></tr>`;
 
 /* ---------- PDF로 문제 올리기 ---------- */
 /* PDF 작업 목록: 작업마다 {id, title, items, running}. 여러 작업이 뒤에서 함께 돌고, AI는 모든 작업을 합쳐 동시에 2문제까지 해요. */
@@ -396,7 +396,8 @@ VIEWS.q = async (main, [id]) => {
   $('#chs').addEventListener('input', e => { if (e.target.dataset.ch != null) t.choices[+e.target.dataset.ch] = e.target.value; });
   $('#addch').onclick = () => { if (t.choices.length < 7) { t.choices.push(''); drawCh(); } };
   $('#noch').onclick = () => { t.choices = []; drawCh(); };
-  const drawUnits = () => { $('#units').innerHTML = units.map(u => `<span class="tag">${esc(u)}</span>`).join('') + `<button type="button" class="btn sm" id="pu">단원 고르기</button>`; $('#pu').onclick = async () => { const l = await pickUnits(ed.subject.value, units); if (l) { units = l; drawUnits(); } }; };
+  const drawUnits = () => { const ai = t.unit_ai || [], same = ai.length && ai.length === units.length && ai.every(u => units.includes(u));
+    $('#units').innerHTML = units.map(u => `<span class="tag">${esc(unitLabel(ed.subject.value, u))}</span>`).join('') + (same ? ` <small class="dim">AI가 고른 단원${t.unit_reason ? ' · ' + esc(t.unit_reason) : ''}</small>` : '') + `<button type="button" class="btn sm" id="pu">단원 고르기</button>`; $('#pu').onclick = async () => { const l = await pickUnits(ed.subject.value, units); if (l) { units = l; drawUnits(); } }; };
   drawUnits();
   ed.subject.onchange = () => { units = units.filter(u => unitsOf(ed.subject.value).some(x => x.name === u)); drawUnits(); };
   const drawFigs = () => { $('#figs').innerHTML = t.figs.map((f, i) => `<div class="figc" data-i="${i}"><b class="cap">그림 ${i + 1}</b> <small class="dim">${esc(f.desc || '')}</small>
