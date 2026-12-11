@@ -7,7 +7,7 @@
 <title>오준석T 운영실</title>
 <script>
 /* 예전에 보낸 깃허브 주소 리포트 링크(?r ?m ?clinic)는 새 리포트 주소로 넘겨요 */
-(function(){try{if(/\.github\.io$/i.test(location.hostname)&&/[?&](r|m|clinic)=/.test(location.search))location.replace('https://5cience-report.up.railway.app/'+location.search+location.hash);}catch(e){}})();
+(function(){try{if(/\.github\.io$/i.test(location.hostname)&&/[?&](r|m|clinic|n)=/.test(location.search))location.replace('https://5cience-report.up.railway.app/'+location.search+location.hash);}catch(e){}})();
 </script>
 <script>
 /* 첫 화면이 깜빡이지 않게, 그리기 전에 라이트/다크를 먼저 정해요 */
@@ -4593,6 +4593,9 @@ function textDialog({ title, text = '', value = '', ok = '저장' }) {
 /* 학생용 오답노트 링크: ?n=<token> (DB 048, 문제은행 프로그램에서 만들어요). 사설 원본은 서버가 빼고 줘요. */
 const NOTE_TOKEN = (new URLSearchParams(location.search).get('n') || '').match(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] || '';
 const NOTE_WHY = { wrong: '틀린 문제', variant: '틀린 문제 변형', similar: '비슷한 문제', hot: '반에서 많이 틀린 문제 변형' };
+/* 시험 문항 번호(no, DB 053)가 있으면 '시험 3번 변형'처럼 어느 문제에서 나왔는지 같이 보여 줘요 */
+const noteWhy = q => { const n = +q.no || 0; if (!n) return NOTE_WHY[q.why] || '';
+  return ({ wrong: `시험 ${n}번 (틀린 문제)`, variant: `시험 ${n}번 변형`, similar: `시험 ${n}번과 비슷한 문제`, hot: `반에서 많이 틀린 ${n}번 변형` })[q.why] || NOTE_WHY[q.why] || ''; };
 const noteEq = s => esc(s).replace(/\$([^$]+)\$/g, (_, e) => '<i>' + e.replace(/\b(rm|it)\s+/g, '').replace(/\{([^{}]*)\}\s*over\s*\{([^{}]*)\}/g, '$1/$2').replace(/\^\s*\{([^{}]*)\}/g, '<sup>$1</sup>').replace(/_\s*\{([^{}]*)\}/g, '<sub>$1</sub>').replace(/TIMES/g, '×').replace(/-&gt;/g, '→').replace(/[{}]/g, '') + '</i>').replace(/\[\[그림\d+\]\]/g, '');
 async function notePage() {
   document.title = '오답노트 · 오준석T';
@@ -4602,8 +4605,8 @@ async function notePage() {
   const items = data.items || [];
   app.innerHTML = `<div class="rp"><div class="rp-in">
     <div class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc((data.academy || {}).academy || '')}</span></div>
-    <h1 class="rp-title">${esc(data.name || '')} 오답노트</h1><p class="rp-test">${esc(data.title || '')} · ${items.length}문제</p>
-    ${items.map((q, i) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(NOTE_WHY[q.why] || '')}</span><span style="font-family:var(--mono);font-size:12px;color:var(--ink-3)">${esc(q.code || '')}</span></div>
+    <h1 class="rp-title">${esc(data.name || '')} 오답노트</h1><p class="rp-test">${esc(String(data.title || '').replace(/\s*오답노트$/, ''))} · ${items.length}문제</p>
+    ${items.map((q, i) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(noteWhy(q))}</span><span style="font-family:var(--mono);font-size:12px;color:var(--ink-3)">${esc(q.code || '')}</span></div>
       <img src="${esc(q.img)}" alt="${i + 1}번 문제" style="width:100%;max-width:${Math.max(240, Math.round((q.w_mm || 120) * 4))}px;background:#fff;border-radius:8px;display:block">
       <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--link)">정답·해설 보기</summary><p style="margin:8px 0 0"><b>정답</b> ${esc(String(q.answer || '').replace(/\|/g, ', '))}</p>${q.explain ? `<p style="white-space:pre-wrap;color:var(--ink-2);margin:6px 0 0">${noteEq(q.explain)}</p>` : ''}</details></section>`).join('') || '<p class="empty">넣은 문제가 없어요.</p>'}
     <p style="text-align:center;color:var(--ink-3);font-size:13px">틀린 문제를 다시 풀어 보고, 모르는 건 클리닉에서 물어보세요.</p></div></div>`;
@@ -5225,8 +5228,10 @@ const NOTICE_TPL = [
   { id: 'test', icon: 'chart', name: '시험 결과 안내', desc: '점수와 성적표 링크를 학생마다 보내요',
     fields: [['round', '회차', 'round'], ['summary', '결과 요약', 'area', '예: 반 전체가 산화수 문항에서 많이 틀렸어요'], ['note', '안내 사항', 'area']],
     title: v => `${v.이름} 학생 시험 결과 안내`, blocks: v => [['반', v.반], ['시험', v.시험], ['점수', v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '']],
-    sections: v => [['결과 요약', v.summary], ['안내 사항', v.note], ['성적표 자세히 보기', v.링크]] },
+    sections: v => [['결과 요약', v.summary], ['안내 사항', v.note], ['성적표 자세히 보기', v.링크], ['오답노트 (틀린 문제 다시 풀기)', v.오답노트]] },
 ];
+/* 문제은행에서 만든 오답노트 링크 (bank_notes, DB 048) */
+const noteUrl = tok => PUBLIC_BASE + '?n=' + encodeURIComponent(tok);
 const _d = x => String(x ?? '').trim() || '-', _day = x => x ? fmtDay(x) : '-', _head = (v, t) => `[${v.지점}] [${v.수업명}] ${t}`;
 const comboScore = v => (!v.시험 ? '없음' : v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '없음') + (v.시험 && v.난이도 ? ` · 난이도 ${v.난이도}` : '');
 /* 복습 테스트 난이도: 선생님이 고른 값, 없으면 반 평균(100점 환산)으로 자동 판정 */
@@ -5313,7 +5318,7 @@ const apVarNames = a => (a?.variables || []).map(n => String(n).replace(/^#\{|\}
 function msgSources(t) {
   const L = [['이름', '학생 이름'], ['반', '반 이름'], ['학원', '학원 이름'], ['선생님', '담당 선생님'], ['문의', '문의 번호'], ['제목', '제목 줄 (예: 홍길동 학생 수업 리포트)']];
   t.fields.filter(f => !/^round/.test(f[2])).forEach(([k, label]) => L.push([k, label]));
-  const more = { test: [['시험', '시험 회차·이름'], ['점수', '점수'], ['평균', '반 평균'], ['맞은수', '맞은 개수'], ['링크', '성적표 링크']],
+  const more = { test: [['시험', '시험 회차·이름'], ['점수', '점수'], ['평균', '반 평균'], ['맞은수', '맞은 개수'], ['링크', '성적표 링크'], ['오답노트', '오답노트 링크 (문제은행에서 만든 학생만)']],
     combo: [['주차', '주차'], ['출결', '그날 출결'], ['과제이행', '지난 과제 이행'], ['시험', '시험 회차·이름'], ['점수', '점수'], ['평균', '반 평균'], ['링크', '성적표 링크']],
     monthly: [['월이름', '평가 달 (예: 12월)'], ['출석률', '출석률'], ['과제율', '과제 이행률'], ['테스트평균', '테스트 평균'], ['링크', '월말 리포트 링크']] };
   (more[t.id] || []).forEach(x => L.push(x));
@@ -5322,7 +5327,7 @@ function msgSources(t) {
   L.push(['안내문', '앱이 만든 안내문 전체']);
   return L;
 }
-const MSG_ALIAS = { 학생명: '이름', 학생이름: '이름', 학생: '이름', 성명: '이름', 자녀: '이름', 자녀명: '이름', 반명: '반', 반이름: '반', 수업명: '반', 강좌: '반', 강좌명: '반', 클래스: '반',
+const MSG_ALIAS = { 오답노트링크: '오답노트', 오답: '오답노트', 학생명: '이름', 학생이름: '이름', 학생: '이름', 성명: '이름', 자녀: '이름', 자녀명: '이름', 반명: '반', 반이름: '반', 수업명: '반', 강좌: '반', 강좌명: '반', 클래스: '반',
   학원명: '학원', 학원이름: '학원', 선생님: '선생님', 선생님이름: '선생님', 담당: '선생님', 담당선생님: '선생님', 강사: '선생님', 강사명: '선생님', 문의: '문의', 연락처: '문의', 문의번호: '문의', 전화번호: '문의', 학원전화: '문의',
   링크: '링크', url: '링크', 주소: '링크', 성적표: '링크', 성적표링크: '링크', 리포트: '링크', 리포트링크: '링크', 점수: '점수', 평균: '평균', 반평균: '평균', 시험: '시험', 시험명: '시험', 회차: '시험', 맞은개수: '맞은수',
   날짜: 'day', 수업날짜: 'day', 수업일: 'day', 과제: 'hw', 숙제: 'hw', 과제내용: 'hw', 기한: 'due', 제출기한: 'due', 과제기한: 'due', 마감: 'due', 준비물: 'items', 내용: 'content', 배운내용: 'content', 수업내용: 'content', 오늘배운내용: 'content',
@@ -5498,7 +5503,8 @@ async function smsView(main, rid) {
     return {};
   };
   const valsFor = s => ({ ...st.v, 지점: branchTag(st.cls), 수업명: CLASSES.find(c => c.id === st.cls)?.name || '', 이름: s ? s.name : '홍길동', 반: clsName(st.cls), 시험: st.test ? `${rd()?.round_no}회차 ${st.test.title}` : '', 평균: avg(),
-    ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : ''), ...extraVals(s) });
+    ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : ''),
+    오답노트: s ? (st.notes?.[s.id] ? noteUrl(st.notes[s.id]) : '') : (Object.keys(st.notes || {}).length ? noteUrl('…') : ''), ...extraVals(s) });
   const targets = () => st.target === 'both' ? ['student','parent'] : [st.target];
   const phoneOf = (s,target) => digits(target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone);
   const recipientRows = () => st.studs.filter(eligible).flatMap(s => targets().map(target => ({s,target,ph:phoneOf(s,target)})));
@@ -5622,13 +5628,14 @@ async function smsView(main, rid) {
     });
   }
   async function loadRound(fields = true) {
-    st.res = {}; st.test = null;
+    st.res = {}; st.test = null; st.notes = {};
     if (st.tpl === 'test' && !st.v.round) st.v.round = st.rounds[0]?.id || '';
     const r = (st.tpl === 'test' || st.tpl === 'combo') && rd();
     try {
       if (r) {
         const [{ data: res }, { data: t }] = await Promise.all([sb.from('results').select('*').eq('round_id', r.id), sb.from('tests').select('*').eq('id', r.test_id).single()]);
         (res || []).forEach(x => st.res[x.student_id] = x); st.test = t;
+        if (st.tpl === 'test' && (t?.bank_items || []).length) { const { data: nt } = await sb.from('bank_notes').select('student_id, token').eq('round_id', r.id); (nt || []).forEach(x => st.notes[x.student_id] = x.token); }
       }
       if (st.tpl === 'combo') await Promise.all([loadDay(), loadComboMonth()]);
       if (st.tpl === 'lesson') await loadComboMonth();
