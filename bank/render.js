@@ -4,6 +4,7 @@
 function eqHtml(s) {
   let t = esc(String(s).trim());
   t = t.replace(/\b(rm|it|bold|RM|IT)\s+/g, '');
+  t = t.replace(/\s+([_^])/g, '$1');   // 한글 수식은 첨자 앞 띄어쓰기를 무시해요(H _{2} → H₂)
   const grp = '\\{([^{}]*)\\}';
   for (let i = 0; i < 3; i++) t = t.replace(new RegExp(grp + '\\s*over\\s*' + grp, 'g'), '<span style="display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.85em;line-height:1.1"><span style="border-bottom:1px solid currentColor;padding:0 2px">$1</span><span>$2</span></span>');
   t = t.replace(/sqrt\s*\{([^{}]*)\}/g, '√<span style="border-top:1px solid currentColor">$1</span>');
@@ -15,7 +16,7 @@ function eqHtml(s) {
 const figUrl = f => f ? (f.use === 'gen' && f.gen ? f.gen : f.orig) : null;
 function lineHtml(line, figs) {
   return esc(line).replace(/\$([^$]+)\$/g, (_, e) => `<span class="eq">${eqHtml(e.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"))}</span>`)
-    .replace(/\[\[그림\s*(\d+)\]\]/g, (_, n) => { const f = figs?.[n - 1], u = figUrl(f); return u ? `<img class="fig" src="${u}" style="width:${Math.round((f.w_mm || 40) * 3.2)}px;max-width:100%" alt="그림 ${n}">` : `<span class="fig miss">그림 ${n} 없음</span>`; });
+    .replace(/\[\[그림\s*(\d+)\]\]/g, (_, n) => { if (figs === false) return `<span class="tag">그림 ${n}</span>`; const f = figs?.[n - 1], u = figUrl(f); return u ? `<img class="fig" src="${u}" style="width:${Math.round((f.w_mm || 40) * 3.2)}px;max-width:100%" alt="그림 ${n}">` : `<span class="fig miss">그림 ${n} 없음</span>`; });
 }
 const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
 function typedHtml(t, opt = {}) {
@@ -67,9 +68,31 @@ async function rhwpLoad() {
 }
 async function hwpxSvgs(bytes, maxPages = 20) {
   const R = await rhwpLoad(); const d = new R.HwpDocument(bytes); const n = Math.min(maxPages, d.pageCount()); const out = [];
-  for (let i = 0; i < n; i++) out.push(d.renderPageSvg(i));
+  for (let i = 0; i < n; i++) out.push(eqFontFix(d.renderPageSvg(i)));
   try { d.free?.(); } catch {}
   return out;
+}
+/* 한글 뷰어는 수식 글자를 'HancomEQN' 글꼴의 사용자 정의 영역(PUA) 글자로 그려요. 이 글꼴은 한컴오피스에만 있어서
+   다른 PC에서는 □로 보여요(실제 한글 파일은 한컴오피스가 제 글꼴로 그려서 괜찮아요). 미리보기에서는 보통 글자로 바꿔 그려요. */
+const EQ_PUA = (() => {
+  const m = new Map(), put = (cp, ch, it) => m.set(cp, [ch, it]);
+  for (let i = 0; i < 26; i++) { put(0xE000 + i, String.fromCharCode(65 + i), 1); put(0xE0E5 + i, String.fromCharCode(97 + i), 1); }
+  for (let i = 1; i <= 9; i++) put(0xE033 + i, String(i), 0);
+  put(0xE03D, '0', 0);
+  for (const [cp, ch] of [[0xE046, '−'], [0xE047, '='], [0xE048, '+'], [0xE04F, ':'], [0xE052, ','], [0xE055, '<'], [0xE056, '>']]) put(cp, ch, 0);
+  return m;
+})();
+function eqFontFix(svg) {
+  return String(svg).replace(/<text([^>]*?)font-family="HancomEQN"([^>]*)>([^<]*)<\/text>/g, (all, a, b, txt) => {
+    let it = false, hit = false;
+    const t = [...txt].map(ch => { const cp = ch.codePointAt(0), e = EQ_PUA.get(cp);
+      if (e) { hit = true; if (e[1]) it = true; return e[0]; }
+      if (cp >= 0x1D6E2 && cp <= 0x1D6FA) { hit = it = true; return String.fromCharCode(0x391 + cp - 0x1D6E2); }   // 수학용 기울인 그리스 대문자
+      if (cp >= 0x1D6FC && cp <= 0x1D714) { hit = it = true; return String.fromCharCode(0x3B1 + cp - 0x1D6FC); }   // 소문자
+      return ch; }).join('');
+    if (!hit && !/[A-Za-z0-9]/.test(txt)) return all;
+    return `<text${a}font-family="'Times New Roman','Noto Serif','Batang',serif"${it ? ' font-style="italic"' : ''}${b}>${t}</text>`;
+  });
 }
 /* HWP(옛 한글) → HWPX 바꾸기 */
 async function hwpToHwpx(bytes) { const R = await rhwpLoad(); const d = new R.HwpDocument(bytes); const x = d.exportHwpx(); try { d.free?.(); } catch {} return x; }
@@ -87,8 +110,31 @@ async function svgToPng(svg, scale = 2) {
   let url = o.toDataURL('image/webp', .85); if (!url.startsWith('data:image/webp')) url = o.toDataURL('image/jpeg', .85);
   return { url, w_mm: Math.round(o.width / pxPerMm * 10) / 10, h_mm: Math.round(o.height / pxPerMm * 10) / 10 };
 }
+/* 한글 모양 미리보기: A4 한 쪽을 통째로 작게 보이지 않게 글이 있는 곳만 잘라 가로에 맞추고, 확대·축소 버튼을 둬요 */
+let HWP_ZOOM = +localStorage.getItem('5cience-bank-hwpzoom') || 1;
+function svgFitContent(svg) {
+  const vb = svg.viewBox?.baseVal, R = svg.getBoundingClientRect(); if (!vb || !vb.width || !R.width) return;
+  const k = vb.width / R.width; let L = Infinity, T = Infinity, Rr = -Infinity, B = -Infinity;
+  for (const n of svg.querySelectorAll('text,path,line,polyline,polygon,image,rect,circle,ellipse')) {
+    const r = n.getBoundingClientRect(); if (!r.width && !r.height) continue;
+    if (r.width > R.width * .9 && r.height > R.height * .9) continue;   // 쪽 바탕
+    if (n.tagName === 'rect' && /#fff|white/i.test(n.getAttribute('fill') || '') && !n.getAttribute('stroke')) continue;
+    L = Math.min(L, r.left); T = Math.min(T, r.top); Rr = Math.max(Rr, r.right); B = Math.max(B, r.bottom);
+  }
+  if (!(Rr > L && B > T)) return;
+  const pad = 8 * k, x = vb.x + (L - R.left) * k - pad, y = vb.y + (T - R.top) * k - pad, w = (Rr - L) * k + pad * 2, h = (B - T) * k + pad * 2;
+  svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`); svg.removeAttribute('width'); svg.removeAttribute('height');
+}
 async function hwpxPreviewInto(el, bytes) {
   el.innerHTML = '<p class="empty">한글 모양으로 그리는 중…</p>';
-  try { const svgs = await hwpxSvgs(bytes, 6); el.innerHTML = svgs.map(s => `<div class="hwpprev">${s}</div>`).join(''); }
+  try {
+    const svgs = await hwpxSvgs(bytes, 6);
+    el.innerHTML = `<div class="bar zoombar"><span class="cap dim">한글 모양(글 있는 곳만)</span><span class="sp"></span><button type="button" class="btn sm" data-z="-">−</button><button type="button" class="btn sm" data-z="1">맞춤</button><button type="button" class="btn sm" data-z="+">+</button></div>`
+      + svgs.map(s => `<div class="hwpprev"><div class="hwpz">${s}</div></div>`).join('');
+    const apply = () => { el.querySelectorAll('.hwpz').forEach(z => { z.style.width = Math.round(HWP_ZOOM * 100) + '%'; }); localStorage.setItem('5cience-bank-hwpzoom', HWP_ZOOM); };
+    el.querySelectorAll('.hwpz svg').forEach(svgFitContent); apply();
+    el.querySelector('.zoombar').onclick = e => { const b = e.target.closest('[data-z]'); if (!b) return; const z = b.dataset.z;
+      HWP_ZOOM = z === '1' ? 1 : Math.min(3, Math.max(.5, Math.round((HWP_ZOOM + (z === '+' ? .25 : -.25)) * 100) / 100)); apply(); };
+  }
   catch (e) { el.innerHTML = `<p class="msg bad">한글 미리보기를 못 그렸어요: ${esc(e.message || e)}</p>`; }
 }

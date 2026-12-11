@@ -1332,6 +1332,58 @@ impl Drive {
         v["id"].as_str().filter(|id| valid_file_id(id)).map(String::from).ok_or_else(|| DriveError::new("upload", "Drive에 올리지 못했어요."))
     }
 
+    /// 문제은행: 이미 올린 파일을 다른 폴더 경로로 옮겨요(내용은 그대로). 파일이 없거나 휴지통이면 false.
+    #[allow(dead_code)] // 문제은행 프로그램(bank/)에서 써요
+    pub async fn move_file(&self, jwt: &str, path: Vec<String>, file_id: &str) -> R<bool> {
+        self.client()?;
+        let uid = self.verify_teacher(jwt).await?;
+        if path.is_empty() || path.len() > 6 || path.iter().any(|p| p.trim().is_empty() || p.len() > 100 || p.contains('/')) {
+            return Err(DriveError::new("input", "Drive 폴더 경로가 올바르지 않아요."));
+        }
+        if !valid_file_id(file_id) {
+            return Err(DriveError::new("input", "파일 id가 올바르지 않아요."));
+        }
+        let tok = self.access_token(&uid).await?;
+        let folder = self.ensure_folder(&tok, &path).await?;
+        let cur = self
+            .http
+            .get(format!("{}/files/{}", self.ep.drive, file_id))
+            .query(&[("fields", "parents,trashed"), ("supportsAllDrives", "true")])
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .map_err(|_| DriveError::network())?;
+        if !cur.status().is_success() {
+            return Ok(false);
+        }
+        let v: serde_json::Value = cur.json().await.map_err(|_| DriveError::network())?;
+        if v["trashed"].as_bool() == Some(true) {
+            return Ok(false);
+        }
+        let old: Vec<String> = v["parents"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        if old.iter().any(|p| p == &folder) {
+            return Ok(true);
+        }
+        let mut q: Vec<(&str, String)> = vec![("addParents", folder.clone()), ("fields", "id".into()), ("supportsAllDrives", "true".into())];
+        if !old.is_empty() {
+            q.push(("removeParents", old.join(",")));
+        }
+        let r = self
+            .http
+            .patch(format!("{}/files/{}", self.ep.drive, file_id))
+            .query(&q)
+            .bearer_auth(&tok)
+            .header("Content-Type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .map_err(|_| DriveError::network())?;
+        if !r.status().is_success() {
+            return Err(DriveError::new("upload", "Drive 파일을 옮기지 못했어요."));
+        }
+        Ok(true)
+    }
+
     /// 연결 끊기: 이 PC의 갱신 토큰을 지우고 Google에 폐기를 요청해요.
     /// (Google 폐기는 이 앱이 그 계정에서 받은 허락 전체를 끝내요. 이미 준 공유 권한은 그대로예요.)
     pub async fn disconnect(&self, jwt: &str) -> R<()> {

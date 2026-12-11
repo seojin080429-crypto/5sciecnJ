@@ -156,6 +156,7 @@ function variantCheckPrompt(t) {
   return `너는 고등학교 과학 선생님이야. 아래는 AI가 만든 새 문제야. 직접 풀어 보고 문제·정답·해설이 맞는지 검사해.
 - 정답이 하나로 정해지는지, 숫자·단위·화학식이 맞는지, 보기 중 정답이 아닌 것이 정말 틀렸는지, 해설이 맞는지.
 - 수식은 $ $ 안 한글 수식 문법(분수 {a} over {b}, 첨자 ^{ } _{ }, rm 바로 선 글자)이야.
+${SCOPE}
 문제(JSON):
 ${JSON.stringify({ stem: t.stem, choices: t.choices, answer: t.answer, explain: t.explain }, null, 1)}
 아래 JSON 하나만 답해. 문제없으면 issues 는 [].
@@ -187,7 +188,7 @@ async function makeVariant(q) {
       t.figs = used;
       say(`${k + 1}/${n} · 다른 AI가 풀어 보며 검사하는 중…`);
       const checkers = tools.filter(x => x !== tool).slice(0, 2);
-      const res = await Promise.all(checkers.map(async tool2 => { try { const r = aiJson(await aiRun(tool2, variantCheckPrompt(t), [])); const issues = Array.isArray(r.issues) ? r.issues : []; if (r.my_answer && t.answer && String(r.my_answer).replace(/\s/g, '') !== t.answer.replace(/\s/g, '')) issues.push({ where: 'answer', wrong: t.answer, right: String(r.my_answer), why: `${AI_NAME[tool2]}가 푼 답이 달라요` }); return { tool: tool2, ok: true, issues }; } catch (e) { return { tool: tool2, ok: false, error: String(e.message || e) }; } }));
+      const res = await Promise.all(checkers.map(async tool2 => { try { const r = aiJson(await aiRun(tool2, variantCheckPrompt(t), [])); const issues = Array.isArray(r.issues) ? r.issues : []; if (r.my_answer && t.answer && !sameAns(r.my_answer, t.answer)) issues.push({ where: 'answer', wrong: t.answer, right: String(r.my_answer), why: `${AI_NAME[tool2]}가 푼 답이 달라요` }); return { tool: tool2, ok: true, issues }; } catch (e) { return { tool: tool2, ok: false, error: String(e.message || e) }; } }));
       const review = mergeReview(res);
       const row = await saveQuestion({ category: 'variant', origin_id: q.id, subject: q.subject, units: q.units || [], difficulty: Math.min(5, Math.max(1, +j.difficulty || q.difficulty || 3)), kind: t.choices.length ? 'mc' : 'sa', answer: t.answer, typed: t, review, feature: String(j.feature || '').slice(0, 200), year: new Date().getFullYear(), source: `${q.code} 변형`, status: 'draft', body_text: t.stem.slice(0, 4000) });
       lastId = row.id;
@@ -308,29 +309,49 @@ window.addEventListener('focus', async () => {
   if (a?.state === 'in') toast(`${AI_NAME[t]} 로그인됐어요.`); else if (++AUTH_TRY < 3) AUTH_WAIT = t;   // 아직이면 다음에 돌아올 때 다시(최대 3번)
   if (location.hash.startsWith('#settings')) route();
 });
+/* 모델 고르기: '기본'(각 프로그램이 정한 추천 모델) + 목록. Gemini(agy)는 프로그램이 주는 목록(agy models)을 읽어요. */
+const MODEL_LIST = {
+  claude: [['opus', 'Opus (가장 똑똑함)'], ['sonnet', 'Sonnet (빠르고 똑똑함)'], ['haiku', 'Haiku (가장 빠름)']],
+  codex: [['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6-astra', 'GPT-6 Astra'], ['gpt-6.1-sol', 'GPT-6.1 Sol'], ['gpt-6.1-terra', 'GPT-6.1 Terra'], ['gpt-6-luna', 'GPT-6 Luna']],
+  gemini: [],
+};
+const MODELS_KEY = '5cience-bank-models';
+const MODEL_CACHE = (() => { try { return JSON.parse(localStorage.getItem(MODELS_KEY)) || {}; } catch { return {}; } })();
+async function loadModels(tool) {
+  if (!DESK) return;
+  try { const l = await invoke('ai_models', { tool }); if (l.length) { MODEL_CACHE[tool] = l; localStorage.setItem(MODELS_KEY, JSON.stringify(MODEL_CACHE)); } } catch {}
+}
+function modelSelect(id) {
+  const cur = PREF.models[id] || '', list = (MODEL_CACHE[id]?.length ? MODEL_CACHE[id].map(m => [m, m]) : MODEL_LIST[id]) || [];
+  const opts = [['', '기본 (추천)'], ...list]; if (cur && !opts.some(o => o[0] === cur)) opts.push([cur, cur]);
+  return `<select data-model="${id}" aria-label="${AI_NAME[id]} 모델" style="width:200px">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}<option value="__custom">직접 입력…</option></select>`;
+}
 VIEWS.settings = async main => {
   const ok = live();
   await aiDetect(true);
   // Claude·ChatGPT는 빨리 확인돼서 열 때마다, Gemini(agy)는 로그인 안 된 상태로 확인하면 브라우저가 열릴 수 있어 '확인'·로그인 뒤에만 확인해요
   if (DESK) await Promise.all(['codex', 'claude'].filter(aiHas).map(aiAuthCheck));
+  if (DESK && aiHas('gemini') && AI_AUTH.gemini?.state === 'in' && !MODEL_CACHE.gemini) await loadModels('gemini');   // 로그인된 때만(안 됐으면 브라우저가 열릴 수 있어요)
   let drive = null; if (DESK && ME.teacher) drive = await invoke('drive_status', { jwt: await jwt() }).catch(e => ({ error: e?.message || String(e) }));
   if (!ok()) return;
   const T = AI_TOOLS || [];
   main.innerHTML = `<div class="wrap">${head('설정', '설정', '이 PC의 AI 프로그램과 Drive 연결을 정해요. 로그인 정보는 이 PC에만 있고 서버·저장소에 올라가지 않아요.')}
     <div class="card"><h3>AI 프로그램 (이 PC에 설치·로그인된 것)</h3>
       ${DESK ? `<p class="cap dim">Node.js 같은 다른 프로그램은 필요 없어요. 없는 것은 '설치'를 누르고, 설치되면 '로그인'을 눌러 열린 창에서 각 계정으로 한 번 로그인해요(Gemini = 구글 계정, ChatGPT = ChatGPT 계정, Claude = Claude 유료 계정).</p>
-      <table class="tbl"><tbody>${['gemini', 'codex', 'claude'].map(id => { const t = T.find(x => x.id === id); return `<tr><td><span class="dot ${t?.found ? 'on' : 'off'}"></span> <b>${AI_NAME[id]}</b></td><td class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'}</td><td>${t?.found ? authBadge(id) : ''}</td><td><div class="bar">${t?.found ? `${AI_AUTH[id]?.state === 'in' ? '' : `<button class="btn sm${AI_AUTH[id]?.state === 'out' ? ' solid' : ''}" data-login="${id}">로그인</button>`}<button class="btn sm" data-auth="${id}">확인</button><button class="btn sm" data-inst="${id}">다시 설치</button>` : `<button class="btn sm solid" data-inst="${id}">설치</button>`}</div></td><td><input data-model="${id}" placeholder="모델 이름(비우면 기본)" value="${esc(PREF.models[id] || '')}" style="width:200px"></td></tr>`; }).join('')}</tbody></table>
+      <table class="tbl"><tbody>${['gemini', 'codex', 'claude'].map(id => { const t = T.find(x => x.id === id); return `<tr><td><span class="dot ${t?.found ? 'on' : 'off'}"></span> <b>${AI_NAME[id]}</b></td><td class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'}</td><td>${t?.found ? authBadge(id) : ''}</td><td><div class="bar">${t?.found ? `${AI_AUTH[id]?.state === 'in' ? '' : `<button class="btn sm${AI_AUTH[id]?.state === 'out' ? ' solid' : ''}" data-login="${id}">로그인</button>`}<button class="btn sm" data-auth="${id}">확인</button><button class="btn sm" data-inst="${id}">다시 설치</button>` : `<button class="btn sm solid" data-inst="${id}">설치</button>`}</div></td><td>${t?.found ? modelSelect(id) : ''}</td></tr>`; }).join('')}</tbody></table>
       <div class="grid g2" style="gap:10px;margin-top:12px"><label class="f">타이핑 담당<select id="typist">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.typist === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
         <div class="f"><span>검수 담당 (둘 다 지적 = 빨강)</span><div class="bar">${['codex', 'claude', 'gemini'].map(id => `<label class="chk"><input type="checkbox" data-rev="${id}"${PREF.reviewers.includes(id) ? ' checked' : ''}> ${AI_NAME[id]}</label>`).join('')}</div></div>
         <label class="f">그림 다시 그리기 담당<select id="drawer">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.drawer === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
         <label class="chk" style="align-self:end"><input type="checkbox" id="redraw"${PREF.redraw ? ' checked' : ''}> 타이핑할 때 그림도 자동으로 다시 그리기</label></div>
       <p class="cap dim" style="margin-top:8px">그림은 AI가 보고 선·글자로 다시 그려요(로고·워터마크 빼고). 사진 같은 그림은 원본을 그대로 쓰고, 문제마다 원본과 다시 그린 그림 중 고를 수 있어요. API 키는 필요 없어요.</p>
       <div class="bar" style="margin-top:12px"><button class="btn" id="redetect">다시 찾기</button><button class="btn" id="test">시험 실행</button><span class="msg" id="tm"></span></div>` : '<p class="dim">설치형 프로그램에서만 쓸 수 있어요.</p>'}</div>
-    ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제의 한글 파일을 내 Drive '5CIENCE 문제은행/자체·사설·변형/과목' 폴더로 올려요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
+    ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제를 내 Drive에 올려요. 한글 파일은 '5CIENCE 문제은행/한글/구분/과목', 문제·해설 그림(JPG)은 '5CIENCE 문제은행/그림/구분/과목' 폴더로 나눠 둬요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
       <div class="bar"><span><span class="dot ${drive?.connected ? 'on' : 'off'}"></span> ${drive?.connected ? `연결됨 ${esc(drive.email || '')}` : drive?.error ? esc(drive.error) : '연결 안 됨'}</span>${drive?.connected ? '<button class="btn" id="dsync">지금 올리기</button><button class="btn danger" id="ddis">연결 끊기</button>' : '<button class="btn solid" id="dcon">Drive 연결</button>'}</div></div>` : ''}
     <div class="card"><h3>화면</h3><div class="seg" id="th">${[['auto', '시스템'], ['light', '밝게'], ['dark', '어둡게']].map(([k, v]) => `<button data-t="${k}" class="${PREF.theme === k ? 'on' : ''}">${v}</button>`).join('')}</div><p class="cap dim" style="margin-top:12px">문제은행 v${esc(BANK_VERSION)}</p></div></div>`;
   const W = main.firstElementChild;
-  W.addEventListener('change', e => { const m = e.target.dataset.model; if (m != null) { PREF.models[m] = e.target.value.trim(); savePref(); }
+  W.addEventListener('change', async e => { const m = e.target.dataset.model;
+    if (m != null) { let v = e.target.value; if (v === '__custom') { v = await dialog({ title: `${AI_NAME[m]} 모델 이름`, text: '목록에 없는 모델 이름을 적어요. 비우면 기본 모델을 써요.', input: { label: '모델 이름', value: PREF.models[m] || '' }, ok: '저장' }); if (v == null) { route(); return; } }
+      PREF.models[m] = String(v).trim(); savePref(); if (e.target.value === '__custom') route(); }
     if (e.target.dataset.rev) { PREF.reviewers = $$('[data-rev]').filter(c => c.checked).map(c => c.dataset.rev); savePref(); }
     if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'drawer') { PREF.drawer = e.target.value; savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } });
   $('#th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; PREF.theme = b.dataset.t; savePref(); applyTheme(); $$('#th button').forEach(x => x.classList.toggle('on', x === b)); };
@@ -345,7 +366,7 @@ VIEWS.settings = async main => {
       try { await invoke('ai_install', { tool: id }); toast(`${AI_NAME[id]} 설치를 마쳤어요. 이제 '로그인'을 눌러 주세요.`, 5000); route(); }
       catch (err) { toast(String(err?.message || err), 8000); route(); } return; }
     const ab = e.target.closest('[data-auth]');
-    if (ab) { ab.disabled = true; ab.textContent = '확인 중…'; await aiAuthCheck(ab.dataset.auth); route(); return; }
+    if (ab) { ab.disabled = true; ab.textContent = '확인 중…'; const st = await aiAuthCheck(ab.dataset.auth); if (st?.state === 'in') await loadModels(ab.dataset.auth); route(); return; }
     if (lb) { aiLoginReset(lb.dataset.login); AUTH_WAIT = lb.dataset.login; AUTH_TRY = 0; try { await invoke('ai_login', { tool: lb.dataset.login }); toast('열린 창에서 로그인을 마친 뒤 창을 닫고 "시험 실행"을 눌러 보세요.', 6000); } catch (err) { toast(String(err?.message || err), 5000); } }
   });
   $('#dcon')?.addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = '브라우저에서 로그인해 주세요…'; try { await invoke('drive_connect', { jwt: await jwt() }); route(); } catch (err) { toast(err?.message || String(err), 5000); e.target.disabled = false; e.target.textContent = 'Drive 연결'; } });

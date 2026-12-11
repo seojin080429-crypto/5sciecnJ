@@ -51,7 +51,12 @@ async fn drive_disconnect(drive: State<'_, Drive>, jwt: String) -> Result<(), Dr
 async fn drive_file_bytes(drive: State<'_, Drive>, jwt: String, file_id: String) -> Result<drive::FileBytes, DriveError> {
     drive.file_bytes(&jwt, &file_id).await
 }
-/// 문제 한글 파일을 Drive '5CIENCE 문제은행/<구분>/<과목>'에 올리거나 바꿔요.
+/// 이미 올린 문제 파일을 새 폴더(한글/그림 나눔)로 옮겨요.
+#[tauri::command]
+async fn drive_move(drive: State<'_, Drive>, jwt: String, path: Vec<String>, file_id: String) -> Result<bool, DriveError> {
+    drive.move_file(&jwt, path, &file_id).await
+}
+/// 문제 한글 파일은 Drive '5CIENCE 문제은행/한글/<구분>/<과목>', 그림은 '…/그림/<구분>/<과목>'에 올리거나 바꿔요.
 #[tauri::command]
 async fn drive_put(drive: State<'_, Drive>, jwt: String, path: Vec<String>, name: String, mime: String, data: String, file_id: Option<String>) -> Result<String, DriveError> {
     drive.put_bytes(&jwt, path, &name, &mime, &data, file_id).await
@@ -132,6 +137,11 @@ async fn ai_install(http: State<'_, Http>, tool: String) -> Result<ai::Tool, Str
 async fn ai_auth(tool: String) -> Result<ai::AuthState, String> {
     ai::auth(&tool).await
 }
+/// 설정 화면 모델 고르기: 그 AI 프로그램이 알려 주는 모델 목록(없으면 빈 목록)
+#[tauri::command]
+async fn ai_models(tool: String) -> Result<Vec<String>, String> {
+    ai::models(&tool).await
+}
 /// 설정 화면 '로그인' 버튼: AI 프로그램을 보이는 창으로 열어 로그인
 #[tauri::command]
 fn ai_login(tool: String) -> Result<(), String> {
@@ -176,6 +186,7 @@ fn main() {
             drive_disconnect,
             drive_file_bytes,
             drive_put,
+            drive_move,
             open_external,
             pick_files,
             save_file,
@@ -184,6 +195,7 @@ fn main() {
             ai_install,
             ai_login,
             ai_auth,
+            ai_models,
             app_update_check,
             app_update_install,
             app_version

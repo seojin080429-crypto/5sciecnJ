@@ -28,13 +28,32 @@ async function writeHwpx(q) {
 }
 
 /* ---------- Drive 동기화 (선생님 PC) ---------- */
-let SYNCING = false;
+/* Drive 폴더: 한글 파일과 그림을 나눠요(정서진 12-11). 5CIENCE 문제은행/한글|그림/<구분>/<과목> */
+const drivePath = (kind, q) => ['5CIENCE 문제은행', kind, CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
+/* 예전(0.2.6까지) '5CIENCE 문제은행/<구분>/<과목>'에 올린 파일을 새 폴더로 한 번 옮겨요 */
+const LAYOUT_KEY = '5cience-bank-drive-layout';
+async function driveRelayout() {
+  if (localStorage.getItem(LAYOUT_KEY) === '2') return;
+  const L = await sb.from('bank_files').select('question_id, drive_file_id, img_file_id, sol_file_id').not('drive_file_id', 'is', null).limit(5000);
+  if (L.error) return;
+  const qs = L.data.length ? await sb.from('bank_questions').select('id, category, subject').in('id', L.data.map(x => x.question_id)) : { data: [] };
+  const byId = new Map((qs.data || []).map(q => [q.id, q])); let bad = 0;
+  for (const f of L.data) { const q = byId.get(f.question_id); if (!q) continue;
+    for (const [col, kind] of [['drive_file_id', '한글'], ['img_file_id', '그림'], ['sol_file_id', '그림']]) {
+      if (!f[col]) continue;
+      try { await invoke('drive_move', { jwt: await jwt(), path: drivePath(kind, q), fileId: f[col] }); } catch (e) { bad++; console.warn('Drive 옮기기 실패', e); }
+    } }
+  if (!bad) localStorage.setItem(LAYOUT_KEY, '2');
+}
+let SYNCING = false, SYNC_AGAIN = false;
 async function driveSyncQuiet() {
-  if (!DESK || !ME?.teacher || SYNCING) return;
-  SYNCING = true;
+  if (!DESK || !ME?.teacher) return;
+  if (SYNCING) { SYNC_AGAIN = true; return; }   // 올리는 중에 새로 확인 끝난 문제는 끝나고 한 번 더 돌아 올려요
+  SYNCING = true; SYNC_AGAIN = false;
   try {
     const st = await invoke('drive_status', { jwt: await jwt() }).catch(() => null);
     if (!st || !st.connected) return;
+    await driveRelayout().catch(e => console.warn(e));
     const todo = await sb.from('bank_files').select('question_id, drive_file_id, img_file_id, sol_file_id').is('drive_synced_at', null).limit(200);
     if (todo.error || !todo.data.length) return;
     const ids = todo.data.map(x => x.question_id);
@@ -43,7 +62,7 @@ async function driveSyncQuiet() {
     for (const f of todo.data) {
       const q = byId.get(f.question_id); if (!q?.code) continue;
       const one = await sb.from('bank_files').select('hwpx, updated_at').eq('question_id', q.id).single(); if (one.error || !one.data.hwpx) continue;
-      const path = ['5CIENCE 문제은행', CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
+      const path = drivePath('한글', q), ipath = drivePath('그림', q);
       try {
         const fid = await invoke('drive_put', { jwt: await jwt(), path, name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: one.data.hwpx, fileId: f.drive_file_id || null });
         // 원본 문제·해설 그림도 Drive로 올리고, DB에는 가벼운 미리보기(webp)만 남겨요.
@@ -52,8 +71,11 @@ async function driveSyncQuiet() {
         for (const [col, fcol, label] of [['img', 'img_file_id', '문제'], ['sol_img', 'sol_file_id', '해설']]) {
           const url = im.data?.[col], p = dataUrlParts(url);
           if (!p || (f[fcol] && !/^image\/png$/.test(p.mime))) continue;   // 이미 올렸고 미리보기로 바뀐 그림은 건너뛰어요
-          const ext = p.mime === 'image/jpeg' ? 'jpg' : p.mime === 'image/webp' ? 'webp' : 'png';
-          up[fcol] = await invoke('drive_put', { jwt: await jwt(), path, name: `${q.code}_${label}.${ext}`, mime: p.mime, data: p.data, fileId: f[fcol] || null });
+          // Drive에는 JPG로 올려요(원본 PNG는 크기가 커서). 실패하면 그대로.
+          let data = p.data, mime = p.mime;
+          if (mime === 'image/png') { try { data = (await urlToCanvas(url)).toDataURL('image/jpeg', 0.92).split(',')[1]; mime = 'image/jpeg'; } catch {} }
+          const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+          up[fcol] = await invoke('drive_put', { jwt: await jwt(), path: ipath, name: `${q.code}_${label}.${ext}`, mime, data, fileId: f[fcol] || null });
           if (p.mime === 'image/png') { try { qUp[col] = (await urlToCanvas(url)).toDataURL('image/webp', 0.85); } catch (e) { console.warn('미리보기 줄이기 실패', e); } }
         }
         if (Object.keys(qUp).length) await sb.from('bank_questions').update(qUp).eq('id', q.id);
@@ -61,7 +83,7 @@ async function driveSyncQuiet() {
         await sb.from('bank_files').update({ drive_file_id: fid, drive_synced_at: new Date().toISOString(), hwpx: null, ...up }).eq('question_id', q.id).eq('updated_at', one.data.updated_at);
       } catch (e) { console.warn('Drive 올리기 실패', q.code, e); }
     }
-  } finally { SYNCING = false; }
+  } finally { SYNCING = false; if (SYNC_AGAIN) setTimeout(driveSyncQuiet, 500); }
 }
 
 /* ---------- 홈 ---------- */
@@ -85,7 +107,7 @@ VIEWS.home = async main => {
     </div>
     <div class="grid g2" style="margin-top:16px">
       <div class="card"><h3>할 일</h3>
-        ${JOB.items.length ? `<p>AI 타이핑 ${JOB.items.filter(x => x.st === 'done').length}/${JOB.items.length} ${JOB.running ? '진행 중' : '끝'} · <a href="#add">보기</a></p>` : ''}
+        ${JOBS.map((j, i) => `<p>${i + 1}. ${esc(j.title)} · AI 타이핑 ${jobDone(j)}/${j.items.length} ${j.running ? '진행 중' : '끝'} · <a href="#add">보기</a></p>`).join('')}
         <p>${drafts.count ? `<a href="#review">확인 기다리는 문제 <b>${drafts.count}</b>개</a>` : '확인 기다리는 문제가 없어요.'}</p>
         <div class="bar" style="margin-top:12px"><a class="btn solid" href="#add">PDF로 문제 올리기</a><a class="btn" href="#import">기존 한글 문제 옮기기</a><a class="btn" href="#search">문제 찾기</a></div></div>
       <div class="card"><h3>이 PC의 AI 프로그램</h3>
@@ -99,7 +121,13 @@ VIEWS.home = async main => {
 const qRow = q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''} ${revTag(q.review)}</td><td>${esc(q.subject || '')}</td><td class="dim">${esc((q.units || []).join(', '))}</td><td class="dim">${esc(q.source || '')}${q.source_q ? ` ${q.source_q}번` : ''}</td><td class="dim">${fmtDate(q.created_at)}</td></tr>`;
 
 /* ---------- PDF로 문제 올리기 ---------- */
-const JOB = { items: [], running: false, meta: null };
+/* PDF 작업 목록: 작업마다 {id, title, items, running}. 여러 작업이 뒤에서 함께 돌고, AI는 모든 작업을 합쳐 동시에 2문제까지 해요. */
+const JOBS = []; let JOB_SEQ = 0;
+const jobDone = j => j.items.filter(x => x.st === 'done').length;
+const JOB_OPEN = new Set();
+const SLOT = { n: 0, q: [] };
+async function slotTake() { if (SLOT.n < 2) { SLOT.n++; return; } await new Promise(r => SLOT.q.push(r)); }
+function slotGive() { const r = SLOT.q.shift(); if (r) r(); else SLOT.n--; }
 VIEWS.add = async main => {
   main.innerHTML = `<div class="wrap wide">${head('문제 넣기', 'PDF로 문제 올리기', '시험지·내신 문제집 PDF(또는 사진)를 열면 문항 번호로 문제 칸을 자동으로 잡아요. 해설 PDF도 같이 열면 정답·해설까지 타이핑해요.')}
     <div class="cut"><div class="pages" id="pages"><div class="drop"><h3>시험지·해설 파일을 고르세요</h3><p class="dim">PDF·사진 여러 개 가능 · 한글(HWP) 문제는 '기존 한글 문제 옮기기'에서</p><button class="btn solid" id="pick">PC에서 파일 고르기</button></div></div>
@@ -118,7 +146,8 @@ VIEWS.add = async main => {
     </div></form>
     <div class="card" style="padding:16px"><h3>칸 <small class="dim" id="cnt"></small></h3><div class="rows" id="rows"></div>
       <div class="bar" style="margin-top:12px"><button class="btn solid" id="go">AI로 타이핑 시작</button><button class="btn" id="noai" title="AI 없이 문제 그림만 저장">그림만 저장</button></div>
-      <p class="msg" id="msg"></p><div class="steps" id="steps"></div></div>
+      <p class="msg" id="msg"></p></div>
+    <div class="card" style="padding:16px" hidden><h3>작업 목록 <small class="dim cap">뒤에서 계속돼요</small></h3><div class="jobs" id="jobs"></div></div>
     </div></div></div>`;
   const pagesEl = $('#pages'), msg = $('#msg'), meta = $('#meta');
   let cat = 'private', sk = 'exam';
@@ -185,23 +214,35 @@ VIEWS.add = async main => {
     msg.className = 'msg good'; msg.textContent = `${m.list.length}문제를 저장했어요(확인 전). AI 타이핑은 문제 화면에서 다시 할 수 있어요.`; refreshBadge();
   };
   $('#go').onclick = async () => {
-    if (JOB.running) return toast('타이핑이 이미 진행 중이에요.');
     await aiDetect(true);
     if (!['gemini', 'codex', 'claude'].some(aiHas)) return alertBox('AI 프로그램이 없어요', '이 PC에 Gemini·Codex·Claude 중 하나 이상이 설치·로그인되어 있어야 해요. 설정 화면에서 버튼으로 설치할 수 있어요. 지금은 "그림만 저장"을 쓸 수 있어요.');
+    const run = JOBS.map((j, i) => ({ j, i })).filter(x => x.j.running);
     const m = await collect(); if (!m) return;
+    if (run.length && !await dialog({ title: '작업이 진행 중이에요', text: `${run.map(x => `${x.i + 1}번(${x.j.title})`).join(', ')} 작업은 뒤에서 계속하고, ${JOBS.length + 1}번 작업(${m.source})을 이어서 시작할까요?`, ok: `${JOBS.length + 1}번 시작` })) return;
     runTyping(m);
+    // 다음 PDF를 바로 열 수 있게 화면을 비워요(작업은 아래 목록에서 계속 볼 수 있어요)
+    C.S.pages = []; C.S.boxes = []; C.S.sel = null; meta.source.value = ''; meta.book_page.value = '';
+    pagesEl.innerHTML = `<div class="drop"><h3>${JOBS.length}번 작업을 시작했어요</h3><p class="dim">작업은 오른쪽 '작업 목록'에서 볼 수 있어요. 다른 화면으로 가도 뒤에서 계속돼요. 다음 PDF를 열어도 돼요.</p><button class="btn solid" id="pick3">다음 파일 고르기</button></div>`;
+    $('#pick3').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
+    drawRows(); msg.className = 'msg good'; msg.textContent = `${JOBS.length}번 작업(${m.source})을 시작했어요.`;
   };
+  $('#jobs').addEventListener('click', e => { const h = e.target.closest('[data-job]'); if (!h || e.target.closest('a')) return; const id = +h.dataset.job; JOB_OPEN.has(id) ? JOB_OPEN.delete(id) : JOB_OPEN.add(id); drawJob(); });
   drawJob();
 };
 function drawJob() {
-  const el = $('#steps'); if (!el) return;
-  el.innerHTML = JOB.items.map(x => `<div class="s"><span class="dot ${x.st === 'done' ? 'on' : x.st === 'err' ? 'off' : ''}"></span><b>${x.n}번</b> <span class="dim">${esc(x.msg || '')}</span>${x.id ? ` <a href="#q/${x.id}">열기</a>` : ''}</div>`).join('');
+  const el = $('#jobs'); if (!el) return;
+  const card = el.closest('.card'); if (card) card.hidden = !JOBS.length;
+  el.innerHTML = JOBS.map((j, i) => { const done = jobDone(j), err = j.items.filter(x => x.st === 'err').length, open = JOB_OPEN.has(j.id);
+    return `<div class="job"><div class="bar" data-job="${j.id}"><span class="dot ${j.running ? '' : err ? 'off' : 'on'}"></span><b>${i + 1}. ${esc(j.title)}</b><span class="dim cap">${done}/${j.items.length}${err ? ` · 실패 ${err}` : ''} · ${j.running ? '진행 중' : '끝'}</span><span class="sp"></span><button type="button" class="btn sm">${open ? '접기' : '보기'}</button></div>
+      ${open ? `<div class="steps">${j.items.map(x => `<div class="s"><span class="dot ${x.st === 'done' ? 'on' : x.st === 'err' ? 'off' : ''}"></span><b>${x.n}번</b> <span class="dim">${esc(x.msg || '')}</span>${x.id ? ` <a href="#q/${x.id}">열기</a>` : ''}</div>`).join('')}</div>` : ''}</div>`; }).join('');
 }
 async function runTyping(m) {
-  JOB.running = true; JOB.items = m.list.map(it => ({ n: it.n, st: 'wait', msg: '기다리는 중' }));
+  const job = { id: ++JOB_SEQ, title: m.source + (m.page ? ` ${m.page}쪽` : ''), running: true, items: m.list.map(it => ({ n: it.n, st: 'wait', msg: '기다리는 중' })) };
+  JOBS.push(job); JOB_OPEN.clear(); JOB_OPEN.add(job.id);
   drawJob();
   const one = async (it, j) => {
-    const row = JOB.items[j];
+    const row = job.items[j];
+    await slotTake();
     try {
       row.st = 'run'; row.msg = '문제 그림 만드는 중'; drawJob();
       const im = await bankStitch(m.pages, it.q), sim = it.s ? await bankStitch(m.pages, it.s) : null;
@@ -211,13 +252,13 @@ async function runTyping(m) {
         body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' });
       row.st = 'done'; row.id = q.id; row.msg = `${q.code} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
     } catch (e) { row.st = 'err'; row.msg = '실패: ' + (e.message || e); }
+    finally { slotGive(); }
     drawJob(); refreshBadge();
   };
-  // 동시에 2문제씩 (AI 프로그램 하나가 너무 많이 돌지 않게)
-  let next = 0; const worker = async () => { while (next < m.list.length) { const j = next++; await one(m.list[j], j); } };
-  await Promise.all([worker(), worker()]);
-  JOB.running = false; drawJob();
-  toast(`타이핑 끝: ${JOB.items.filter(x => x.st === 'done').length}/${JOB.items.length}문제. '확인 기다리는 문제'에서 확인해 주세요.`, 6000);
+  // 모든 작업을 합쳐 동시에 2문제씩 (AI 프로그램이 너무 많이 돌지 않게)
+  await Promise.all(m.list.map((it, j) => one(it, j)));
+  job.running = false; drawJob();
+  toast(`${JOBS.indexOf(job) + 1}번 작업(${job.title}) 타이핑 끝: ${jobDone(job)}/${job.items.length}문제. '확인 기다리는 문제'에서 확인해 주세요.`, 6000);
 }
 
 /* ---------- 확인 기다리는 문제 ---------- */
@@ -228,12 +269,58 @@ VIEWS.review = async main => {
   if (r.error) throw r.error;
   const L = r.data || [], rank = q => ({ red: 0, yellow: 1, none: 2, ok: 3 })[q.review?.level || 'none'] ?? 2;
   L.sort((a, b) => rank(a) - rank(b));
+  const okN = L.filter(q => q.review?.level === 'ok').length;
   main.innerHTML = `<div class="wrap">${head('문제 넣기', '확인 기다리는 문제', '원본과 AI 타이핑을 나란히 보고 고친 뒤 "확인 끝"을 누르면 한글 파일이 만들어져요. 빨강 = 두 AI가 모두 지적, 노랑 = 하나만 지적.')}
-    <div class="card">${L.length ? `<table class="tbl"><thead><tr><th>코드</th><th>상태</th><th>과목</th><th>단원</th><th>출처</th><th>넣은 날</th></tr></thead><tbody>${L.map(qRow).join('')}</tbody></table>` : '<p class="empty">확인 기다리는 문제가 없어요.</p>'}</div></div>`;
-  main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#q/' + tr.dataset.id);
+    <div class="card">${L.length ? `<div class="bar" style="margin-bottom:10px"><button class="btn solid" id="okall"${okN ? '' : ' disabled'}>검수 통과 ${okN}문제 한 번에 확인 끝</button><button class="btn" id="okpick" disabled>고른 문제 확인 끝</button><span class="sp"></span><span class="msg" id="bmsg"></span></div>
+      <table class="tbl"><thead><tr><th><input type="checkbox" id="ckall" aria-label="모두 고르기"></th><th>코드</th><th>상태</th><th>과목</th><th>단원</th><th>출처</th><th>넣은 날</th></tr></thead><tbody>${L.map(q => qRow(q).replace('<td class="qcode">', `<td class="ck"><input type="checkbox" data-ck="${q.id}" aria-label="고르기"></td><td class="qcode">`)).join('')}</tbody></table>` : '<p class="empty">확인 기다리는 문제가 없어요.</p>'}</div></div>`;
+  main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = e => { if (e.target.closest('.ck')) return; location.hash = '#q/' + tr.dataset.id; });
+  const picked = () => $$('[data-ck]').filter(c => c.checked).map(c => c.dataset.ck);
+  const upd = () => { const n = picked().length; const b = $('#okpick'); if (b) { b.disabled = !n; b.textContent = n ? `고른 ${n}문제 확인 끝` : '고른 문제 확인 끝'; } };
+  main.querySelector('.card')?.addEventListener('change', e => { if (e.target.id === 'ckall') $$('[data-ck]').forEach(c => { c.checked = e.target.checked; }); upd(); });
+  const batch = async ids => {
+    const sel = L.filter(q => ids.includes(q.id)), warn = sel.filter(q => q.review?.level === 'red').length, nosub = sel.filter(q => !q.subject).length;
+    if (!await dialog({ title: '한 번에 확인 끝', text: `${sel.length}문제를 확인 끝으로 바꾸고 한글 파일을 만들어요${ME.teacher ? '(Drive에도 올려요)' : ''}.${warn ? ` 빨강 표시가 ${warn}문제 있어요.` : ''}${nosub ? ` 과목이 없는 ${nosub}문제는 건너뛰어요.` : ''}`, ok: '확인 끝' })) return;
+    const bm = $('#bmsg'); $$('#okall,#okpick').forEach(b => { b.disabled = true; }); let k = 0, bad = 0;
+    for (const q of sel) { if (!q.subject) continue; bm.className = 'msg'; bm.textContent = `한글 파일 만드는 중… ${++k}/${sel.length - nosub}`;
+      try { await saveQuestion({ status: 'done' }, { id: q.id, done: true }); } catch (e) { bad++; console.warn(q.code, e); } }
+    refreshBadge(); toast(`${k - bad}문제를 확인 끝으로 바꿨어요${bad ? ` (${bad}문제 실패)` : ''}.`, 5000); route();
+  };
+  $('#okall')?.addEventListener('click', () => batch(L.filter(q => q.review?.level === 'ok').map(q => q.id)));
+  $('#okpick')?.addEventListener('click', () => batch(picked()));
 };
 
 /* ---------- 문제 확인·고치기 ---------- */
+/* 편집 칸: 수식 코드 대신 결과 모양(H₂)으로 보이고, 누르면 코드로 고쳐요. 저장 형식(한글 수식)은 그대로. */
+function rendWrap(el) {
+  const d = document.createElement('div'); d.className = 'rend'; d.tabIndex = 0; d.title = '누르면 고칠 수 있어요';
+  el.before(d);
+  const upd = () => { const v = el.value;
+    d.innerHTML = v.trim() ? v.split('\n').map(ln => `<p>${lineHtml(ln, false) || '&nbsp;'}</p>`).join('') : `<span class="ph">${esc(el.dataset.ph || '비어 있어요 · 눌러서 쓰기')}</span>`;
+    d.hidden = false; el.hidden = true; };
+  const edit = () => { d.hidden = true; el.hidden = false; el.focus(); };
+  d.addEventListener('click', e => { e.preventDefault(); edit(); });
+  d.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); edit(); } });
+  el.addEventListener('blur', upd);
+  el._rend = upd; upd();
+}
+/* 검수 결과 글: 수식이면 결과 모양으로 */
+const eqView = s => { s = String(s ?? ''); return s.includes('$') ? lineHtml(s, false) : /[_^]\s*\{|\brm\b|TIMES|DEG|\bover\b|sqrt/.test(s) ? `<span class="eq">${eqHtml(s)}</span>` : esc(s); };
+const WHERE = w => { w = String(w || ''); const m = w.match(/choice\s*(\d)/i); return m ? `보기 ${CIRC[m[1] - 1] || m[1]}` : ({ stem: '본문', answer: '정답', explain: '해설' })[w.trim().toLowerCase()] || w; };
+function reviewHtml(r2, review) {
+  const items = (r2.items || []).map(it => {
+    const sv = (it.solves || []).length ? `<div class="solves"><b>${it.agree ? '다른 AI도 직접 풀어 같은 답이 나왔어요 → 고치기를 추천해요' : it.disputed === 'orig' ? '다른 AI는 직접 풀어 보니 원래 정답이 맞다고 했어요 → 원본 해설로 확인해 주세요' : '다른 AI가 직접 푼 답이 서로 달라요 → 원본 해설로 확인해 주세요'}</b>${it.solves.map(x => `<br>${AI_NAME[x.tool] || x.tool}: ${x.error ? `<span class="dim">풀지 못함(${esc(x.error)})</span>` : `정답 <b>${esc(x.answer)}</b>${x.why ? ` <span class="dim">— ${eqView(x.why)}</span>` : ''}`}`).join('')}</div>` : '';
+    return `<div class="flag ${it.level}"><b>${esc(WHERE(it.where))}</b> · ${it.by.map(x => AI_NAME[x] || x).join('·')}<br>틀림: ${eqView(it.wrong)}<br>고침: ${eqView(it.right)}${it.why ? `<br><span class="dim">${eqView(it.why)}</span>` : ''}${it.right && it.wrong ? ` <button type="button" class="btn sm" data-fix="${esc(it.where)}" data-w="${esc(it.wrong)}" data-r="${esc(it.right)}">고침 적용</button>` : ''}${sv}</div>`; }).join('');
+  // 누가 검수했는지: 지적 수 / 문제 없음 / 실패 / 못 함(로그인·설치)
+  const cnt = r2.issuesBy || {}, st = [];
+  for (const t of r2.ran || []) { const n = cnt[t] ?? (r2.items || []).filter(x => x.by.includes(t)).length; st.push(`${AI_NAME[t] || t} ${n ? `${n}곳 지적` : '문제 없음'}`); }
+  for (const f of r2.failed || []) st.push(`${AI_NAME[f.tool] || f.tool} 실패`);
+  for (const k of r2.skipped || []) st.push(`${AI_NAME[k.tool] || k.tool} 못 함(${esc(k.why || '준비 안 됨')})`);
+  return items
+    + (r2.level === 'ok' ? `<p class="msg good">${(r2.ran || []).map(x => AI_NAME[x]).join('·')} 모두 틀린 곳을 못 찾았어요.</p>` : '')
+    + (st.length ? `<p class="cap dim revran">검수: ${st.join(' · ')}</p>` : '')
+    + ((r2.failed || []).length ? `<p class="msg bad">${r2.failed.map(f => `${AI_NAME[f.tool]}: ${esc(f.error)}`).join('<br>')}</p>` : '')
+    + (!review ? '<p class="dim cap">아직 검수하지 않았어요.</p>' : '');
+}
 VIEWS.q = async (main, [id]) => {
   const ok = live();
   const r = await sb.from('bank_questions').select('*').eq('id', id).single();
@@ -275,8 +362,9 @@ VIEWS.q = async (main, [id]) => {
         <div class="bar" style="margin-top:16px"><button class="btn solid" id="done">${q.status === 'draft' ? '확인 끝 · 한글 파일 만들기' : '저장 · 한글 파일 다시 만들기'}</button><button type="button" class="btn" id="keep">고친 것만 저장</button><span class="sp"></span><span class="cap dim">${q.updated_at ? '마지막 저장 ' + fmtDate(q.updated_at) : ''}</span></div>
         <p class="msg" id="msg"></p></form></div></div></div>`;
   const ed = $('#ed'), msg = $('#msg');
-  const drawCh = () => { $('#chs').innerHTML = t.choices.map((c, i) => `<div class="row"><span>${CIRC[i] || i + 1}</span><input data-ch="${i}" value="${esc(c)}"></div>`).join(''); };
-  drawCh();
+  const drawCh = () => { $('#chs').innerHTML = t.choices.map((c, i) => `<div class="row"><span>${CIRC[i] || i + 1}</span><div><input data-ch="${i}" value="${esc(c)}" style="width:100%"></div></div>`).join(''); $$('#chs input[data-ch]').forEach(rendWrap); };
+  drawCh(); rendWrap(ed.stem); rendWrap(ed.explain);
+  const rerend = () => { ed.stem._rend?.(); ed.explain._rend?.(); };
   $('#chs').addEventListener('input', e => { if (e.target.dataset.ch != null) t.choices[+e.target.dataset.ch] = e.target.value; });
   $('#addch').onclick = () => { if (t.choices.length < 7) { t.choices.push(''); drawCh(); } };
   $('#noch').onclick = () => { t.choices = []; drawCh(); };
@@ -293,7 +381,7 @@ VIEWS.q = async (main, [id]) => {
     if (!DESK) return alertBox('설치형 프로그램에서만 돼요', '그림 다시 그리기는 PC에 설치한 문제은행 프로그램에서 AI 프로그램으로 해요.');
     await aiDetect(); if (!drawerTool()) return alertBox('AI 프로그램이 없어요', '설정 화면에서 Gemini·Claude·Codex 중 하나를 설치하고 로그인하면 그림을 다시 그릴 수 있어요.');
     b.disabled = true; b.textContent = '그리는 중…'; try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; delete t.figs[i].genError; } catch (err) { t.figs[i].genError = String(err.message || err).slice(0, 200); toast(t.figs[i].genError, 5000); } drawFigs(); });
-  const readForm = () => { t.stem = ed.stem.value; t.answer = ed.answer.value.trim(); t.explain = ed.explain.value; t.choices = t.choices.map(c => String(c)); return t; };
+  const readForm = () => { t.stem = ed.stem.value; t.answer = normAns(ed.answer.value); t.explain = ed.explain.value; t.choices = t.choices.map(c => String(c)); return t; };
   let lv = q.img && q.source_q ? 'orig' : 'html';
   const left = $('#left');
   async function drawLeft() {
@@ -305,24 +393,18 @@ VIEWS.q = async (main, [id]) => {
   $('#lv').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { lv = b.dataset.v; drawLeft(); } };
   ed.addEventListener('input', () => { if (lv === 'html') { clearTimeout(ed._t); ed._t = setTimeout(drawLeft, 300); } });
   drawLeft();
-  const drawFlags = review => {
-    const r2 = review || {};
-    $('#flags').innerHTML = (r2.items || []).map(it => `<div class="flag ${it.level}"><b>${esc(it.where || '')}</b> · ${it.by.map(x => AI_NAME[x] || x).join('·')}<br>틀림: <code>${esc(it.wrong || '')}</code><br>고침: <code>${esc(it.right || '')}</code>${it.why ? `<br><span class="dim">${esc(it.why)}</span>` : ''}${it.right && it.wrong ? ` <button type="button" class="btn sm" data-fix="${esc(it.where)}" data-w="${esc(it.wrong)}" data-r="${esc(it.right)}">고침 적용</button>` : ''}</div>`).join('')
-      + (r2.level === 'ok' ? `<p class="msg good">${(r2.ran || []).map(x => AI_NAME[x]).join('·')} 모두 틀린 곳을 못 찾았어요.</p>` : '')
-      + ((r2.failed || []).length ? `<p class="msg bad">${r2.failed.map(f => `${AI_NAME[f.tool]}: ${esc(f.error)}`).join('<br>')}</p>` : '')
-      + (!review ? '<p class="dim cap">아직 검수하지 않았어요.</p>' : '');
-  };
+  const drawFlags = review => { $('#flags').innerHTML = reviewHtml(review || {}, review); };
   drawFlags(rv);
   $('#flags').addEventListener('click', e => { const b = e.target.closest('[data-fix]'); if (!b) return; readForm();
     const w = b.dataset.w, rr = b.dataset.r, where = b.dataset.fix;
     const m = where.match(/(\d)/), key = /choice/.test(where) && m ? null : where === 'answer' ? 'answer' : where === 'explain' ? 'explain' : 'stem';
     if (key === null) { const i = +m[1] - 1; if (t.choices[i] != null && t.choices[i].includes(w)) t.choices[i] = t.choices[i].replace(w, rr); else t.choices[i] = rr; drawCh(); }
-    else if (key === 'answer') { ed.answer.value = rr; }
-    else if (ed[key].value.includes(w)) ed[key].value = ed[key].value.replace(w, rr); else return toast('그 글을 찾지 못했어요. 직접 고쳐 주세요.');
+    else if (key === 'answer') { ed.answer.value = normAns(rr); }
+    else if (ed[key].value.includes(w)) { ed[key].value = ed[key].value.replace(w, rr); rerend(); } else return toast('그 글을 찾지 못했어요. 직접 고쳐 주세요.');
     b.disabled = true; b.textContent = '적용함'; drawLeft(); });
   const imgsForAI = async () => { const out = []; if (q.img) out.push({ name: 'img1.png', data: await urlToPngB64(q.img) }); if (q.sol_img) out.push({ name: 'img2.png', data: await urlToPngB64(q.sol_img) }); return out; };
   $('#rerev').onclick = async e => { if (!q.img) return toast('원본 그림이 없어서 검수할 수 없어요.'); await aiDetect(); const b = e.target; b.disabled = true; b.textContent = '검수 중…';
-    try { const res = await aiReview({ ...readForm(), _hasSol: !!q.sol_img }, await imgsForAI()); q.review = res; drawFlags(res); await sb.from('bank_questions').update({ review: res, typed: readForm() }).eq('id', q.id); } catch (err) { toast(String(err.message || err), 5000); }
+    try { const res = await aiReview({ ...readForm(), _hasSol: !!q.sol_img }, await imgsForAI(), s => { b.textContent = s.length > 24 ? s.slice(0, 24) + '…' : s; }); q.review = res; drawFlags(res); await sb.from('bank_questions').update({ review: res, typed: readForm() }).eq('id', q.id); } catch (err) { toast(String(err.message || err), 5000); }
     b.disabled = false; b.textContent = '다시 검수'; };
   $('#retype').onclick = async e => { if (!q.img) return toast('원본 그림이 없어서 타이핑할 수 없어요.');
     if (t.stem && !await dialog({ title: '다시 타이핑', text: '지금 타이핑한 내용을 AI가 새로 친 것으로 바꿔요.', ok: '다시 타이핑' })) return;

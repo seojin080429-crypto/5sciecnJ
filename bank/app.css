@@ -186,5 +186,22 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 /* 한글 미리보기(SVG) */
 .hwpprev { background: #fff; border: 1px solid var(--qb-color-hairline); border-radius: var(--qb-radius-md); overflow: auto; max-height: 70vh; }
 .hwpprev svg { width: 100%; height: auto; display: block; }
+.hwpprev + .hwpprev { margin-top: 10px; }
+.hwpz { min-width: 100%; }
+.zoombar { margin-bottom: 8px; }
+/* 편집 칸: 수식은 결과 모양으로 보이고 누르면 코드로 고쳐요 */
+.rend { border: 1px solid var(--qb-color-hairline); border-radius: var(--qb-radius-md); padding: 10px 12px; min-height: 42px; cursor: text; line-height: 1.7; background: var(--qb-color-surface); }
+.rend:hover { border-color: var(--qb-color-primary); }
+.rend p { margin: 0; }
+.rend .ph { color: var(--qb-color-ink-faint); }
+.rend sub, .rend sup, .flag sub, .flag sup { font-size: .75em; }
+.solves { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--qb-color-hairline); }
+.revran { margin-top: 8px; }
 
 @media (max-width: 1100px) { .split, .cut { grid-template-columns: 1fr; } .g4 { grid-template-columns: repeat(2, 1fr); } }
+[hidden] { display: none !important; }
+.rend { font-size: var(--qb-text-body-sm); }
+.ed .row .rend { min-height: 36px; padding: 6px 10px; }
+.jobs .job { border-top: 1px solid var(--qb-color-hairline); padding: 8px 0; }
+.jobs .job:first-child { border-top: 0; }
+.jobs .job > .bar { cursor: pointer; }

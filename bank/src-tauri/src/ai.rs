@@ -249,6 +249,40 @@ pub async fn auth(tool: &str) -> Result<AuthState, String> {
     })
 }
 
+/// 모델 목록 읽기 (설정의 모델 고르기). 지금은 agy(Antigravity CLI)만 `agy models`로 목록을 줘요.
+/// 다른 AI는 빈 목록 → 화면이 알려진 목록을 써요. 로그인이 안 됐으면 빈 목록.
+pub async fn models(tool: &str) -> Result<Vec<String>, String> {
+    let exe = match find_tool(tool) { Some(e) => e, None => return Ok(vec![]) };
+    if !(tool == "gemini" && is_agy(&exe)) {
+        return Ok(vec![]);
+    }
+    let mut c = command_for(&exe);
+    c.arg("models").current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let o = match tokio::time::timeout(Duration::from_secs(25), c.output()).await {
+        Ok(Ok(o)) if o.status.success() => o,
+        _ => return Ok(vec![]),
+    };
+    Ok(parse_models(&String::from_utf8_lossy(&o.stdout)))
+}
+
+/// `agy models` 출력에서 모델 이름(예: gemini-3.8-flash-medium)만 골라요. JSON이든 표든 줄 글이든.
+pub fn parse_models(out: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for w in out.split(|c: char| c.is_whitespace() || "\"',[]{}()|│:*`".contains(c)) {
+        let w = w.trim_matches(|c: char| c == '.' || c == '-');
+        let ok = w.len() >= 4 && w.len() <= 60
+            && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.' || c == '_')
+            && w.chars().next().map(|c| c.is_ascii_lowercase()).unwrap_or(false)
+            && w.contains('-')
+            && w.chars().any(|c| c.is_ascii_digit());
+        if ok && !v.iter().any(|x| x == w) {
+            v.push(w.to_string());
+        }
+    }
+    v.truncate(40);
+    v
+}
+
 fn isauth_text(s: &str) -> bool {
     let s = s.to_ascii_lowercase();
     ["authenticat", "sign in", "log in", "login", "oauth", "unauthor"].iter().any(|k| s.contains(k))
@@ -565,5 +599,14 @@ pub fn login(tool: &str) -> Result<(), String> {
             .spawn()
             .map(|_| ())
             .map_err(|_| "터미널을 열지 못했어요.".to_string())
+    }
+}
+
+#[cfg(test)]
+mod models_tests {
+    #[test]
+    fn parse_agy_models() {
+        let v = super::parse_models("Available models:\n  * gemini-3.8-flash-medium (default)\n  - gemini-4-neon-xhigh   Gemini 4 Neon\n{\"id\":\"gemini-3.8-pro\"}\nUse --model <slug>\n");
+        assert_eq!(v, vec!["gemini-3.8-flash-medium", "gemini-4-neon-xhigh", "gemini-3.8-pro"]);
     }
 }

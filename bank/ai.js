@@ -67,6 +67,9 @@ const EQ_RULES = `[한글 수식 규칙] 수식·화학식·단위의 위/아래
 - 단위: $rm mol/L$, $10 ^{-3} rm M$ 처럼. 띄어쓰기는 ~ 또는 \` 로.
 - 그냥 숫자·한글 낱말은 $ 밖에 써요. 수식 안에 한글을 넣지 마세요.`;
 
+/* 모든 AI는 한국 고등학교 교육과정(교과서) 범위 안에서 풀고 설명해요 (정서진 12-11) */
+const SCOPE = `[풀이 기준] 한국 고등학교 교육과정(2022 개정 교과서) 범위 안에서만 풀고 판단해. 교과서에서 배우는 개념·모형·근삿값(예: 전자쌍 반발 이론으로 PCl₃ 결합각 약 107°)을 기준으로 하고, 대학 과정 지식·실험 측정값·최신 연구로 교과서 내용을 고치거나 지적하지 마.`;
+
 function typingPrompt({ subject, units, hasSol }) {
   return `너는 한국 고등학교 과학 시험 문제를 한글(HWP) 파일로 옮겨 치는 타이핑 담당이야.
 첨부한 그림 img1.png 는 시험 문제 하나야.${hasSol ? ' img2.png 는 그 문제의 해설(정답 포함)이야.' : ''}
@@ -90,7 +93,10 @@ difficulty 는 1(쉬움)~5(어려움).`;
 function reviewPrompt(typed) {
   const t = { stem: typed.stem, choices: typed.choices, answer: typed.answer, explain: typed.explain };
   return `너는 시험 문제 타이핑 검수 담당이야. img1.png 는 원본 문제${typed._hasSol ? ', img2.png 는 원본 해설' : ''}이고, 아래 JSON 은 다른 AI가 옮겨 친 결과야.
-원본과 한 글자씩 비교해서 틀린 곳만 찾아. (빠진 글자·바뀐 숫자·틀린 수식·첨자·단위·화학식, 선택지 순서, 정답)
+원본과 한 글자씩 비교해서 '옮겨 칠 때 틀린 곳'만 찾아. (빠진 글자·바뀐 숫자·틀린 수식·첨자·단위·화학식, 선택지 순서, 정답)
+본문·선택지·해설은 원본에 적힌 대로면 내용이 맞는지 따지지 마(원본과 다르게 친 것만 지적).
+정답은 ${typed._hasSol ? '원본 해설(img2)에 있는 정답과 같은지 보고' : '직접 풀어 보고'}, 다를 때만 answer 로 지적해. 정답은 번호 숫자로 써(③ 대신 3, 복수 정답 2|4).
+${SCOPE}
 수식은 $ $ 안 한글 수식 문법이야(분수 {a} over {b}, 첨자 ^{ } _{ }, rm 은 바로 선 글자). 문법 자체가 틀려도 알려 줘.
 [[그림N]] 자리는 그림이라 비교하지 마. 띄어쓰기·줄바꿈 차이는 무시해.
 
@@ -108,6 +114,7 @@ function variantPrompt(q, { subject, units, how }) {
 - 정답이 하나로 딱 정해지게 하고, 풀이(해설)를 꼭 써.
 - 원본 그림([[그림N]])을 그대로 쓸 수 있으면 같은 표시를 쓰고, 그림 내용을 바꿔야 하면 그림 표시를 빼고 글이나 표 설명으로 바꿔.
 - 출판사·학교 이름은 쓰지 마.
+- ${SCOPE.replace(/^\[풀이 기준\] /, '')}
 ${how ? `- 선생님 요청: ${how}` : ''}
 
 ${EQ_RULES}
@@ -170,7 +177,7 @@ async function svgPng(svg, w, h) {
 }
 
 /* 검수 두 개 합치기: 같은 곳을 둘 다 지적 = 빨강, 하나만 = 노랑 */
-function mergeReview(results) {
+function mergeReview(results, skipped = []) {
   const items = [], ran = results.filter(r => r.ok).map(r => r.tool), failed = results.filter(r => !r.ok).map(r => ({ tool: r.tool, error: r.error }));
   const norm = w => String(w || '').toLowerCase().replace(/\s/g, '').replace(/^choice(\d)$/, 'c$1');
   for (const r of results) if (r.ok) for (const it of r.issues) {
@@ -179,17 +186,51 @@ function mergeReview(results) {
   }
   items.forEach(x => { x.level = x.by.length >= 2 ? 'red' : 'yellow'; });
   const level = items.some(x => x.level === 'red') ? 'red' : items.length ? 'yellow' : ran.length ? 'ok' : 'none';
-  return { level, items, ran, failed, at: new Date().toISOString() };
+  const issuesBy = Object.fromEntries(results.filter(r => r.ok).map(r => [r.tool, r.issues.length]));
+  return { level, items, ran, failed, skipped, issuesBy, at: new Date().toISOString() };
 }
 function sim(a, b) { a = String(a || '').replace(/\s/g, ''); b = String(b || '').replace(/\s/g, ''); if (!a || !b) return 0; if (a.includes(b) || b.includes(a)) return 1; const s = new Set(a); let c = 0; for (const ch of new Set(b)) if (s.has(ch)) c++; return c / Math.max(new Set(a).size, new Set(b).size); }
 
-async function aiReview(typed, images) {
+const skipWhy = id => !aiHas(id) ? '이 PC에 없음' : AI_LOGIN.has(id) ? '로그인 필요' : '';
+async function aiReview(typed, images, onStep = () => {}) {
   const tools = PREF.reviewers.filter(aiReady);
+  const skipped = PREF.reviewers.filter(id => !aiReady(id)).map(tool => ({ tool, why: skipWhy(tool) }));
   const res = await Promise.all(tools.map(async tool => {
     try { const j = aiJson(await aiRun(tool, reviewPrompt(typed), images)); return { tool, ok: true, issues: Array.isArray(j.issues) ? j.issues.slice(0, 30) : [] }; }
     catch (e) { return { tool, ok: false, error: String(e.message || e).slice(0, 300) }; }
   }));
-  return mergeReview(res);
+  const rv = mergeReview(res, skipped);
+  await answerCheck(rv, typed, images, onStep);
+  return rv;
+}
+
+/* 정답 지적을 AI 하나만 했을 때: 다른 AI들도 문제를 직접 풀어 봐요.
+   모두 고친 답과 같다 = 빨강(고침 추천), 원래 답과 같다 = 노랑 그대로(서로 다름, 풀이를 보여 줘요). */
+function solvePrompt(typed) {
+  return `너는 한국 고등학교 과학 선생님이야. img1.png 는 시험 문제야(아래 JSON은 그 문제를 옮겨 친 글). 직접 풀어서 정답을 골라.
+${SCOPE}
+문제(JSON):
+${JSON.stringify({ stem: typed.stem, choices: typed.choices }, null, 1)}
+아래 JSON 하나만 답해. 정답은 번호 숫자(복수 정답 2|4), 서술형이면 답 글.
+{"answer":"3","why":"풀이 핵심 2~3문장(교과서 개념으로)"}`;
+}
+async function answerCheck(rv, typed, images, onStep = () => {}) {
+  const it = rv.items.find(x => /^answer$/i.test(String(x.where || '').trim()) && x.level === 'yellow');
+  if (!it) return;
+  const solvers = ['claude', 'codex', 'gemini'].filter(id => aiReady(id) && !it.by.includes(id));
+  if (!solvers.length) return;
+  onStep('정답 다시 풀어 보는 중 (' + solvers.map(x => AI_NAME[x]).join('·') + ')');
+  const qImg = images.filter(x => x.name === 'img1.png');   // 해설 없이 문제만 보고 풀어요
+  it.solves = await Promise.all(solvers.map(async tool => {
+    try { const j = aiJson(await aiRun(tool, solvePrompt(typed), qImg)); return { tool, answer: normAns(j.answer), why: String(j.why || '').slice(0, 400) }; }
+    catch (e) { return { tool, error: String(e.message || e).slice(0, 200) }; }
+  }));
+  const got = it.solves.filter(x => x.answer);
+  if (!got.length) return;
+  if (got.every(x => sameAns(x.answer, it.right))) { it.level = 'red'; it.agree = true; it.by.push(...got.map(x => x.tool)); }
+  else if (got.every(x => sameAns(x.answer, typed.answer))) it.disputed = 'orig';
+  else it.disputed = 'mixed';
+  rv.level = rv.items.some(x => x.level === 'red') ? 'red' : rv.items.length ? 'yellow' : rv.level;
 }
 
 /* 그림 영역 잘라 내기 (bbox 0~1000) */
@@ -211,12 +252,20 @@ async function redraw(url) {
   return svgPng(svg, c.width, c.height);
 }
 
+/* 정답 글 맞추기: ③ → 3, '3번' → 3, 2,4 → 2|4 */
+const CIRC_NUM = { '①': 1, '②': 2, '③': 3, '④': 4, '⑤': 5, '⑥': 6, '⑦': 7 };
+function normAns(a) {
+  let t = String(a ?? '').trim().replace(/[①-⑦]/g, c => CIRC_NUM[c]);
+  if (/^[\d\s,|/번및와과]+$/.test(t)) t = t.replace(/번/g, '').split(/[\s,|/및와과]+/).filter(Boolean).join('|');
+  return t;
+}
+const sameAns = (a, b) => { const x = normAns(a), y = normAns(b); return !!x && !!y && x.split('|').sort().join('|') === y.split('|').sort().join('|'); };
 /* AI 결과 → 저장 형식(typed) 정리 */
 function cleanTyped(j, extra = {}) {
   const t = {
     stem: String(j.stem || '').replace(/^\s*\d{1,3}\s*[.)]\s*/, '').trim(),
     choices: Array.isArray(j.choices) ? j.choices.map(c => String(c ?? '').replace(/^\s*[①②③④⑤]\s*/, '').trim()).filter((c, i, a) => c || i < a.length) : [],
-    answer: String(j.answer ?? '').trim(), explain: String(j.explain || '').trim(), figs: [], ...extra,
+    answer: normAns(j.answer), explain: String(j.explain || '').trim(), figs: [], ...extra,
   };
   if (t.choices.every(c => !c)) t.choices = [];
   return t;
@@ -248,7 +297,7 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} })
     for (let i = 0; i < t.figs.length; i++) { onStep(`그림 ${i + 1} 다시 그리는 중 (${AI_NAME[drawerTool()]})`); try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; } catch (e) { t.figs[i].genError = String(e.message || e).slice(0, 200); } }
   }
   onStep('검수 중 (' + PREF.reviewers.filter(aiReady).map(x => AI_NAME[x]).join('·') + ')');
-  const review = await aiReview(t, images);
+  const review = await aiReview(t, images, onStep);
   delete t._hasSol;
   return { typed: t, review, meta };
 }
