@@ -27,9 +27,9 @@ pub trait TokenVault: Send + Sync {
     fn clear(&self, uid: &str);
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub struct KeyringVault;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl TokenVault for KeyringVault {
     fn load(&self, uid: &str) -> Option<String> {
         keyring::Entry::new(KEYRING_SERVICE, uid).ok()?.get_password().ok().filter(|t| !t.is_empty())
@@ -60,11 +60,11 @@ impl TokenVault for MemoryVault {
 
 pub fn default_vault() -> Box<dyn TokenVault> {
     let _ = KEYRING_SERVICE;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         Box::new(KeyringVault)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(MemoryVault(StdMutex::new(HashMap::new())))
     }

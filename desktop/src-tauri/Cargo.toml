@@ -1,6 +1,6 @@
 [package]
 name = "fivecience-desktop"
-version = "0.1.74"
+version = "0.1.75"
 edition = "2021"
 
 [build-dependencies]
@@ -29,9 +29,12 @@ cfb = "0.10"
 flate2 = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
-# 갱신 토큰은 Windows 자격 증명 관리자(DPAPI로 암호화)에만 둬요.
+# 갱신 토큰은 Windows 자격 증명 관리자(DPAPI로 암호화), 맥은 키체인에만 둬요.
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

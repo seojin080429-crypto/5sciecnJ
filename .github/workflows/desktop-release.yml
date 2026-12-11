@@ -1,6 +1,8 @@
-name: Windows desktop release
+name: Desktop release (Windows + Mac)
 # 직원용 설치 파일 배포. desktop/src-tauri/tauri.conf.json 의 version 을 올린 뒤 Actions 에서 'Run workflow'.
 # GitHub Releases 에 v<버전> 으로 설치 파일과 latest.json(자동 업데이트용, 서명 포함)을 올려요.
+# Windows(.exe)와 맥(.dmg, Apple Silicon·Intel 겸용 universal, ad-hoc 서명)을 차례로 만들어요
+# (한 번에 하나: 두 번째 job이 같은 릴리스의 latest.json 에 darwin 항목을 합쳐요).
 on:
   workflow_dispatch:
 permissions:
@@ -10,14 +12,27 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    runs-on: windows-latest
-    timeout-minutes: 45
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --target x86_64-pc-windows-msvc --bundles nsis
+            rust_targets: x86_64-pc-windows-msvc
+          - os: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
       - run: npm install
         working-directory: desktop
       - run: node prepare.mjs
@@ -29,7 +44,7 @@ jobs:
         shell: bash
         run: |
           v=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
-          body=$(awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' desktop/CHANGELOG.md | sed '/^\s*$/d')
+          body=$(awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' desktop/CHANGELOG.md | grep -v '^[[:space:]]*$' || true)
           [[ -n "$body" ]] || { echo "::error::desktop/CHANGELOG.md 에 '## $v' 단락이 없어요"; exit 1; }
           { echo "body<<NOTES_EOF"; echo "$body"; echo "NOTES_EOF"; } >> "$GITHUB_OUTPUT"
       - name: Check Google client is set
@@ -56,4 +71,4 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
-          args: --target x86_64-pc-windows-msvc
+          args: ${{ matrix.args }}

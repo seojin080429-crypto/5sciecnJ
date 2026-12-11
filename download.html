@@ -365,6 +365,8 @@
     url: RELEASE_URL,
     size: "",
     loaded: false,
+    macUrl: RELEASE_URL,
+    macFile: "",
   };
 
   // 차례(장)
@@ -779,7 +781,8 @@
     ["엣지에서 파일이 막혔어요", "다운로드 목록의 파일 옆 [[⋯]] → [[유지]] → ==자세히 표시== → [[그래도 계속]]을 누르세요. 크롬에서는 바로 받아져요."],
     ["임시 비밀번호가 뭔가요?", "처음 계정을 만들거나 초기화했을 때 받은 임시 비밀번호(기본 1234)로 로그인하면, 바로 본인만의 8자 이상 새 비밀번호로 바꾸는 화면이 나와요."],
     ["새 버전이 나오면 매번 다시 받아야 하나요?", "아니요! 한 번 설치해 두면 앱 위쪽 막대에 [[업데이트]] 표시가 떠요. 누르기만 하면 서명 확인 후 자동으로 새 버전으로 바뀌어요."],
-    ["맥북(macOS)이나 휴대폰에서는 못 쓰나요?", "직원용 5CIENCE 운영실은 현재 ==Windows 10·11 (64비트)== 설치 앱으로만 로그인할 수 있어요. 학부모 성적표·클리닉 투표 링크는 휴대폰 브라우저에서 그대로 열려요."],
+    ["맥북(macOS)에서는 어떻게 설치하나요?", "첫 화면의 [[맥(macOS) 설치 파일 내려받기]]로 ==universal.dmg== 파일을 받아 열고, ==5CIENCE== 아이콘을 ==Applications(응용 프로그램)== 폴더로 끌어다 놓으세요. 처음 열 때는 응용 프로그램 폴더에서 아이콘을 ==우클릭 → 열기 → [열기]==를 눌러요. 그래도 막히면 ==시스템 설정 → 개인정보 보호 및 보안== 아래쪽의 [[그래도 열기]]를 누르세요. 맥 11 이상, M1~M4·인텔 맥 모두 돼요."],
+    ["휴대폰에서는 못 쓰나요?", "직원용 5CIENCE 운영실은 Windows·맥 설치 앱으로만 로그인할 수 있어요. 학부모 성적표·클리닉 투표 링크는 휴대폰 브라우저에서 그대로 열려요."],
     ["다른 선생님·조교께 설치 방법을 보내려면?", "이 안내 페이지 주소를 그대로 보내 주시면 돼요. 맨 첫 화면에서 바로 내려받고 순서대로 따라 할 수 있어요."],
   ];
 
@@ -802,9 +805,10 @@
       <div class="cv-top">
         <span class="chip">5CIENCE 오준석T · 직원용 PC 앱</span>
         <h1>5CIENCE 운영실,<br>PC에 설치해서 바로 쓰세요.</h1>
-        <p class="cv-lead"><b>5CIENCE 운영실</b>은 수업 관리·출결·숙제·OMR 채점·학부모 리포트·자료실까지 한 곳에서 처리하는 <span class="nw">Windows 전용 프로그램</span>이에요.</p>
+        <p class="cv-lead"><b>5CIENCE 운영실</b>은 수업 관리·출결·숙제·OMR 채점·학부모 리포트·자료실까지 한 곳에서 처리하는 <span class="nw">Windows·맥 프로그램</span>이에요.</p>
         <div class="cta-row">
           <a class="dl-btn" href="${esc(REL.url)}" ${REL.loaded ? "" : 'target="_blank" rel="noopener"'}>${DL_ICO}Windows 설치 파일 내려받기</a>
+          <a class="dl-btn" href="${esc(REL.macUrl)}" ${REL.macFile ? "" : 'target="_blank" rel="noopener"'}>${DL_ICO}맥(macOS) 설치 파일 내려받기</a>
           <button type="button" class="dl-sub-btn" data-go="dl-1">설치 순서 따라하기 →</button>
         </div>
         <div class="ver-meta"><span class="ver-pill">${esc(verLabel)}</span><span>${esc(REL.file)}</span></div>
@@ -973,6 +977,8 @@
       if (!data) return;
       const exe = (data.assets || []).find(a => /x64-setup\.exe$/i.test(a.name));
       if (data.tag_name) REL.version = data.tag_name;
+      const dmg = (data.assets || []).find(a => /\.dmg$/i.test(a.name));
+      if (dmg) { REL.macUrl = dmg.browser_download_url; REL.macFile = dmg.name; }
       if (exe) {
         REL.file = exe.name;
         REL.url = exe.browser_download_url;

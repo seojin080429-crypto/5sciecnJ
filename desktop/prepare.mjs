@@ -23,3 +23,25 @@ for(let y=0;y<n;y++) for(let x=0;x<n;x++){
  ico[i]=mark?255:16; ico[i+1]=mark?200:7; ico[i+2]=mark?127:3; ico[i+3]=255;
 }
 await writeFile(new URL('icon.ico',icons),ico);
+
+/* 맥용 아이콘(512x512 PNG, 같은 모양). 맥 설치 파일(.icns)은 Tauri가 이 PNG로 만들어요. */
+{
+  const { deflateSync } = await import('node:zlib');
+  const S = 512, k = S / 32, raw = Buffer.alloc((S * 4 + 1) * S);
+  for (let y = 0; y < S; y++) {
+    raw[y * (S * 4 + 1)] = 0;
+    for (let x = 0; x < S; x++) {
+      const gx = Math.floor(x / k), gy = Math.floor(y / k), fx = x / k, fy = y / k;
+      const mark = (gx>=8&&gx<=23&&((gy>=6&&gy<=9)||(gy>=14&&gy<=17)||(gy>=22&&gy<=25)))||(gx>=8&&gx<=11&&gy>=6&&gy<=16)||(gx>=20&&gx<=23&&gy>=15&&gy<=25);
+      // 둥근 사각형 바탕(밖은 투명)
+      const r = 6, cx = Math.min(Math.max(fx, r), 32 - r), cy = Math.min(Math.max(fy, r), 32 - r), inBg = Math.hypot(fx - cx, fy - cy) <= r;
+      const o = y * (S * 4 + 1) + 1 + x * 4;
+      raw[o] = mark ? 127 : 3; raw[o + 1] = mark ? 200 : 7; raw[o + 2] = mark ? 255 : 16; raw[o + 3] = inBg ? 255 : 0;
+    }
+  }
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let i = 0; i < 8; i++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(S, 0); ih.writeUInt32BE(S, 4); ih[8] = 8; ih[9] = 6;
+  await writeFile(new URL('icon.png', icons), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}

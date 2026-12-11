@@ -190,3 +190,8 @@
 - 0.2.5(12-11): 실제 학원 화학 모의고사 PDF 3개(B4, 2단, 글자가 대부분 윤곽선이라 pdf.js 글자 없음)로 확인 → 25/25 문항 칸 찾음. bankDetect: 왼쪽 단은 항상 가운데(mid-1)까지, 오른쪽 단은 좌우 여백 대칭(symR)까지, 글자 줄이 단 너비 75% 미만이면(guessed) 단 마지막 문제는 쪽 아래까지 잡고 open 표시 → bankCrop이 bankTrimBottom(18mm 빈칸에서 자름)·bankEdgeRule(가장자리 4mm 세로줄 지움). 남은 것: 단을 넘어가는 문제는 손으로 이어 붙이기, 쪽 번호 상자가 마지막 문제 칸에 들어갈 수 있음.
 - 미확인: 실제 CLI 출력 형식(agy -p --output-format json 그림 @첨부, Codex exec), 설치 스크립트가 숨김 창에서 끝까지 도는지, SVG 다시 그리기 품질, 실제 한글 프로그램에서 수식·그림 모양, 실제 HWP 변환, 운영 DB 권한.
 - 릴리스 완료(12-10): bank-v0.2.1 (설치 파일 5CIENCE-Bank_0.2.1_x64-setup.exe, prerelease), bank-latest/latest.json 갱신, 운영실 releases/latest는 그대로 v0.1.74. productName은 영어(5CIENCE-Bank)여야 해요: 한글 이름이면 GitHub가 파일 이름을 바꿔 latest.json이 안 올라가요(0.2.0이 그랬음, 0.2.0 릴리스는 쓰지 않음). DB 047·048 Railway 적용 확인(17:48 UTC).
+
+## 운영실 앱 맥 버전 (v0.1.75, 2026-12-11)
+- desktop-release.yml을 문제은행처럼 Windows → 맥(universal dmg, ad-hoc 서명) 차례 matrix로 바꿈. 같은 v<버전> 릴리스의 latest.json에 darwin 항목이 합쳐져 맥도 자동 업데이트.
+- 맥 키체인: Cargo.toml에 keyring apple-native, gtasks.rs도 Windows·맥 둘 다 keyring(drive.rs는 이미 둘 다). prepare.mjs가 맥 아이콘 icon.png(512)도 만듦. 끌어다 놓기·파일 고르기는 Tauri 공용이라 맥에서도 같은 코드.
+- 웹 로그인 안내·download.html에 맥 버튼(최신 릴리스의 .dmg 자동 조회)과 우클릭→열기 안내 추가. 맥 실제 설치·Drive 연결은 사용자 확인 필요.
