@@ -13,6 +13,7 @@
 /* 첫 화면이 깜빡이지 않게, 그리기 전에 라이트/다크를 먼저 정해요 */
 (function(){try{var t=localStorage.getItem('ops-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}})();
 </script>
+<script src="shared/problem-report.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500&family=JetBrains+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -127,6 +128,7 @@ body:has(#app-ver) .gnav{padding-right:calc(max(12px,env(safe-area-inset-right,0
 .nav-g a[aria-current=page]{background:var(--sel);color:var(--link);font-weight:600}
 .nav-g a[aria-current=page] svg{color:var(--link)}
 .nav-g a .soon{margin-left:auto;font-size:11px;color:var(--ink-3);font-weight:400}
+.nav-g a .nav-new{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--on-accent);font-weight:600;line-height:18px;text-align:center}
 main{max-width:1080px;width:100%;margin:0 auto;padding:48px max(24px,env(safe-area-inset-left,0px)) 80px}
 @media (max-width:833px){
   .gnav-menu{display:grid}
@@ -182,7 +184,7 @@ main{max-width:1080px;width:100%;margin:0 auto;padding:48px max(24px,env(safe-ar
 :root[data-theme=dark] .chip{background:var(--surface-2)}
 .chip:active{transform:scale(.97)}
 .chip input{position:absolute;opacity:0;pointer-events:none}
-.chip:has(input:checked){border:2px solid var(--primary-focus);padding:6px 15px;color:var(--link);font-weight:600}
+.chip:has(input:checked),button.chip.on{border:2px solid var(--primary-focus);padding:6px 15px;color:var(--link);font-weight:600}
 .chip:has(input:focus-visible){outline:2px solid var(--primary-focus);outline-offset:2px}
 span.chip{cursor:default}
 .br-name{font-size:13px;font-weight:600;color:var(--ink-2);margin-top:6px}
@@ -1093,6 +1095,7 @@ ICON.trash = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>';
 ICON.plus = '<path d="M12 5v14M5 12h14"/>';
 ICON.x = '<path d="M6 6l12 12M18 6L6 18"/>';
 ICON.back = '<path d="M15 5l-7 7 7 7"/>';
+ICON.flag = '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>';
 ICON.todo = '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>';
 ICON.star = '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8L3.5 9.7l5.9-.8z"/>';
 ICON.fwd = '<path d="M9 5l7 7-7 7"/>';
@@ -1132,6 +1135,7 @@ const NAV = [
   ['worklog',  '조교',      '내 급여 기록',    'clock',  ['ta'],         1],
   ['payroll',  '조교',      '근무 정산',       'won',    ['admin'],      1],
   ['admin',    '관리자',     '관리자',          'shield', ['admin'],      1],
+  ['issues',   '관리자',     '받은 문제',        'flag',   ['admin'],      1],
 ];
 const navOf = k => NAV.find(x => x[0] === k);
 const canSee = k => { const n = navOf(k); return !!n && n[4].includes(ME.role) && (k !== 'files-new' || ME._mt === true); };   // 자료 등록은 자료실 선생님만
@@ -1234,11 +1238,15 @@ function shell() {
       <button type="button" class="gnav-help" id="help-btn" aria-label="이 화면 사용법 보기" title="이 화면 사용법">?</button>
       <button type="button" class="gnav-memo gnav-todo" id="todo-btn" aria-label="할 일 열기" aria-expanded="false" title="할 일 (To-do)">${ico('todo')}</button>
       <button type="button" class="gnav-memo" id="memo-btn" aria-label="메모장 열기" aria-expanded="false" title="메모장">${ico('memo')}</button>
+      <button type="button" class="gnav-memo" id="report-btn" aria-label="문제 보내기" title="문제 보내기 (지금 화면과 오류 기록을 관리자에게)">${ico('flag')}</button>
       <a class="gnav-me" href="#profile" aria-label="내 프로필"><span class="avatar">${esc(initial(ME))}</span><span class="gnav-name">${esc(ME.name || '내 프로필')}</span></a></header>
     <div class="layout"><aside class="rail" id="rail" aria-label="메뉴"></aside><main id="main"></main></div>`;
   renderRail(); drawUpdateBadge();
   document.getElementById('help-btn').onclick = () => tourHere();
   document.getElementById('memo-btn').onclick = () => memoToggle();
+  document.getElementById('report-btn').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요. 앱을 다시 켜 주세요.');
+  window.ProblemReport?.setup({ app: 'ops', sb, toast, version: async () => DESK ? await DESK.invoke('app_version') : 'web' });
+  issuesBadge();
   Object.assign(MEMO, { open: false, list: null, cur: null, q: '', dirty: false, err: '' });
   document.getElementById('todo-btn').onclick = () => todoToggle();
   Object.assign(TODO, { open: false, list: null, err: '', tpls: null, st: null }); Object.assign(GT, { st: null, list: '', err: '', at: 0 });
@@ -1252,7 +1260,7 @@ function renderRail() {
   const groups = [];
   NAV.filter(n => n[4].includes(ME.role)).forEach(n => { let g = groups.find(x => x.name === n[1]); if (!g) groups.push(g = { name: n[1], items: [] }); g.items.push(n); });
   r.innerHTML = groups.map(g => `<div class="nav-g">${g.name ? `<p>${esc(g.name)}</p>` : ''}
-      ${g.items.map(n => `<a href="#${n[0]}"${n[0] === cur ? ' aria-current="page"' : ''}>${ico(n[3])}<span>${esc(n[2])}</span>${n[5] ? '' : '<span class="soon">준비 중</span>'}</a>`).join('')}</div>`).join('');
+      ${g.items.map(n => `<a href="#${n[0]}"${n[0] === cur ? ' aria-current="page"' : ''}>${ico(n[3])}<span>${esc(n[2])}</span>${n[5] ? '' : '<span class="soon">준비 중</span>'}${n[0] === 'issues' && ISSUES_NEW ? `<span class="soon nav-new">${ISSUES_NEW}</span>` : ''}</a>`).join('')}</div>`).join('');
   r.querySelectorAll('a').forEach(a => a.addEventListener('click', () => toggleNav(false)));
 }
 function toggleNav(on) {
@@ -1277,6 +1285,7 @@ function route() {
   }
   if (k === 'profile') return profileView(main);
   if (k === 'admin') return adminView(main);
+  if (k === 'issues') return issuesView(main, sub[0]);
   if (k === 'home') return homeView(main);
   if (k === 'tutorial') return tutorialView(main);
   if (k === 'files' && navOf('files')[5]) return filesView(main);   // DB(004) 반영 후 메뉴 값을 1로
@@ -2407,6 +2416,94 @@ function classChips(name, selected) {
     return `<div class="br-name" style="--bc:${brColor(b.id)}"><i></i>${esc(b.name)}</div><div class="chips">` +
       cs.map(c => `<label class="chip"><input type="checkbox" name="${name}" value="${esc(c.id)}"${selected.includes(c.id) ? ' checked' : ''}>${esc(c.name)}</label>`).join('') + '</div>';
   }).join('');
+}
+/* ===== 받은 문제 (052): 직원이 '문제 보내기'(위쪽 깃발 버튼)로 보낸 화면 사진·오류 기록. 관리자만 ===== */
+let ISSUES_NEW = 0;
+const ISSUE_ST = { new: '새 문제', checking: '확인 중', done: '해결' };
+const ISSUE_APP = { ops: '운영실', bank: '문제은행' };
+async function issuesBadge() {
+  if (ME?.role !== 'admin') return;
+  const r = await sb.from('problem_reports').select('id', { count: 'exact', head: true }).eq('status', 'new');
+  const n = r.error ? 0 : (r.count || 0);
+  if (n !== ISSUES_NEW) { ISSUES_NEW = n; renderRail(); }
+}
+const issueWhen = s => new Date(s).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+function issueText(r) {   // Claude·GPT에 붙여넣기 좋게 (사진은 따로)
+  const errs = (r.errors || []).map(e => `- [${e.kind}] ${String(e.t || '').slice(11, 19)} ${e.msg}${e.at ? ` @${e.at}` : ''}${e.n ? ` (×${e.n})` : ''}${e.stack ? '\n    ' + String(e.stack).split('\n').slice(0, 3).join('\n    ') : ''}`);
+  return [`[받은 문제] ${new Date(r.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} · ${r.reporter_name || '알 수 없음'}`,
+    `앱: ${ISSUE_APP[r.app] || r.app} v${r.app_version || '?'} · ${r.os} · 창 ${r.screen}`, `화면: ${r.route}`,
+    `설명: ${r.note || '(없음)'}`, errs.length ? `최근 기록:\n${errs.join('\n')}` : '최근 오류 기록 없음'].join('\n');
+}
+async function issuesView(main, id) {
+  if (id) return issueDetail(main, id);
+  const seq = VIEW_SEQ, f = sessionStorage.getItem('issues-f') || 'open';
+  const head = chapHead('관리자', '', '받은 문제', '직원이 앱 위쪽 깃발 버튼으로 보낸 문제예요. 화면 사진에 학생 정보가 보일 수 있어서 관리자만 봐요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  let q = sb.from('problem_reports').select('id,created_at,reporter_name,app,app_version,os,route,note,errors,status,admin_note').order('created_at', { ascending: false }).limit(300);
+  if (f === 'open') q = q.neq('status', 'done'); else if (f !== 'all') q = q.eq('status', f);
+  const r = await q;
+  if (seq !== VIEW_SEQ) return;
+  if (r.error) { main.querySelector('.empty').textContent = /problem_reports|schema cache/.test(r.error.message) ? '서버에 받은 문제 표가 아직 없어요. 배포가 끝나면 다시 열어 주세요.' : '불러오지 못했어요: ' + r.error.message; return; }
+  const rows = r.data || [];
+  const chip = (k, t) => `<button type="button" class="chip${f === k ? ' on' : ''}" data-f="${k}" aria-pressed="${f === k}">${t}</button>`;
+  const errN = x => (x.errors || []).filter(e => !['nav', 'toast'].includes(e.kind)).length;
+  main.innerHTML = head + `<div class="stack"><div class="unit-chips" role="group" aria-label="상태로 거르기">${chip('open', '안 끝난 것')}${chip('new', '새 문제')}${chip('checking', '확인 중')}${chip('done', '해결')}${chip('all', '전체')}</div>
+    <div class="card">${rows.length ? `<table class="tbl issues-tbl"><thead><tr><th>받은 때</th><th>보낸 사람</th><th>앱·화면</th><th>설명</th><th>상태</th></tr></thead><tbody>
+      ${rows.map(x => `<tr data-id="${x.id}" tabindex="0" style="cursor:pointer"><td style="white-space:nowrap">${esc(issueWhen(x.created_at))}</td><td>${esc(x.reporter_name || '-')}</td>
+        <td><b>${esc(ISSUE_APP[x.app] || x.app)}</b> <small class="help">v${esc(x.app_version)}</small><br><small class="help">${esc(String(x.route).slice(0, 60))}</small></td>
+        <td>${esc(String(x.note || '(설명 없음)').slice(0, 120))}${errN(x) ? ` <span class="pill off">오류 ${errN(x)}</span>` : ''}</td>
+        <td><span class="pill${x.status === 'new' ? ' admin' : ''}">${ISSUE_ST[x.status] || x.status}</span></td></tr>`).join('')}</tbody></table>`
+      : `<p class="empty">${f === 'open' ? '안 끝난 문제가 없어요.' : '받은 문제가 없어요.'}</p>`}</div></div>`;
+  main.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { sessionStorage.setItem('issues-f', b.dataset.f); issuesView(main); });
+  main.querySelectorAll('tr[data-id]').forEach(tr => { const go = () => { location.hash = '#issues/' + tr.dataset.id; }; tr.onclick = go; tr.onkeydown = e => { if (e.key === 'Enter') go(); }; });
+  issuesBadge();
+}
+async function issueDetail(main, id) {
+  const seq = VIEW_SEQ;
+  main.innerHTML = `<a class="back" href="#issues">‹ 받은 문제</a>` + chapHead('관리자', '', '받은 문제', '') + '<p class="empty">불러오는 중…</p>';
+  const r = await sb.from('problem_reports').select('*').eq('id', id).maybeSingle();
+  if (seq !== VIEW_SEQ) return;
+  if (r.error || !r.data) { main.querySelector('.empty').textContent = r.error ? '불러오지 못했어요: ' + r.error.message : '지워졌거나 없는 문제예요.'; return; }
+  const x = r.data;
+  if (x.status === 'new') { await sb.from('problem_reports').update({ status: 'checking' }).eq('id', id); x.status = 'checking'; issuesBadge(); }
+  const errs = x.errors || [];
+  main.innerHTML = `<a class="back" href="#issues">‹ 받은 문제</a>` + chapHead('관리자', '', `${x.reporter_name || '직원'}님이 보낸 문제`, issueWhen(x.created_at)) + `<div class="stack">
+    <div class="card"><h2 class="h2">설명</h2><p style="white-space:pre-wrap;font-size:17px">${esc(x.note || '(설명 없음)')}</p>
+      <dl class="kv" style="margin-top:12px"><dt>앱</dt><dd>${esc(ISSUE_APP[x.app] || x.app)} v${esc(x.app_version)}</dd><dt>화면</dt><dd>${esc(x.route)}</dd><dt>컴퓨터</dt><dd>${esc(x.os)} · 창 ${esc(x.screen)}</dd></dl></div>
+    <div class="card"><h2 class="h2">화면 사진</h2>${x.screenshot ? `<img id="is-img" src="${x.screenshot}" alt="보낸 화면 사진" style="display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-md);cursor:zoom-in">
+      <div class="bar"><button class="btn sm" id="is-copyimg">사진 복사</button><p class="help">사진은 이 앱 안에만 있어요. 노션에는 사진 없이 설명·오류만 가요.</p></div>` : '<p class="empty">사진 없이 보냈어요.</p>'}</div>
+    <div class="card"><h2 class="h2">최근 오류·동작 기록 <small>${errs.length}개</small></h2>${errs.length ? `<pre style="white-space:pre-wrap;word-break:break-all;font:13px/1.6 var(--mono);margin:0;max-height:420px;overflow:auto">${esc(errs.map(e => `[${e.kind}] ${String(e.t || '').slice(11, 19)} ${e.msg}${e.at ? ' @' + e.at : ''}${e.n ? ` (×${e.n})` : ''}${e.stack ? '\n   ' + e.stack.split('\n').join('\n   ') : ''}`).join('\n'))}</pre>` : '<p class="empty">보낼 때 남은 오류가 없었어요.</p>'}
+      <div class="bar"><button class="btn sm" id="is-copy">AI에 붙여넣을 글 복사</button></div></div>
+    <form class="card" id="is-f"><h2 class="h2">처리</h2>
+      <div class="unit-chips" role="radiogroup" aria-label="상태">${Object.entries(ISSUE_ST).map(([k, t]) => `<label class="chip${x.status === k ? ' on' : ''}"><input type="radio" name="st" value="${k}"${x.status === k ? ' checked' : ''} style="position:absolute;opacity:0">${t}</label>`).join('')}</div>
+      <label class="f" style="margin-top:12px">관리자 메모<textarea name="memo" rows="3" maxlength="4000" placeholder="예: v0.1.78에서 고침">${esc(x.admin_note)}</textarea></label>
+      <div class="bar"><button class="btn solid">저장</button><button type="button" class="btn danger" id="is-del">지우기</button><p class="msg" id="is-msg" role="status"></p></div></form></div>`;
+  const f = main.querySelector('#is-f'), msg = (t, k) => { const m = main.querySelector('#is-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
+  f.querySelectorAll('input[name=st]').forEach(i => i.onchange = () => f.querySelectorAll('label.chip').forEach(l => l.classList.toggle('on', l.contains(f.querySelector('input[name=st]:checked')))));
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.from('problem_reports').update({ status: f.st.value, admin_note: f.memo.value.trim() }).eq('id', id);
+    if (error) return msg('저장하지 못했어요: ' + error.message, 'bad');
+    msg('저장했어요', 'ok'); issuesBadge();
+  };
+  main.querySelector('#is-del').onclick = async () => {
+    if (!await dialog({ title: '이 문제를 지울까요?', text: '화면 사진과 기록이 함께 지워지고 되돌릴 수 없어요.', ok: '지우기', danger: true })) return;
+    const { error } = await sb.from('problem_reports').delete().eq('id', id);
+    if (error) return msg('지우지 못했어요: ' + error.message, 'bad');
+    toast('지웠어요'); issuesBadge(); location.hash = '#issues';
+  };
+  main.querySelector('#is-copy').onclick = async () => { try { await navigator.clipboard.writeText(issueText(x)); toast('복사했어요. AI 대화창에 붙여넣으세요'); } catch { toast('복사하지 못했어요'); } };
+  const img = main.querySelector('#is-img');
+  if (img) {
+    img.onclick = () => { const v = document.createElement('div'); v.className = 'modal-veil'; v.style.cursor = 'zoom-out'; v.innerHTML = `<img src="${x.screenshot}" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px">`; v.onclick = () => v.remove(); document.body.appendChild(v); };
+    main.querySelector('#is-copyimg').onclick = async () => {
+      try {
+        const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0);
+        const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('사진을 복사했어요');
+      } catch { toast('이 앱에서는 사진 복사가 안 돼요. 사진을 크게 열어 화면 캡처해 주세요', 4000); }
+    };
+  }
 }
 const ADMIN_HEAD = () => chapHead('관리자', '', '계정과 권한', '계정을 만들고 지우고, 역할과 담당 반을 정하고, 비밀번호를 초기화해요.', true);
 async function adminView(main) {
@@ -7473,6 +7570,7 @@ const TOURS = [
     { go: 'home', el: ['.gnav-help'], t: '이 화면 사용법', d: '헷갈리는 화면에서 이 ? 버튼을 누르면 그 화면의 튜토리얼이 바로 시작돼요.' },
     { go: 'home', el: ['#todo-btn'], t: '할 일 (To-do)', d: '반·날짜별 할 일 목록이에요. 즐겨찾기(예: 수업관리 To-do)를 누르면 출결·숙제 검사·채점·문자 발송이 그날 할 일로 한꺼번에 생기고, 관리자와 담당 조교가 같이 보며 체크해요. 실제 기록이 생기면 자동으로 체크되고, 숫자는 오늘 남은 할 일이에요.' },
     { go: 'home', el: ['#memo-btn'], t: '메모장', d: '어느 화면에서든 이 버튼을 누르면 오른쪽에 내 메모장이 열려요. 쓰는 대로 자동 저장되고, 다른 PC에서 로그인해도 그대로 보여요. 내 메모는 나만 볼 수 있어요.' },
+    { go: 'home', el: ['#report-btn'], t: '문제 보내기', d: '앱이 이상하면 이 깃발 버튼을 누르고 한 줄만 적어 보내세요. 지금 화면 사진과 최근 오류 기록이 같이 가서 따로 캡처할 필요가 없어요. 받은 문제는 관리자만 봐요.' },
     { go: 'home', el: ['.gnav-me'], t: '내 프로필', d: '이름을 누르면 내 계정 정보, 화면 모드(라이트·다크·자동), 로그아웃이 있어요.' },
     { go: 'home', el: ['.gnav-upd'], t: '앱 업데이트', d: '새 버전이 나오면 여기에 "업데이트" 표시가 떠요. 누르면 바뀐 점을 보고 바로 설치해요.', opt: true },
     { go: 'home', el: [R('tutorial')], t: '언제든 다시 보기', d: '기능별 튜토리얼은 모두 이 메뉴에 있어요. 다 본 것은 ✓ 표시가 붙어요.' },

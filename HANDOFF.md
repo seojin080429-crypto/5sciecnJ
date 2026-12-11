@@ -208,3 +208,10 @@
 - 그대로 둔 것: bank_* 표·함수(DB 046~049), tests.bank_items, 오답노트 ?n= 화면(notePage), 기록 내보내기 '오답노트' 시트, Rust drive_file_bytes(지금은 쓰는 화면 없음), ICON.bank·ICON.exam.
 - 검증: JS 구문 검사, Playwright로 문제은행 화면 라이트·다크(가짜 앱 invoke: 없음 → 내려받기 0.2.7 안내), bankapp.rs를 Linux·Windows·맥 대상 cargo check(표준 라이브러리 부분). 전체 desktop cargo check는 이 환경에 GTK가 없어 Actions 빌드로 확인. 실제 PC에서 프로그램 열기는 미확인.
 
+
+## 앱 안 '문제 보내기' (Claude, 2026-12-12, 운영실 v0.1.79 · DB 052)
+- 공용 파일 shared/problem-report.js + shared/modern-screenshot.js(MIT 4.7.0, 화면을 DOM으로 그려 사진). 두 앱이 다른 스크립트보다 먼저 불러서 오류(window error·unhandledrejection·console.error/warn·fetch 4xx/5xx 주소는 ?앞까지·toast 글자·화면 이동)를 최근 60개 모아 둬요. desktop/prepare.mjs·bank/prepare.mjs가 dist/shared/로 복사, Pages는 저장소 루트 shared/를 그대로 써요.
+- 운영실: 위쪽 막대 깃발(#report-btn), TOURS basic에 단계 추가. 관리자 메뉴 '받은 문제'(#issues, #issues/<id>): 상태(새 문제/확인 중/해결, 열면 자동 확인 중), 관리자 메모, 지우기, 'AI에 붙여넣을 글 복사', 사진 복사. 새 문제 수는 메뉴 배지.
+- 문제은행: 왼쪽 아래 '⚑ 문제 보내기'(core.js shell). 버전은 올리지 않음 → 다음 문제은행 릴리스에 같이 나가요.
+- DB 052 public.problem_reports: 직원 insert만(트리거가 reporter·이름·status 강제), select/update/delete는 관리자만, anon 차단. 사진은 JPEG data URL(≤4MB) 칸에. 노션 notion-records.mjs kind 'issues' = '받은 문제' DB(사진 제외).
+- 검증: PGlite로 050 권한(조교 보내기 O·조회 X·이름 위조 X·꺼진 계정 X·anon X·관리자 조회/수정/삭제), Playwright 가짜 API로 운영실 관리자·조교·라이트/다크·390px, 문제은행 안쪽 스크롤 사진. 실제 WebView2/WKWebView 사진 품질과 운영 로그인은 미확인. 기간별 엑셀 내보내기엔 넣지 않음(학원 기록 아님).

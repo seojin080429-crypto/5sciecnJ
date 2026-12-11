@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
 const root = new URL('../index.html', import.meta.url);
 const dist = new URL('./dist/', import.meta.url);
 await mkdir(dist,{recursive:true});
@@ -6,6 +6,9 @@ let html = await readFile(root,'utf8');
 // 학부모 링크(?r ?m ?clinic)는 index.html 의 PUBLIC_BASE(Railway 리포트 서버)로 만들어요. 앱(tauri.localhost)에서도 같은 주소가 나오는지 확인
 if (!/const PUBLIC_BASE = 'https:\/\/[^']+\/';/.test(html) || !html.includes("const reportUrl = tok => PUBLIC_BASE") || !html.includes("const monthUrl = tok => PUBLIC_BASE")) throw new Error('Public report URL definition changed; verify parent report links.');
 await writeFile(new URL('index.html',dist),html);
+// 문제 보내기(위쪽 깃발 버튼): 저장소 shared/ 의 파일을 같이 넣어요 (문제은행 앱과 같은 파일)
+await mkdir(new URL('shared/',dist),{recursive:true});
+for (const f of ['problem-report.js','modern-screenshot.js']) await copyFile(new URL('../shared/'+f,import.meta.url),new URL('shared/'+f,dist));
 
 /* Generate a small Windows ICO (32x32, BGRA DIB) without binary dependencies. */
 const icons = new URL('./src-tauri/icons/', import.meta.url);
