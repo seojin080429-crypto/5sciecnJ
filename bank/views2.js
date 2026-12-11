@@ -293,36 +293,39 @@ VIEWS.book = async main => {
 /* ---------- 설정 ---------- */
 VIEWS.settings = async main => {
   const ok = live();
-  await aiDetect(true); const gk = await gkeyOk(true);
+  await aiDetect(true);
   let drive = null; if (DESK && ME.teacher) drive = await invoke('drive_status', { jwt: await jwt() }).catch(e => ({ error: e?.message || String(e) }));
   if (!ok()) return;
   const T = AI_TOOLS || [];
-  main.innerHTML = `<div class="wrap">${head('설정', '설정', '이 PC의 AI 프로그램, Gemini API 키, Drive 연결을 정해요. 키·로그인 정보는 이 PC에만 있고 서버·저장소에 올라가지 않아요.')}
+  main.innerHTML = `<div class="wrap">${head('설정', '설정', '이 PC의 AI 프로그램과 Drive 연결을 정해요. 로그인 정보는 이 PC에만 있고 서버·저장소에 올라가지 않아요.')}
     <div class="card"><h3>AI 프로그램 (이 PC에 설치·로그인된 것)</h3>
-      ${DESK ? `<table class="tbl"><tbody>${['gemini', 'codex', 'claude'].map(id => { const t = T.find(x => x.id === id); return `<tr><td><span class="dot ${t?.found ? 'on' : 'off'}"></span> <b>${AI_NAME[id]}</b></td><td class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'}</td><td><input data-model="${id}" placeholder="모델 이름(비우면 기본)" value="${esc(PREF.models[id] || '')}" style="width:220px"></td></tr>`; }).join('')}</tbody></table>
+      ${DESK ? `<p class="cap dim">Node.js 같은 다른 프로그램은 필요 없어요. 없는 것은 '설치'를 누르고, 설치되면 '로그인'을 눌러 열린 창에서 각 계정으로 한 번 로그인해요(Gemini = 구글 계정, ChatGPT = ChatGPT 계정, Claude = Claude 유료 계정).</p>
+      <table class="tbl"><tbody>${['gemini', 'codex', 'claude'].map(id => { const t = T.find(x => x.id === id); return `<tr><td><span class="dot ${t?.found ? 'on' : 'off'}"></span> <b>${AI_NAME[id]}</b></td><td class="dim">${t?.found ? esc(t.version || '설치됨') : '없음'}</td><td><div class="bar">${t?.found ? `<button class="btn sm" data-login="${id}">로그인</button><button class="btn sm" data-inst="${id}">다시 설치</button>` : `<button class="btn sm solid" data-inst="${id}">설치</button>`}</div></td><td><input data-model="${id}" placeholder="모델 이름(비우면 기본)" value="${esc(PREF.models[id] || '')}" style="width:200px"></td></tr>`; }).join('')}</tbody></table>
       <div class="grid g2" style="gap:10px;margin-top:12px"><label class="f">타이핑 담당<select id="typist">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.typist === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
-        <div class="f"><span>검수 담당 (둘 다 지적 = 빨강)</span><div class="bar">${['codex', 'claude', 'gemini'].map(id => `<label class="chk"><input type="checkbox" data-rev="${id}"${PREF.reviewers.includes(id) ? ' checked' : ''}> ${AI_NAME[id]}</label>`).join('')}</div></div></div>
-      <details style="margin-top:12px"><summary class="cap">설치·로그인 방법</summary><div class="cap dim" style="margin-top:8px;line-height:1.8">
-        1) Node.js(LTS)를 설치해요.<br>2) 명령 프롬프트에서: <code>npm install -g @google/gemini-cli @openai/codex @anthropic-ai/claude-code</code><br>
-        3) 각각 한 번 실행해서 로그인해요: <code>gemini</code> (구글 계정), <code>codex</code> (ChatGPT 계정), <code>claude</code> (Claude 계정)<br>4) 이 화면에서 '다시 찾기'를 눌러요.</div></details>
+        <div class="f"><span>검수 담당 (둘 다 지적 = 빨강)</span><div class="bar">${['codex', 'claude', 'gemini'].map(id => `<label class="chk"><input type="checkbox" data-rev="${id}"${PREF.reviewers.includes(id) ? ' checked' : ''}> ${AI_NAME[id]}</label>`).join('')}</div></div>
+        <label class="f">그림 다시 그리기 담당<select id="drawer">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.drawer === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
+        <label class="chk" style="align-self:end"><input type="checkbox" id="redraw"${PREF.redraw ? ' checked' : ''}> 타이핑할 때 그림도 자동으로 다시 그리기</label></div>
+      <p class="cap dim" style="margin-top:8px">그림은 AI가 보고 선·글자로 다시 그려요(로고·워터마크 빼고). 사진 같은 그림은 원본을 그대로 쓰고, 문제마다 원본과 다시 그린 그림 중 고를 수 있어요. API 키는 필요 없어요.</p>
       <div class="bar" style="margin-top:12px"><button class="btn" id="redetect">다시 찾기</button><button class="btn" id="test">시험 실행</button><span class="msg" id="tm"></span></div>` : '<p class="dim">설치형 프로그램에서만 쓸 수 있어요.</p>'}</div>
-    <div class="card"><h3>그림 다시 그리기 (Gemini API 키)</h3><p class="cap dim">문제 그림을 로고 없이 깨끗하게 다시 그려요. 키는 Google AI Studio에서 만들고, 사용량에 따라 요금이 나올 수 있어요. 키는 이 PC의 Windows 자격 증명 관리자에만 저장해요.</p>
-      <div class="bar"><span><span class="dot ${gk ? 'on' : 'off'}"></span> ${gk ? '키 있음' : '키 없음'}</span><button class="btn" id="gset">${gk ? '키 바꾸기' : '키 넣기'}</button>${gk ? '<button class="btn danger" id="gclr">키 지우기</button>' : ''}<button class="btn" id="aistudio">키 만드는 곳 열기</button></div>
-      <div class="grid g2" style="gap:10px;margin-top:12px"><label class="f">그림 모델<input id="imgm" value="${esc(PREF.imgModel || '')}"></label><label class="chk" style="align-self:end"><input type="checkbox" id="redraw"${PREF.redraw ? ' checked' : ''}> 타이핑할 때 그림도 자동으로 다시 그리기</label></div></div>
     ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제의 한글 파일을 내 Drive '5CIENCE 문제은행/자체·사설·변형/과목' 폴더로 올려요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
       <div class="bar"><span><span class="dot ${drive?.connected ? 'on' : 'off'}"></span> ${drive?.connected ? `연결됨 ${esc(drive.email || '')}` : drive?.error ? esc(drive.error) : '연결 안 됨'}</span>${drive?.connected ? '<button class="btn" id="dsync">지금 올리기</button><button class="btn danger" id="ddis">연결 끊기</button>' : '<button class="btn solid" id="dcon">Drive 연결</button>'}</div></div>` : ''}
     <div class="card"><h3>화면</h3><div class="seg" id="th">${[['auto', '시스템'], ['light', '밝게'], ['dark', '어둡게']].map(([k, v]) => `<button data-t="${k}" class="${PREF.theme === k ? 'on' : ''}">${v}</button>`).join('')}</div><p class="cap dim" style="margin-top:12px">문제은행 v${esc(BANK_VERSION)}</p></div></div>`;
-  main.addEventListener('change', e => { const m = e.target.dataset.model; if (m != null) { PREF.models[m] = e.target.value.trim(); savePref(); }
+  const W = main.firstElementChild;
+  W.addEventListener('change', e => { const m = e.target.dataset.model; if (m != null) { PREF.models[m] = e.target.value.trim(); savePref(); }
     if (e.target.dataset.rev) { PREF.reviewers = $$('[data-rev]').filter(c => c.checked).map(c => c.dataset.rev); savePref(); }
-    if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'imgm') { PREF.imgModel = e.target.value.trim(); savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } });
+    if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'drawer') { PREF.drawer = e.target.value; savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } });
   $('#th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; PREF.theme = b.dataset.t; savePref(); applyTheme(); $$('#th button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#redetect')?.addEventListener('click', () => route());
   $('#test')?.addEventListener('click', async () => { const tm = $('#tm'); tm.className = 'msg'; const out = [];
     for (const id of ['gemini', 'codex', 'claude'].filter(aiHas)) { tm.textContent = `${AI_NAME[id]} 시험 중…`; try { const s = await aiRun(id, '숫자 1+1의 답만 써 줘.', [], 180); out.push(`${AI_NAME[id]}: ${s.trim().slice(0, 30)}`); } catch (e) { out.push(`${AI_NAME[id]}: ${e.message || e}`); } }
     tm.textContent = out.join(' / ') || '찾은 AI 프로그램이 없어요.'; });
-  $('#gset')?.addEventListener('click', async () => { const k = await dialog({ title: 'Gemini API 키', text: '키는 이 PC에만 저장되고 화면에 다시 보이지 않아요.', input: { label: 'API 키', type: 'password' }, ok: '저장' }); if (!k) return; try { await invoke('gkey_set', { key: k }); toast('저장했어요.'); route(); } catch (e) { toast(String(e), 5000); } });
-  $('#gclr')?.addEventListener('click', async () => { if (await dialog({ title: '키 지우기', text: '이 PC에서 Gemini API 키를 지울까요?', ok: '지우기', danger: true })) { await invoke('gkey_clear'); route(); } });
-  $('#aistudio')?.addEventListener('click', () => invoke('open_external', { url: 'https://aistudio.google.com/apikey' }).catch(() => {}));
+  W.addEventListener('click', async e => {
+    const ib = e.target.closest('[data-inst]'), lb = e.target.closest('[data-login]');
+    if (ib) { const id = ib.dataset.inst; $$('[data-inst],[data-login]').forEach(x => x.disabled = true); ib.textContent = '설치 중… (몇 분 걸려요)'; const tm = $('#tm'); tm.className = 'msg'; tm.textContent = `${AI_NAME[id]} 설치 중이에요. 창을 닫지 말아 주세요.`;
+      try { await invoke('ai_install', { tool: id }); toast(`${AI_NAME[id]} 설치를 마쳤어요. 이제 '로그인'을 눌러 주세요.`, 5000); route(); }
+      catch (err) { toast(String(err?.message || err), 8000); route(); } return; }
+    if (lb) { try { await invoke('ai_login', { tool: lb.dataset.login }); toast('열린 창에서 로그인을 마친 뒤 창을 닫고 "시험 실행"을 눌러 보세요.', 6000); } catch (err) { toast(String(err?.message || err), 5000); } }
+  });
   $('#dcon')?.addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = '브라우저에서 로그인해 주세요…'; try { await invoke('drive_connect', { jwt: await jwt() }); route(); } catch (err) { toast(err?.message || String(err), 5000); e.target.disabled = false; e.target.textContent = 'Drive 연결'; } });
   $('#ddis')?.addEventListener('click', async () => { if (await dialog({ title: 'Drive 연결 끊기', text: '운영실 앱의 Drive 연결도 같이 끊겨요.', ok: '끊기', danger: true })) { await invoke('drive_disconnect', { jwt: await jwt() }).catch(() => {}); route(); } });
   $('#dsync')?.addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = '올리는 중…'; await driveSyncQuiet(); e.target.disabled = false; e.target.textContent = '지금 올리기'; toast('올릴 파일을 모두 올렸어요.'); });

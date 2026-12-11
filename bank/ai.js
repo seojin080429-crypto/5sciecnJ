@@ -1,4 +1,4 @@
-// AI 연결: 타이핑(Gemini CLI) → 검수(Codex·Claude) / 변형 문제 / 그림 다시 그리기(Gemini API 키)
+// AI 연결: 타이핑(Gemini) → 검수(Codex·Claude) / 변형 문제 / 그림 다시 그리기(AI 프로그램이 SVG로 다시 그림, API 키 없음)
 // PC에 로그인된 프로그램을 앱(Rust)이 빈 임시 폴더에서 실행하고 답 글만 받아요.
 'use strict';
 const AI_NAME = { gemini: 'Gemini', codex: 'ChatGPT(Codex)', claude: 'Claude' };
@@ -89,7 +89,54 @@ ${JSON.stringify({ stem: t.stem, choices: t.choices, answer: t.answer || q.answe
 {"stem":"…","choices":["…","…","…","…","…"],"kind":"mc","answer":"3","explain":"풀이","feature":"무엇을 바꿨는지 한 줄","difficulty":3}`;
 }
 
-const REDRAW_PROMPT = 'Redraw this figure from a Korean high-school science exam as a clean, high-resolution black-and-white diagram on a pure white background. Keep every label, number, symbol, axis, arrow and the exact layout and proportions. Remove any logos, watermarks, publisher or school names, page numbers and question numbers. Do not add anything new. Output only the image.';
+/* 그림 다시 그리기: AI 프로그램(CLI)이 그림을 보고 SVG 코드로 다시 그려요 → 앱이 PNG로 바꿔 한글 파일에 넣어요. */
+function redrawPrompt(w, h) {
+  return `img1.png is a figure cut from a Korean high-school science exam (${w}x${h} px).
+Redraw it as clean vector art in a single SVG document.
+Rules:
+- Output ONLY the SVG code: start with <svg and end with </svg>. No explanation, no markdown fences.
+- Use viewBox="0 0 ${w} ${h}" and width="${w}" height="${h}". Pure white background (<rect width="100%" height="100%" fill="#fff"/>), black lines and text; grey (#888/#ccc) only where the original uses shading.
+- Keep every label, number, unit, symbol, axis, tick, arrow, and the exact layout, positions and proportions. Korean text stays Korean.
+- Text: use <text> with font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" and a font-size that matches the original.
+- REMOVE logos, watermarks, publisher/academy/school names, page numbers, question numbers, copyright marks and stray scan noise.
+- Do not add or invent anything. No <image>, <script>, <foreignObject>, external links or fonts.
+- If the figure is a photograph or too detailed to redraw faithfully as vector art (photos, microscope images, realistic illustrations), output exactly NO_SVG instead.`;
+}
+const AI_DRAW_ORDER = ['gemini', 'claude', 'codex'];
+const drawerTool = () => aiHas(PREF.drawer) ? PREF.drawer : AI_DRAW_ORDER.find(aiHas);
+
+/* AI가 준 SVG에서 위험하거나 바깥을 부르는 것 지우기 */
+function svgClean(text) {
+  const t = String(text || '');
+  if (/^\s*`*\s*NO_SVG/i.test(t) || (/NO_SVG/.test(t) && !/<svg[\s>]/i.test(t))) { const e = new Error('사진 같은 그림이라 원본을 그대로 써요'); e.photo = true; throw e; }
+  const a = t.search(/<svg[\s>]/i), b = t.toLowerCase().lastIndexOf('</svg>');
+  if (a < 0 || b < a) throw new Error('AI 답에서 그림(SVG)을 찾지 못했어요');
+  const doc = new DOMParser().parseFromString(t.slice(a, b + 6), 'image/svg+xml');
+  const svg = doc.documentElement;
+  if (!svg || svg.nodeName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length) throw new Error('AI가 그린 그림(SVG)이 깨져 있어요');
+  svg.querySelectorAll('script,foreignObject,iframe,image,use[href^="http"],a,animate,set,animateTransform,animateMotion').forEach(n => n.remove());
+  for (const el of [svg, ...svg.querySelectorAll('*')]) {
+    for (const at of [...el.attributes]) {
+      const n = at.name.toLowerCase(), v = at.value;
+      if (n.startsWith('on')) el.removeAttribute(at.name);
+      else if ((n === 'href' || n === 'xlink:href') && !v.startsWith('#')) el.removeAttribute(at.name);
+      else if (/url\(\s*['"]?(?!#)/i.test(v)) el.removeAttribute(at.name);
+    }
+    if (el.nodeName.toLowerCase() === 'style') el.textContent = el.textContent.replace(/@import[^;]*;?/gi, '').replace(/url\(\s*['"]?(?!#)[^)]*\)/gi, 'none');
+  }
+  if (!svg.getAttribute('xmlns')) svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  return new XMLSerializer().serializeToString(svg);
+}
+/* SVG → PNG(data URL). 흰 바탕, 원본 픽셀 크기의 2배(최대 2400px) */
+async function svgPng(svg, w, h) {
+  const im = new Image();
+  im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  try { await im.decode(); } catch { throw new Error('AI가 그린 그림(SVG)을 그리지 못했어요'); }
+  const s = Math.min(2, 2400 / Math.max(w, h, 1));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
 
 /* 검수 두 개 합치기: 같은 곳을 둘 다 지적 = 빨강, 하나만 = 노랑 */
 function mergeReview(results) {
@@ -127,8 +174,10 @@ function cropFig(canvas, bbox, pxmm) {
 }
 async function redraw(url) {
   const p = dataUrlParts(url); if (!p) throw new Error('그림이 없어요');
-  const r = await invoke('gemini_image', { prompt: REDRAW_PROMPT, image: p.data, mime: p.mime, model: PREF.imgModel || null });
-  return `data:${r.mime};base64,${r.data}`;
+  const tool = drawerTool(); if (!tool) throw new Error('그림을 그릴 AI 프로그램이 없어요. 설정에서 설치해 주세요.');
+  const c = await urlToCanvas(url);
+  const svg = svgClean(await aiRun(tool, redrawPrompt(c.width, c.height), [{ name: 'img1.png', data: canvasB64(c) }], 600));
+  return svgPng(svg, c.width, c.height);
 }
 
 /* AI 결과 → 저장 형식(typed) 정리 */
@@ -147,8 +196,8 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} })
   const images = [{ name: 'img1.png', data: canvasB64(qCanvas) }];
   if (sCanvas) images.push({ name: 'img2.png', data: canvasB64(sCanvas) });
   const unitNames = unitsOf(subject).map(u => u.name);
-  onStep('타이핑 중 (Gemini)');
   const typist = aiHas(PREF.typist) ? PREF.typist : ['gemini', 'claude', 'codex'].find(aiHas);
+  onStep(`타이핑 중 (${AI_NAME[typist] || 'AI'})`);
   if (!typist) throw new Error('이 PC에 AI 프로그램(Gemini·Codex·Claude)이 없어요. 설정에서 확인해 주세요.');
   const j = aiJson(await aiRun(typist, typingPrompt({ subject, units: unitNames, hasSol: !!sCanvas }), images));
   const t = cleanTyped(j, { typist, _hasSol: !!sCanvas });
@@ -157,13 +206,11 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} })
   // 본문에 없는 그림 표시는 끝에 붙여요
   t.figs.forEach((_, i) => { if (!t.stem.includes(`[[그림${i + 1}]]`)) t.stem += `\n[[그림${i + 1}]]`; });
   const meta = { units: (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)), difficulty: Math.min(5, Math.max(1, Math.round(+j.difficulty) || 3)), feature: String(j.feature || '').slice(0, 200), kind: j.kind === 'sa' || !t.choices.length ? 'sa' : 'mc' };
-  if (PREF.redraw && t.figs.length && await gkeyOk()) {
-    for (let i = 0; i < t.figs.length; i++) { onStep(`그림 ${i + 1} 다시 그리는 중 (Gemini)`); try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; } catch (e) { t.figs[i].genError = String(e.message || e).slice(0, 200); } }
+  if (PREF.redraw && t.figs.length && drawerTool()) {
+    for (let i = 0; i < t.figs.length; i++) { onStep(`그림 ${i + 1} 다시 그리는 중 (${AI_NAME[drawerTool()]})`); try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; } catch (e) { t.figs[i].genError = String(e.message || e).slice(0, 200); } }
   }
   onStep('검수 중 (' + PREF.reviewers.filter(aiHas).map(x => AI_NAME[x]).join('·') + ')');
   const review = await aiReview(t, images);
   delete t._hasSol;
   return { typed: t, review, meta };
 }
-let GKEY = null;
-async function gkeyOk(force) { if (!DESK) return false; if (GKEY === null || force) { try { GKEY = await invoke('gkey_status'); } catch { GKEY = false; } } return GKEY; }

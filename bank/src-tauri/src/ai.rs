@@ -1,8 +1,9 @@
-//! PC에 설치·로그인된 AI 프로그램(Gemini CLI, Codex CLI, Claude Code)을 빈 임시 폴더에서 실행해 답만 받아요.
+//! PC에 설치·로그인된 AI 프로그램(Gemini = Antigravity CLI `agy` 또는 Gemini CLI, Codex CLI, Claude Code)을 빈 임시 폴더에서 실행해 답만 받아요.
 //! (이음오피스 방식: API 요금 대신 각자 요금제로 로그인된 프로그램을 씀)
 //! - 그림은 임시 폴더에 파일로 두고, 프롬프트는 파일(prompt.md)이나 표준 입력으로 넘겨요. 명령 줄에는 영어 고정 문구만 들어가요.
 //! - 끝나면 임시 폴더를 지워요. 다른 폴더·파일에는 손대지 않아요(읽기 전용 모드).
-//! Gemini API 키(그림 다시 그리기)는 이 PC의 Windows 자격 증명 관리자에만 저장하고 화면에는 돌려주지 않아요.
+//! Node.js 없이 쓰도록 설치도 이 프로그램이 해요(install): Claude·Antigravity는 공식 설치 스크립트, Codex는 npm 저장소의
+//! Windows용 실행 파일 묶음을 받아 이 프로그램 폴더(%LOCALAPPDATA%\5cience-bank\tools)에 풀어요.
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -11,8 +12,6 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
-const KEY_SERVICE: &str = "kr.fivecience.bank.gemini-api";
-const KEY_USER: &str = "default";
 const MAX_IMAGES: usize = 12;
 const MAX_IMAGE_BYTES: usize = 15 * 1024 * 1024;
 
@@ -37,13 +36,31 @@ pub struct RunResult {
     pub ms: u64,
 }
 
-fn tool_bin(id: &str) -> Option<&'static str> {
+/// 도구 id → 찾을 실행 파일 이름(앞쪽 우선). Gemini는 무료·Google One 계정용 새 CLI(agy)를 먼저 찾아요.
+fn tool_bins(id: &str) -> Option<&'static [&'static str]> {
     match id {
-        "gemini" => Some("gemini"),
-        "codex" => Some("codex"),
-        "claude" => Some("claude"),
+        "gemini" => Some(&["agy", "gemini"]),
+        "codex" => Some(&["codex"]),
+        "claude" => Some(&["claude"]),
         _ => None,
     }
+}
+
+fn find_tool(id: &str) -> Option<PathBuf> {
+    tool_bins(id)?.iter().find_map(|b| which(b))
+}
+
+fn is_agy(exe: &Path) -> bool {
+    exe.file_stem().map(|s| s.to_string_lossy().eq_ignore_ascii_case("agy")).unwrap_or(false)
+}
+
+/// 이 프로그램이 직접 설치한 도구 폴더
+pub fn tools_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("5cience-bank").join("tools"))
+}
+
+fn codex_bin_dir() -> Option<PathBuf> {
+    tools_dir().map(|t| t.join("codex").join("package").join("vendor").join("x86_64-pc-windows-msvc"))
 }
 
 /// PATH에서 프로그램 찾기 (Windows는 .cmd/.exe/.ps1 shim 포함)
@@ -62,6 +79,11 @@ pub fn which(bin: &str) -> Option<PathBuf> {
         }
         if let Some(l) = std::env::var_os("LOCALAPPDATA") {
             dirs.push(PathBuf::from(&l).join("Programs").join("claude"));
+            dirs.push(PathBuf::from(&l).join("agy").join("bin"));
+            dirs.push(PathBuf::from(&l).join("Programs").join("agy"));
+        }
+        if let Some(c) = codex_bin_dir() {
+            dirs.push(c.join("bin"));
         }
         if let Some(h) = std::env::var_os("USERPROFILE") {
             dirs.push(PathBuf::from(h).join(".local").join("bin"));
@@ -102,7 +124,7 @@ fn command_for(exe: &Path) -> tokio::process::Command {
 pub async fn detect() -> Vec<Tool> {
     let mut out = vec![];
     for id in ["gemini", "codex", "claude"] {
-        let p = which(tool_bin(id).unwrap());
+        let p = find_tool(id);
         let mut version = None;
         if let Some(exe) = &p {
             let mut c = command_for(exe);
@@ -133,8 +155,9 @@ impl Drop for TempDir {
 
 /// AI 프로그램 하나 실행. prompt 안에서 그림은 img1.png, img2.png … 이름으로 가리켜요(앱이 붙여 줘요).
 pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64, model: Option<String>) -> Result<RunResult, String> {
-    let bin = tool_bin(tool).ok_or("알 수 없는 AI 프로그램이에요.")?;
-    let exe = which(bin).ok_or_else(|| format!("{bin} 프로그램이 이 PC에 없어요. 설치하고 로그인해 주세요."))?;
+    let bin = tool_bins(tool).ok_or("알 수 없는 AI 프로그램이에요.")?[0];
+    let exe = find_tool(tool).ok_or_else(|| format!("{bin} 프로그램이 이 PC에 없어요. 설정에서 설치하고 로그인해 주세요."))?;
+    let agy = is_agy(&exe);
     if images.len() > MAX_IMAGES {
         return Err(format!("그림은 한 번에 {MAX_IMAGES}장까지 보낼 수 있어요."));
     }
@@ -170,11 +193,20 @@ pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64,
             }
             c.arg("-p").arg(p).arg("--output-format").arg("json");
             if let Some(m) = &model {
-                c.arg("-m").arg(m);
+                c.arg(if agy { "--model" } else { "-m" }).arg(m);
             }
             stdin_text = None;
         }
         "codex" => {
+            if let Some(d) = codex_bin_dir() {
+                // 직접 설치한 Codex가 쓰는 rg.exe 폴더
+                let p = std::env::var_os("PATH").unwrap_or_default();
+                let mut v: Vec<PathBuf> = vec![d.join("codex-path")];
+                v.extend(std::env::split_paths(&p));
+                if let Ok(j) = std::env::join_paths(v) {
+                    c.env("PATH", j);
+                }
+            }
             c.arg("exec").arg("--skip-git-repo-check").arg("--sandbox").arg("read-only").arg("--color").arg("never");
             for n in &names {
                 c.arg("-i").arg(n);
@@ -219,6 +251,7 @@ pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64,
             let v: Option<serde_json::Value> = json_tail(&stdout);
             match v {
                 Some(v) if v["error"].is_object() => return Err(format!("Gemini 오류: {}", short(v["error"]["message"].as_str().unwrap_or("알 수 없음")))),
+                Some(v) if v["error"].is_string() => return Err(format!("Gemini 오류: {}", short(v["error"].as_str().unwrap_or("")))),
                 Some(v) => v["response"].as_str().unwrap_or("").to_string(),
                 None => stdout.clone(),
             }
@@ -251,100 +284,92 @@ fn json_tail(s: &str) -> Option<serde_json::Value> {
     serde_json::from_str(&s[start..]).ok()
 }
 
-// ---------------- Gemini API 키 (그림 다시 그리기) ----------------
 
-#[cfg(windows)]
-fn key_load() -> Option<String> {
-    keyring::Entry::new(KEY_SERVICE, KEY_USER).ok()?.get_password().ok().filter(|k| !k.is_empty())
-}
-#[cfg(windows)]
-fn key_save(k: &str) -> bool {
-    keyring::Entry::new(KEY_SERVICE, KEY_USER).and_then(|e| e.set_password(k)).is_ok()
-}
-#[cfg(windows)]
-fn key_clear() {
-    if let Ok(e) = keyring::Entry::new(KEY_SERVICE, KEY_USER) {
-        let _ = e.delete_credential();
-    }
-}
-// Windows 밖(개발용): 메모리에만
-#[cfg(not(windows))]
-static MEM_KEY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-#[cfg(not(windows))]
-fn key_load() -> Option<String> {
-    let _ = (KEY_SERVICE, KEY_USER);
-    MEM_KEY.lock().ok()?.clone()
-}
-#[cfg(not(windows))]
-fn key_save(k: &str) -> bool {
-    MEM_KEY.lock().map(|mut g| *g = Some(k.to_string())).is_ok()
-}
-#[cfg(not(windows))]
-fn key_clear() {
-    if let Ok(mut g) = MEM_KEY.lock() {
-        *g = None;
-    }
-}
+// ---------------- 설치·로그인 (Node.js 없이) ----------------
 
-pub fn key_status() -> bool {
-    key_load().is_some()
-}
-pub fn key_set(k: &str) -> Result<(), String> {
-    let k = k.trim();
-    if k.len() < 20 || k.len() > 200 || !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("Gemini API 키 모양이 아니에요.".into());
+/// 이 PC에 AI 프로그램 설치. 사용자가 설정 화면에서 '설치'를 눌렀을 때만 불려요.
+/// - claude: 공식 설치 스크립트(claude.ai/install.ps1) → %USERPROFILE%\.local\bin\claude.exe
+/// - gemini: Antigravity CLI 공식 설치 스크립트(antigravity.google/cli/install.ps1) → agy.exe
+/// - codex: npm 저장소의 Windows용 묶음(@openai/codex@<최신>-win32-x64)을 받아 tools\codex에 풀기(Windows 10 기본 tar 사용)
+pub async fn install(tool: &str) -> Result<Tool, String> {
+    if !cfg!(windows) {
+        return Err("Windows에서만 설치할 수 있어요.".into());
     }
-    if key_save(k) {
-        Ok(())
-    } else {
-        Err("이 PC에 키를 저장하지 못했어요.".into())
+    let script: String = match tool {
+        "claude" => "irm https://claude.ai/install.ps1 | iex".into(),
+        "gemini" => "irm https://antigravity.google/cli/install.ps1 | iex".into(),
+        "codex" => {
+            let d = tools_dir().ok_or("설치 폴더를 찾지 못했어요.")?.join("codex");
+            let d = d.to_string_lossy().replace('\'', "''");
+            format!(
+                "$v=(Invoke-RestMethod 'https://registry.npmjs.org/@openai/codex/latest').version\n\
+                 $t=(Invoke-RestMethod \"https://registry.npmjs.org/@openai/codex/$v-win32-x64\").dist.tarball\n\
+                 $f=Join-Path $env:TEMP \"5cience-codex-$v.tgz\"\n\
+                 Invoke-WebRequest -UseBasicParsing $t -OutFile $f\n\
+                 $d='{d}'\n\
+                 if (Test-Path $d) {{ Remove-Item $d -Recurse -Force }}\n\
+                 New-Item -ItemType Directory -Force $d | Out-Null\n\
+                 tar -xzf $f -C $d\n\
+                 if ($LASTEXITCODE -ne 0) {{ throw 'tar failed' }}\n\
+                 Remove-Item $f -Force\n"
+            )
+        }
+        _ => return Err("알 수 없는 AI 프로그램이에요.".into()),
+    };
+    let full = format!(
+        "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12\n{script}"
+    );
+    let mut c = tokio::process::Command::new("powershell.exe");
+    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(0x0800_0000);
+    let mut child = c.spawn().map_err(|_| "PowerShell을 실행하지 못했어요.".to_string())?;
+    if let Some(mut si) = child.stdin.take() {
+        let _ = si.write_all(full.as_bytes()).await;
+        drop(si);
     }
-}
-pub fn key_remove() {
-    key_clear()
-}
-
-#[derive(Serialize)]
-pub struct ImageOut {
-    pub mime: String,
-    pub data: String,
-}
-
-/// 그림 다시 그리기: 원본 그림 + 지시문 → 새 그림(base64). 키는 Rust 안에서만 씀.
-pub async fn gemini_image(http: &reqwest::Client, prompt: &str, image_b64: &str, mime: &str, model: &str) -> Result<ImageOut, String> {
-    let key = key_load().ok_or("Gemini API 키가 없어요. 설정에서 넣어 주세요.")?;
-    let model = if model.is_empty() || !model.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c)) { "gemini-3.1-flash-image" } else { model };
-    let body = serde_json::json!({
-        "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": image_b64}}]}],
-        "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}
-    });
-    let r = http
-        .post(format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"))
-        .header("x-goog-api-key", key)
-        .json(&body)
-        .timeout(Duration::from_secs(180))
-        .send()
-        .await
-        .map_err(|_| "Gemini에 연결하지 못했어요.".to_string())?;
-    let status = r.status();
-    let v: serde_json::Value = r.json().await.map_err(|_| "Gemini 답을 읽지 못했어요.".to_string())?;
-    if !status.is_success() {
-        let msg = v["error"]["message"].as_str().unwrap_or("");
-        return Err(match status.as_u16() {
-            400 if msg.contains("API key") => "Gemini API 키가 올바르지 않아요.".into(),
-            403 => "Gemini API 키 권한이 없어요.".into(),
-            404 => format!("그림 모델({model})을 찾지 못했어요. 설정에서 모델 이름을 확인해 주세요."),
-            429 => "Gemini 사용 한도를 넘었어요(무료 한도이거나 결제가 필요해요).".into(),
-            _ => format!("Gemini 오류({}): {}", status.as_u16(), short(msg)),
-        });
-    }
-    let parts = v["candidates"][0]["content"]["parts"].as_array().cloned().unwrap_or_default();
-    for p in parts {
-        let d = if p["inlineData"].is_object() { &p["inlineData"] } else { &p["inline_data"] };
-        if let Some(data) = d["data"].as_str() {
-            let mime = d["mimeType"].as_str().or(d["mime_type"].as_str()).unwrap_or("image/png").to_string();
-            return Ok(ImageOut { mime, data: data.to_string() });
+    let o = match tokio::time::timeout(Duration::from_secs(1200), child.wait_with_output()).await {
+        Ok(Ok(o)) => o,
+        Ok(Err(_)) => return Err("설치 중 문제가 생겼어요.".into()),
+        Err(_) => return Err("설치가 너무 오래 걸려서 멈췄어요. 인터넷을 확인하고 다시 눌러 주세요.".into()),
+    };
+    let found = detect().await.into_iter().find(|t| t.id == tool);
+    match found {
+        Some(t) if t.found => Ok(t),
+        _ => {
+            let err = String::from_utf8_lossy(&o.stderr).to_string();
+            let out = String::from_utf8_lossy(&o.stdout).to_string();
+            Err(format!("설치가 끝나지 않았어요. {}", short(if err.trim().is_empty() { &out } else { &err })))
         }
     }
-    Err("Gemini가 그림을 만들지 않았어요. 다시 시도해 주세요.".into())
+}
+
+/// 로그인용으로 AI 프로그램을 보이는 창으로 열어요(사용자가 그 창에서 브라우저 로그인).
+pub fn login(tool: &str) -> Result<(), String> {
+    let exe = find_tool(tool).ok_or("먼저 설치해 주세요.")?;
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let args: Vec<&str> = match tool {
+        "codex" => vec!["login"],
+        _ => vec![],
+    };
+    let is_script = exe.extension().map(|e| matches!(e.to_string_lossy().to_ascii_lowercase().as_str(), "cmd" | "bat")).unwrap_or(false);
+    let mut c = if is_script {
+        let mut c = std::process::Command::new("cmd");
+        c.arg("/K").arg(&exe);
+        c
+    } else {
+        std::process::Command::new(&exe)
+    };
+    c.args(&args).current_dir(home);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // 새 콘솔 창(CREATE_NEW_CONSOLE)
+        c.creation_flags(0x0000_0010);
+    }
+    c.spawn().map(|_| ()).map_err(|_| "프로그램을 열지 못했어요.".to_string())
 }

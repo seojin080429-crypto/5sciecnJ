@@ -20,7 +20,7 @@ const b64 = {
 const dataUrlParts = u => { const m = /^data:([^;]+);base64,(.*)$/.exec(u || ''); return m ? { mime: m[1], data: m[2] } : null; };
 const fmtDate = s => { if (!s) return ''; const d = new Date(s); return `${d.getFullYear() % 100}.${d.getMonth() + 1}.${d.getDate()}`; };
 const PREF_KEY = '5cience-bank-pref';
-const PREF = Object.assign({ theme: 'auto', typist: 'gemini', reviewers: ['codex', 'claude'], models: {}, imgModel: 'gemini-3.1-flash-image', redraw: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
+const PREF = Object.assign({ theme: 'auto', typist: 'gemini', reviewers: ['codex', 'claude'], models: {}, drawer: 'gemini', redraw: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
 const savePref = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF)); } catch {} };
 function applyTheme() {
   const dark = PREF.theme === 'dark' || (PREF.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);

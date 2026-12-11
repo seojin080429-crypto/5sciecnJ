@@ -2,7 +2,7 @@
 //! 5CIENCE 문제은행 (운영실과 따로 설치·업데이트되는 프로그램)
 //! - 로그인·DB: 운영실과 같은 Railway 서버
 //! - Drive: 운영실과 같은 연결 코드(desktop/src-tauri/src/drive.rs)를 같이 써요.
-//! - AI: PC에 로그인된 Gemini·Codex·Claude 프로그램 실행(ai.rs)
+//! - AI: PC에 로그인된 Gemini(agy)·Codex·Claude 프로그램 실행·설치(ai.rs). API 키는 안 써요.
 
 #[allow(dead_code)]
 #[path = "../../../desktop/src-tauri/src/drive.rs"]
@@ -28,8 +28,6 @@ pub(crate) fn rand_hex(n: usize) -> String {
     rand::thread_rng().fill_bytes(&mut b);
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
-
-struct Http(reqwest::Client);
 
 #[tauri::command]
 async fn drive_status(drive: State<'_, Drive>, jwt: String) -> Result<DriveStatus, DriveError> {
@@ -122,21 +120,15 @@ async fn ai_detect() -> Vec<ai::Tool> {
 async fn ai_run(tool: String, prompt: String, images: Vec<ai::InImage>, timeout_s: Option<u64>, model: Option<String>) -> Result<ai::RunResult, String> {
     ai::run(&tool, &prompt, images, timeout_s.unwrap_or(300), model).await
 }
+/// 설정 화면 '설치' 버튼(사용자가 누를 때만): Node.js 없이 AI 프로그램 설치
 #[tauri::command]
-fn gkey_status() -> bool {
-    ai::key_status()
+async fn ai_install(tool: String) -> Result<ai::Tool, String> {
+    ai::install(&tool).await
 }
+/// 설정 화면 '로그인' 버튼: AI 프로그램을 보이는 창으로 열어 로그인
 #[tauri::command]
-fn gkey_set(key: String) -> Result<(), String> {
-    ai::key_set(&key)
-}
-#[tauri::command]
-fn gkey_clear() {
-    ai::key_remove()
-}
-#[tauri::command]
-async fn gemini_image(http: State<'_, Http>, prompt: String, image: String, mime: String, model: Option<String>) -> Result<ai::ImageOut, String> {
-    ai::gemini_image(&http.0, &prompt, &image, &mime, model.as_deref().unwrap_or("")).await
+fn ai_login(tool: String) -> Result<(), String> {
+    ai::login(&tool)
 }
 
 #[derive(Serialize)]
@@ -164,12 +156,10 @@ fn app_version(app: AppHandle) -> String {
 
 fn main() {
     let drive = Drive::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), drive::default_vault());
-    let http = reqwest::Client::builder().build().expect("http");
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(drive)
-        .manage(Http(http))
         .invoke_handler(tauri::generate_handler![
             drive_status,
             drive_connect,
@@ -182,10 +172,8 @@ fn main() {
             save_file,
             ai_detect,
             ai_run,
-            gkey_status,
-            gkey_set,
-            gkey_clear,
-            gemini_image,
+            ai_install,
+            ai_login,
             app_update_check,
             app_update_install,
             app_version

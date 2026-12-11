@@ -1,5 +1,10 @@
 # 5CIENCE 문제은행 바뀐 점
 
+## 0.2.2
+- 그림 다시 그리기에 Gemini API 키가 필요 없어졌어요. PC에 로그인된 AI 프로그램(기본 Gemini)이 그림을 보고 선·글자로 다시 그려요(로고·워터마크 빼고). 사진 같은 그림은 원본을 그대로 쓰고, 문제마다 원본/다시 그린 그림 중 골라요.
+- Node.js를 따로 깔지 않아도 돼요. 설정 화면에서 Gemini·ChatGPT(Codex)·Claude를 '설치' 버튼으로 깔고 '로그인' 버튼으로 로그인해요.
+- Gemini는 새 Antigravity CLI(agy)를 먼저 찾고, 없으면 예전 Gemini CLI를 써요.
+
 ## 0.2.1
 - 자동 업데이트 파일(latest.json)이 올라가게 설치 파일 이름을 영어(5CIENCE-Bank)로 바꿨어요. 창 제목은 그대로 "5CIENCE 문제은행"이에요.
 

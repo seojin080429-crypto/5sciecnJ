@@ -166,7 +166,7 @@ VIEWS.add = async main => {
   $('#go').onclick = async () => {
     if (JOB.running) return toast('타이핑이 이미 진행 중이에요.');
     await aiDetect(true);
-    if (!['gemini', 'codex', 'claude'].some(aiHas)) return alertBox('AI 프로그램이 없어요', '이 PC에 Gemini CLI·Codex·Claude Code가 설치·로그인되어 있어야 해요. 설정 화면에서 확인해 주세요. 지금은 "그림만 저장"을 쓸 수 있어요.');
+    if (!['gemini', 'codex', 'claude'].some(aiHas)) return alertBox('AI 프로그램이 없어요', '이 PC에 Gemini·Codex·Claude 중 하나 이상이 설치·로그인되어 있어야 해요. 설정 화면에서 버튼으로 설치할 수 있어요. 지금은 "그림만 저장"을 쓸 수 있어요.');
     const m = await collect(); if (!m) return;
     runTyping(m);
   };
@@ -263,13 +263,14 @@ VIEWS.q = async (main, [id]) => {
   ed.subject.onchange = () => { units = units.filter(u => unitsOf(ed.subject.value).some(x => x.name === u)); drawUnits(); };
   const drawFigs = () => { $('#figs').innerHTML = t.figs.map((f, i) => `<div class="figc" data-i="${i}"><b class="cap">그림 ${i + 1}</b> <small class="dim">${esc(f.desc || '')}</small>
       <div class="two" style="margin-top:6px"><label class="${f.use !== 'gen' ? 'on' : ''}"><img src="${f.orig}" alt="원본"><span><input type="radio" name="fu${i}" value="orig"${f.use !== 'gen' ? ' checked' : ''}> 원본</span></label>
-      <label class="${f.use === 'gen' ? 'on' : ''}">${f.gen ? `<img src="${f.gen}" alt="다시 그림">` : `<span class="dim cap" style="padding:20px 0">${f.genError ? '실패' : '아직 없음'}</span>`}<span><input type="radio" name="fu${i}" value="gen"${f.use === 'gen' ? ' checked' : ''}${f.gen ? '' : ' disabled'}> 다시 그림</span></label></div>
+      <label class="${f.use === 'gen' ? 'on' : ''}">${f.gen ? `<img src="${f.gen}" alt="다시 그림">` : `<span class="dim cap" style="padding:20px 0">${f.genError ? esc(f.genError) : '아직 없음'}</span>`}<span><input type="radio" name="fu${i}" value="gen"${f.use === 'gen' ? ' checked' : ''}${f.gen ? '' : ' disabled'}> 다시 그림</span></label></div>
       <div class="bar" style="margin-top:6px"><button type="button" class="btn sm" data-a="redraw">다시 그리기</button><span class="sp"></span><small class="dim">${f.w_mm || ''}mm</small></div></div>`).join('') || '<p class="dim cap">그림이 없어요.</p>'; };
   drawFigs();
   $('#figs').addEventListener('change', e => { const c = e.target.closest('.figc'); if (!c) return; t.figs[+c.dataset.i].use = e.target.value; drawFigs(); });
   $('#figs').addEventListener('click', async e => { const b = e.target.closest('[data-a=redraw]'); if (!b) return; const i = +b.closest('.figc').dataset.i;
-    if (!await gkeyOk(true)) return alertBox('Gemini API 키가 없어요', '설정에서 Gemini API 키를 넣으면 그림을 다시 그릴 수 있어요.');
-    b.disabled = true; b.textContent = '그리는 중…'; try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; delete t.figs[i].genError; } catch (err) { toast(String(err.message || err), 5000); } drawFigs(); });
+    if (!DESK) return alertBox('설치형 프로그램에서만 돼요', '그림 다시 그리기는 PC에 설치한 문제은행 프로그램에서 AI 프로그램으로 해요.');
+    await aiDetect(); if (!drawerTool()) return alertBox('AI 프로그램이 없어요', '설정 화면에서 Gemini·Claude·Codex 중 하나를 설치하고 로그인하면 그림을 다시 그릴 수 있어요.');
+    b.disabled = true; b.textContent = '그리는 중…'; try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; delete t.figs[i].genError; } catch (err) { t.figs[i].genError = String(err.message || err).slice(0, 200); toast(t.figs[i].genError, 5000); } drawFigs(); });
   const readForm = () => { t.stem = ed.stem.value; t.answer = ed.answer.value.trim(); t.explain = ed.explain.value; t.choices = t.choices.map(c => String(c)); return t; };
   let lv = q.img && q.source_q ? 'orig' : 'html';
   const left = $('#left');
