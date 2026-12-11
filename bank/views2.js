@@ -29,7 +29,7 @@ function isRight(key, a) { key = String(key ?? '').replace(/\s/g, ''); a = Strin
 const rateTxt = id => { const s = RATE?.get(id); return s && s.n >= 3 ? `오답률 ${Math.round(s.wrong / s.n * 100)}%` : ''; };
 
 /* ---------- 문제 찾기 ---------- */
-const SF = { q: '', cat: '', subject: '', unit: '', diff: '', kind: '', status: 'done', year: '', school: '', page: 0 };
+const SF = { q: '', cat: '', sk: '', subject: '', unit: '', diff: '', kind: '', status: 'done', year: '', school: '', page: 0 };
 let QMETA = null;
 async function loadMeta(force) {
   if (QMETA && !force) return QMETA;
@@ -41,8 +41,8 @@ async function loadImgs(ids) { const need = ids.filter(id => !IMG_CACHE.has(id))
 function filterQs(L) {
   const words = SF.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return L.filter(q => (!SF.cat || q.category === SF.cat) && (!SF.subject || q.subject === SF.subject) && (!SF.unit || (q.units || []).includes(SF.unit)) && (!SF.diff || String(q.difficulty) === SF.diff)
-    && (!SF.kind || q.kind === SF.kind) && (!SF.status || q.status === SF.status) && (!SF.year || String(q.year) === SF.year) && (!SF.school || (q.school || '').includes(SF.school))
-    && words.every(w => [q.code, q.body_text, q.feature, q.source, q.school, q.memo, ...(q.units || [])].join(' ').toLowerCase().includes(w)));
+    && (!SF.sk || (q.source_kind || 'exam') === SF.sk) && (!SF.kind || q.kind === SF.kind) && (!SF.status || q.status === SF.status) && (!SF.year || String(q.year) === SF.year) && (!SF.school || (q.school || '').includes(SF.school))
+    && words.every(w => [q.code, q.body_text, q.feature, q.source, q.book_page, q.school, q.memo, ...(q.units || [])].join(' ').toLowerCase().includes(w)));
 }
 VIEWS.search = async main => {
   const ok = live();
@@ -60,6 +60,7 @@ VIEWS.search = async main => {
       <label class="f">형식<select name="kind"><option value="">모두</option><option value="mc"${SF.kind === 'mc' ? ' selected' : ''}>객관식</option><option value="sa"${SF.kind === 'sa' ? ' selected' : ''}>서술형</option></select></label>
       <label class="f">연도<select name="year"><option value="">모두</option>${years.map(y => `<option${SF.year === String(y) ? ' selected' : ''}>${y}</option>`).join('')}</select></label>
       <label class="f">학교<input name="school" value="${esc(SF.school)}"></label>
+      <label class="f">출처 종류<select name="sk"><option value="">모두</option><option value="exam"${SF.sk === 'exam' ? ' selected' : ''}>시험지</option><option value="workbook"${SF.sk === 'workbook' ? ' selected' : ''}>내신 문제집</option></select></label>
     </div></form>
     <div class="bar" style="margin:16px 0 8px"><b id="cnt"></b><span class="sp"></span><button class="btn sm" id="addall">이 쪽 모두 담기</button><a class="btn sm solid" href="#paper">시험지 만들기 (<span id="pc">${PAPER.items.length}</span>)</a></div>
     <div class="qlist" id="ql"></div><div class="bar" style="justify-content:center;margin-top:16px" id="pager"></div></div>`;
@@ -68,12 +69,13 @@ VIEWS.search = async main => {
   sf.addEventListener('submit', e => e.preventDefault());
   const PER = 30;
   async function draw() {
+    if (!ok()) return;
     const R = filterQs(L), pages = Math.ceil(R.length / PER), cur = R.slice(SF.page * PER, SF.page * PER + PER);
     $('#cnt').textContent = `${R.length}문제`;
     await loadImgs(cur.map(q => q.id)); if (!ok()) return;
-    $('#ql').innerHTML = cur.map(q => `<div class="qc${inPaper(q.id) ? ' on' : ''}" data-id="${q.id}"><div class="top"><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''}${q.kind === 'sa' ? '<span class="tag">서술형</span>' : ''}</div>
+    $('#ql').innerHTML = cur.map(q => `<div class="qc${inPaper(q.id) ? ' on' : ''}" data-id="${q.id}"><div class="top"><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''}${q.kind === 'sa' ? '<span class="tag">서술형</span>' : ''}${q.source_kind === 'workbook' ? '<span class="tag">문제집</span>' : ''}</div>
       <div class="body">${IMG_CACHE.get(q.id) ? `<img class="orig" src="${IMG_CACHE.get(q.id)}" alt="${esc(q.code)}" loading="lazy">` : `<p>${esc((q.body_text || '').slice(0, 200))}</p>`}</div>
-      <div class="meta"><span>${esc(q.subject || '')}</span><span>${esc((q.units || []).join(', '))}</span>${q.difficulty ? `<span>난이도 ${DIFF_S[q.difficulty]}</span>` : ''}${rateTxt(q.id) ? `<span>${rateTxt(q.id)}</span>` : ''}${q.year ? `<span>${q.year}</span>` : ''}${q.school ? `<span>${esc(q.school)}</span>` : ''}${q.feature ? `<span>${esc(q.feature)}</span>` : ''}</div>
+      <div class="meta"><span>${esc(q.subject || '')}</span><span>${esc((q.units || []).join(', '))}</span>${q.difficulty ? `<span>난이도 ${DIFF_S[q.difficulty]}</span>` : ''}${rateTxt(q.id) ? `<span>${rateTxt(q.id)}</span>` : ''}${q.year ? `<span>${q.year}</span>` : ''}${q.school ? `<span>${esc(q.school)}</span>` : ''}${q.source_kind === 'workbook' && q.source ? `<span>${esc(q.source)}${q.book_page ? ' ' + esc(q.book_page) + '쪽' : ''}</span>` : ''}${q.feature ? `<span>${esc(q.feature)}</span>` : ''}</div>
       <div class="acts"><button class="btn sm ${inPaper(q.id) ? '' : 'solid'}" data-a="pick">${inPaper(q.id) ? '빼기' : '담기'}</button><a class="btn sm" href="#q/${q.id}">열기</a></div></div>`).join('') || '<p class="empty">찾는 문제가 없어요.</p>';
     $('#pager').innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<button class="btn sm ${i === SF.page ? 'solid' : ''}" data-p="${i}">${i + 1}</button>`).join('') : '';
     $('#addall').onclick = () => { cur.forEach(q => { if (!inPaper(q.id)) PAPER.items.push(q.id); }); paperSave(); draw(); $('#pc').textContent = PAPER.items.length; };

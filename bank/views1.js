@@ -1,6 +1,6 @@
 // 화면 1: 홈 · PDF로 문제 올리기 · 확인 기다리는 문제 · 문제 확인/고치기 · 기존 한글 문제 옮기기
 'use strict';
-const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, year, school, feature, status, review, created_at, updated_at, created_by';
+const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by';
 const catTag = c => `<span class="tag ${esc(c)}">${esc(CAT[c] || c)}</span>`;
 const revTag = r => !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
 
@@ -35,17 +35,30 @@ async function driveSyncQuiet() {
   try {
     const st = await invoke('drive_status', { jwt: await jwt() }).catch(() => null);
     if (!st || !st.connected) return;
-    const todo = await sb.from('bank_files').select('question_id, drive_file_id').is('drive_synced_at', null).limit(200);
+    const todo = await sb.from('bank_files').select('question_id, drive_file_id, img_file_id, sol_file_id').is('drive_synced_at', null).limit(200);
     if (todo.error || !todo.data.length) return;
     const ids = todo.data.map(x => x.question_id);
     const qs = await sb.from('bank_questions').select('id, code, category, subject').in('id', ids);
     const byId = new Map((qs.data || []).map(q => [q.id, q]));
     for (const f of todo.data) {
       const q = byId.get(f.question_id); if (!q?.code) continue;
-      const one = await sb.from('bank_files').select('hwpx, updated_at').eq('question_id', q.id).single(); if (one.error) continue;
+      const one = await sb.from('bank_files').select('hwpx, updated_at').eq('question_id', q.id).single(); if (one.error || !one.data.hwpx) continue;
+      const path = ['5CIENCE 문제은행', CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
       try {
-        const fid = await invoke('drive_put', { jwt: await jwt(), path: ['5CIENCE 문제은행', CAT_DIR[q.category] || '사설', q.subject || '과목 없음'], name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: one.data.hwpx, fileId: f.drive_file_id || null });
-        await sb.from('bank_files').update({ drive_file_id: fid, drive_synced_at: new Date().toISOString() }).eq('question_id', q.id).eq('updated_at', one.data.updated_at);
+        const fid = await invoke('drive_put', { jwt: await jwt(), path, name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: one.data.hwpx, fileId: f.drive_file_id || null });
+        // 원본 문제·해설 그림도 Drive로 올리고, DB에는 가벼운 미리보기(webp)만 남겨요.
+        const im = await sb.from('bank_questions').select('img, sol_img').eq('id', q.id).single();
+        const up = {}, qUp = {};
+        for (const [col, fcol, label] of [['img', 'img_file_id', '문제'], ['sol_img', 'sol_file_id', '해설']]) {
+          const url = im.data?.[col], p = dataUrlParts(url);
+          if (!p || (f[fcol] && !/^image\/png$/.test(p.mime))) continue;   // 이미 올렸고 미리보기로 바뀐 그림은 건너뛰어요
+          const ext = p.mime === 'image/jpeg' ? 'jpg' : p.mime === 'image/webp' ? 'webp' : 'png';
+          up[fcol] = await invoke('drive_put', { jwt: await jwt(), path, name: `${q.code}_${label}.${ext}`, mime: p.mime, data: p.data, fileId: f[fcol] || null });
+          if (p.mime === 'image/png') { try { qUp[col] = (await urlToCanvas(url)).toDataURL('image/webp', 0.85); } catch (e) { console.warn('미리보기 줄이기 실패', e); } }
+        }
+        if (Object.keys(qUp).length) await sb.from('bank_questions').update(qUp).eq('id', q.id);
+        // Drive에 올라가면 서버 한글 사본(hwpx)은 지워요: 문제 파일은 Drive에만 둬요.
+        await sb.from('bank_files').update({ drive_file_id: fid, drive_synced_at: new Date().toISOString(), hwpx: null, ...up }).eq('question_id', q.id).eq('updated_at', one.data.updated_at);
       } catch (e) { console.warn('Drive 올리기 실패', q.code, e); }
     }
   } finally { SYNCING = false; }
@@ -88,7 +101,7 @@ const qRow = q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q
 /* ---------- PDF로 문제 올리기 ---------- */
 const JOB = { items: [], running: false, meta: null };
 VIEWS.add = async main => {
-  main.innerHTML = `<div class="wrap wide">${head('문제 넣기', 'PDF로 문제 올리기', '시험지 PDF(또는 사진)를 열면 문항 번호로 문제 칸을 자동으로 잡아요. 해설 PDF도 같이 열면 정답·해설까지 타이핑해요.')}
+  main.innerHTML = `<div class="wrap wide">${head('문제 넣기', 'PDF로 문제 올리기', '시험지·내신 문제집 PDF(또는 사진)를 열면 문항 번호로 문제 칸을 자동으로 잡아요. 해설 PDF도 같이 열면 정답·해설까지 타이핑해요.')}
     <div class="cut"><div class="pages" id="pages"><div class="drop"><h3>시험지·해설 파일을 고르세요</h3><p class="dim">PDF·사진 여러 개 가능 · 한글(HWP) 문제는 '기존 한글 문제 옮기기'에서</p><button class="btn solid" id="pick">PC에서 파일 고르기</button></div></div>
     <div class="side"><div class="card" style="padding:16px">
       <div class="bar"><div class="seg" id="mode"><button data-m="q" class="on">문제 칸</button><button data-m="s">해설 칸</button></div><span class="sp"></span><button class="btn sm" id="pick2">다른 파일</button></div>
@@ -97,16 +110,21 @@ VIEWS.add = async main => {
     </div>
     <form class="card" style="padding:16px" id="meta" novalidate><div class="grid" style="gap:10px">
       <div class="f"><span>구분</span><div class="seg" id="cat"><button type="button" data-c="private" class="on">사설</button><button type="button" data-c="own">선생님 자체</button></div></div>
+      <div class="f"><span>출처 종류</span><div class="seg" id="sk"><button type="button" data-k="exam" class="on">시험지</button><button type="button" data-k="workbook">내신 문제집</button></div></div>
       <label class="f">과목<select name="subject">${subjOptions('')}</select></label>
       <div class="grid g2" style="gap:10px"><label class="f">연도<input name="year" type="number" min="1990" max="2100" value="${new Date().getFullYear()}"></label><label class="f">학교 <small class="faint">선택</small><input name="school" autocomplete="off"></label></div>
-      <label class="f">출처 이름<input name="source" placeholder="예: 2026 1학기 중간 ○○고" autocomplete="off"></label>
+      <div class="grid g2" style="gap:10px"><label class="f" id="srcl" style="grid-column:1/-1"><span id="srct">출처 이름</span><input name="source" placeholder="예: 2026 1학기 중간 ○○고" autocomplete="off"></label>
+        <label class="f" id="pgl" hidden>쪽 <small class="faint">선택</small><input name="book_page" placeholder="예: 24-27" autocomplete="off" maxlength="40"></label></div>
     </div></form>
     <div class="card" style="padding:16px"><h3>칸 <small class="dim" id="cnt"></small></h3><div class="rows" id="rows"></div>
       <div class="bar" style="margin-top:12px"><button class="btn solid" id="go">AI로 타이핑 시작</button><button class="btn" id="noai" title="AI 없이 문제 그림만 저장">그림만 저장</button></div>
       <p class="msg" id="msg"></p><div class="steps" id="steps"></div></div>
     </div></div></div>`;
   const pagesEl = $('#pages'), msg = $('#msg'), meta = $('#meta');
-  let cat = 'private';
+  let cat = 'private', sk = 'exam';
+  $('#sk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; sk = b.dataset.k; $$('#sk button').forEach(x => x.classList.toggle('on', x === b));
+    const wb = sk === 'workbook'; $('#pgl').hidden = !wb; $('#srcl').style.gridColumn = wb ? '' : '1/-1'; $('#srct').textContent = wb ? '문제집 이름' : '출처 이름';
+    meta.source.placeholder = wb ? '예: ○○ 내신 문제집 화학Ⅰ' : '예: 2026 1학기 중간 ○○고'; };
   const C = cutter(pagesEl, drawRows);
   $('#cat').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; $$('#cat button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#mode').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; C.setMode(b.dataset.m); $$('#mode button').forEach(x => x.classList.toggle('on', x === b)); };
@@ -146,21 +164,24 @@ VIEWS.add = async main => {
     msg.className = 'msg bad';
     if (!C.S.boxes.some(b => b.kind === 'q')) { msg.textContent = '문제 칸이 없어요.'; return null; }
     if (!subject) { meta.subject.focus(); msg.textContent = '과목을 골라 주세요.'; return null; }
-    if (!source) { meta.source.focus(); msg.textContent = '출처 이름을 적어 주세요.'; return null; }
-    const ex = await sb.from('bank_questions').select('source_q').eq('source', source);
+    if (!source) { meta.source.focus(); msg.textContent = sk === 'workbook' ? '문제집 이름을 적어 주세요.' : '출처 이름을 적어 주세요.'; return null; }
+    const page = sk === 'workbook' ? meta.book_page.value.trim() || null : null;
+    let exq = sb.from('bank_questions').select('source_q').eq('source', source);
+    if (page) exq = exq.eq('book_page', page);   // 문제집은 단원마다 번호가 다시 시작할 수 있어 쪽까지 같을 때만 겹침으로 봐요
+    const ex = await exq;
     const have = new Set((ex.data || []).map(x => x.source_q));
     const qg = C.groups('q'), sg = C.groups('s');
     const dup = [...qg.keys()].filter(n => have.has(n));
-    if (dup.length && !await dialog({ title: '이미 있는 번호', text: `'${source}'에 ${dup.join(', ')}번이 이미 있어요. 그 번호는 건너뛸까요?`, ok: '건너뛰기' })) return null;
+    if (dup.length && !await dialog({ title: '이미 있는 번호', text: `'${source}${page ? ' ' + page + '쪽' : ''}'에 ${dup.join(', ')}번이 이미 있어요. 그 번호는 건너뛸까요?`, ok: '건너뛰기' })) return null;
     msg.className = 'msg';
-    return { subject, source, cat, year: +meta.year.value || null, school: meta.school.value.trim() || null, list: [...qg.keys()].filter(n => !have.has(n)).map(n => ({ n, q: qg.get(n), s: sg.get(n) || null })), pages: C.S.pages };
+    return { subject, source, cat, sk, page, year: +meta.year.value || null, school: meta.school.value.trim() || null, list: [...qg.keys()].filter(n => !have.has(n)).map(n => ({ n, q: qg.get(n), s: sg.get(n) || null })), pages: C.S.pages };
   }
   $('#noai').onclick = async () => {
     const m = await collect(); if (!m) return;
     let k = 0;
     for (const it of m.list) { msg.textContent = `저장 중… ${++k}/${m.list.length}`;
       const im = await bankStitch(m.pages, it.q), sim = it.s ? await bankStitch(m.pages, it.s) : null;
-      await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null, body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' '), status: 'draft', kind: 'mc' }); }
+      await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null, body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' '), status: 'draft', kind: 'mc' }); }
     msg.className = 'msg good'; msg.textContent = `${m.list.length}문제를 저장했어요(확인 전). AI 타이핑은 문제 화면에서 다시 할 수 있어요.`; refreshBadge();
   };
   $('#go').onclick = async () => {
@@ -186,7 +207,7 @@ async function runTyping(m) {
       const im = await bankStitch(m.pages, it.q), sim = it.s ? await bankStitch(m.pages, it.s) : null;
       const r = await aiTypeOne({ qCanvas: im.canvas, sCanvas: sim?.canvas || null, pxmm: im.canvas.width / im.w, subject: m.subject, onStep: t => { row.msg = t; drawJob(); } });
       row.msg = '저장 중'; drawJob();
-      const q = await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null,
+      const q = await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null,
         body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' });
       row.st = 'done'; row.id = q.id; row.msg = `${q.code} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
     } catch (e) { row.st = 'err'; row.msg = '실패: ' + (e.message || e); }
@@ -246,7 +267,8 @@ VIEWS.q = async (main, [id]) => {
           <label class="f">과목<select name="subject">${subjOptions(q.subject || '')}</select></label>
           <div class="f" style="grid-column:1/-1"><span>단원</span><div class="bar" id="units"></div></div>
           <label class="f">연도<input name="year" type="number" value="${q.year || ''}"></label><label class="f">학교<input name="school" value="${esc(q.school || '')}"></label>
-          <label class="f">출처<input name="source" value="${esc(q.source || '')}"></label><label class="f">출처 번호<input name="source_q" type="number" value="${q.source_q || ''}"></label>
+          <label class="f">출처 종류<select name="source_kind"><option value="exam"${q.source_kind !== 'workbook' ? ' selected' : ''}>시험지</option><option value="workbook"${q.source_kind === 'workbook' ? ' selected' : ''}>내신 문제집</option></select></label><label class="f">쪽 <small class="faint">문제집</small><input name="book_page" maxlength="40" value="${esc(q.book_page || '')}"></label>
+          <label class="f">출처(시험지·문제집 이름)<input name="source" value="${esc(q.source || '')}"></label><label class="f">출처 번호<input name="source_q" type="number" value="${q.source_q || ''}"></label>
           <label class="f" style="grid-column:1/-1">문제 특징<input name="feature" value="${esc(q.feature || '')}" placeholder="예: 몰 농도 계산, 그래프 해석"></label>
           <label class="f" style="grid-column:1/-1">메모<input name="memo" value="${esc(q.memo || '')}"></label>
         </div>
@@ -310,7 +332,7 @@ VIEWS.q = async (main, [id]) => {
       await sb.from('bank_questions').update({ typed: res.typed, review: res.review, answer: res.typed.answer || q.answer || '', units: units.length ? units : res.meta.units, difficulty: q.difficulty || res.meta.difficulty, feature: q.feature || res.meta.feature, kind: res.meta.kind }).eq('id', q.id);
       route();
     } catch (err) { toast(String(err.message || err), 6000); b.disabled = false; b.textContent = '다시 타이핑'; } };
-  const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', difficulty: +ed.difficulty.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null }; };
+  const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', difficulty: +ed.difficulty.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_kind: ed.source_kind.value, book_page: ed.book_page.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null }; };
   $('#keep').onclick = async () => { msg.className = 'msg'; msg.textContent = '저장 중…'; try { await saveQuestion(rowOf(), { id: q.id }); msg.className = 'msg good'; msg.textContent = '저장했어요.'; } catch (e) { msg.className = 'msg bad'; msg.textContent = e.message; } };
   ed.addEventListener('submit', async e => { e.preventDefault(); const row = rowOf();
     msg.className = 'msg bad';
@@ -321,7 +343,7 @@ VIEWS.q = async (main, [id]) => {
     try { await saveQuestion({ ...row, status: 'done' }, { id: q.id, done: true }); msg.className = 'msg good'; msg.textContent = '저장했어요. 한글 파일도 만들었어요' + (ME.teacher ? ' (Drive에 올리는 중).' : '.'); refreshBadge();
       if (q.status === 'draft') { const nx = await sb.from('bank_questions').select('id').eq('status', 'draft').neq('id', q.id).order('created_at').limit(1); if (nx.data?.[0] && await dialog({ title: '저장했어요', text: '다음 확인할 문제로 갈까요?', ok: '다음 문제' })) location.hash = '#q/' + nx.data[0].id; }
     } catch (err) { msg.className = 'msg bad'; msg.textContent = '저장하지 못했어요: ' + (err.message || err); } });
-  $('#dl').onclick = async () => { const f = await sb.from('bank_files').select('hwpx').eq('question_id', q.id).maybeSingle(); const bytes = f.data ? b64.toBytes(f.data.hwpx) : await buildHwpx([{ ...q, typed: readForm() }], { withAnswer: true }); if (await saveFile(`${q.code || '문제'}.hwpx`, bytes)) toast('저장했어요.'); };
+  $('#dl').onclick = async () => { const f = await sb.from('bank_files').select('hwpx').eq('question_id', q.id).maybeSingle(); const bytes = f.data?.hwpx ? b64.toBytes(f.data.hwpx) : await buildHwpx([{ ...q, typed: readForm() }], { withAnswer: true }); if (await saveFile(`${q.code || '문제'}.hwpx`, bytes)) toast('저장했어요.'); };
   $('#del')?.addEventListener('click', async () => { if (!await dialog({ title: '문제 삭제', text: `${q.code} 문제를 지울까요? 한글 파일도 같이 지워져요(Drive 파일은 그대로 남아요).`, ok: '삭제', danger: true })) return;
     const d = await sb.from('bank_questions').delete().eq('id', q.id); if (d.error) return toast(d.error.message, 5000); toast('지웠어요.'); location.hash = '#search'; });
   $('#mkvar')?.addEventListener('click', () => makeVariant(q));
@@ -361,6 +383,7 @@ VIEWS.import = async main => {
     out.innerHTML = `<form class="card" id="meta" novalidate><h3>저장할 정보 (모든 문제)</h3><div class="grid g4" style="gap:10px">
       <label class="f">구분<select name="category"><option value="own">선생님 자체</option><option value="private">사설</option></select></label>
       <label class="f">과목<select name="subject">${subjOptions('')}</select></label>
+      <label class="f">출처 종류<select name="source_kind"><option value="exam">시험지</option><option value="workbook">내신 문제집</option></select></label>
       <label class="f">연도<input name="year" type="number" value="${new Date().getFullYear()}"></label>
       <label class="f">상태<select name="status"><option value="draft">확인 기다림(한 번 더 보기)</option><option value="done">바로 확인 끝</option></select></label></div>
       <p class="cap dim">출처는 파일 이름, 출처 번호는 문항 번호로 넣어요. 정답·단원은 문제 화면에서 넣을 수 있어요.</p>
@@ -371,7 +394,7 @@ VIEWS.import = async main => {
       if (!f.subject.value) { sm.className = 'msg bad'; return sm.textContent = '과목을 골라 주세요.'; }
       const pick = L.filter(x => !x.error && x.on); let n = 0;
       for (const x of pick) { sm.className = 'msg'; sm.textContent = `저장 중… ${++n}/${pick.length}`;
-        try { await saveQuestion({ category: f.category.value, subject: f.subject.value, year: +f.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_q: x.num, typed: x.typed, kind: x.typed.choices.length ? 'mc' : 'sa', status: f.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: f.status.value === 'done' }); }
+        try { await saveQuestion({ category: f.category.value, subject: f.subject.value, year: +f.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: f.source_kind.value, source_q: x.num, typed: x.typed, kind: x.typed.choices.length ? 'mc' : 'sa', status: f.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: f.status.value === 'done' }); }
         catch (err) { sm.className = 'msg bad'; sm.textContent = `${x.file} ${x.num}번에서 멈췄어요: ${err.message}`; return; } }
       sm.className = 'msg good'; sm.textContent = `${pick.length}문제를 저장했어요.`; refreshBadge(); });
   }

@@ -34,7 +34,7 @@
 - 구분: 선생님 자체(own) / 사설(private) / 사설 변형(variant, origin_id=원본). 사설 원본은 학원 안에서만: 오답노트 공개 링크(get_bank_note)는 own·variant + 확인 끝 문제만 줘요.
 - 문제 코드(EBS식, 서버 트리거가 붙이고 바뀌지 않음): 과목-구분-연도-일련번호, 예 CH-P-26-0001. 과목 IS1·IS2·CH·ME·CR·ES·GN, 구분 T 자체·P 사설·V 변형. 변형은 원본코드-V1, -V2.
 - 문제 하나 = 한글(HWPX) 파일 하나. DB bank_files(base64)가 기준이고, 선생님 PC 프로그램이 Drive '5CIENCE 문제은행/자체·사설·변형/과목/<코드>.hwpx'로 올려요(조교 PC는 Drive 없이 저장).
-- AI는 API 요금 대신 PC에 로그인된 프로그램(이음오피스 방식): 타이핑 Gemini CLI, 검수 Codex·Claude Code(둘 다 지적 빨강, 하나 노랑). 그림 다시 그리기도 CLI로(2026-12-11 정서진: "cli로 하면 안되나?"): AI가 그림을 보고 SVG를 써서 앱이 PNG로 바꿔 넣음, 사진 같은 그림은 원본, Gemini API 키 없앰. Node.js 수동 설치도 없앰: 앱 설정의 설치 버튼(Claude·Antigravity 공식 스크립트, Codex는 npm 저장소의 Windows 실행 파일 묶음을 앱 폴더에 풂). 맥 버전도 냄(2026-12-11 정서진 "dmg도 만들어줘"): universal dmg, 서명 없이 ad-hoc(signingIdentity "-")이라 처음 열 때 우클릭→열기/개인정보 보호 및 보안에서 "그래도 열기".
+- AI는 API 요금 대신 PC에 로그인된 프로그램(이음오피스 방식): 타이핑 Gemini CLI, 검수 Codex·Claude Code(둘 다 지적 빨강, 하나 노랑). 그림 다시 그리기도 CLI로(2026-12-11 정서진: "cli로 하면 안되나?"): AI가 그림을 보고 SVG를 써서 앱이 PNG로 바꿔 넣음, 사진 같은 그림은 원본, Gemini API 키 없앰. Node.js 수동 설치도 없앰: 앱 설정의 설치 버튼(Claude·Antigravity 공식 스크립트, Codex는 npm 저장소의 Windows 실행 파일 묶음을 앱 폴더에 풂). 문제 파일 저장(2026-12-11 정서진 카드 선택 후 "한글과 그림 모두 drive에"): HWPX와 원본 문제·해설 그림은 Drive에, 서버는 HWPX 사본 삭제·그림은 webp 미리보기만(찾기·조교·오답노트용), 문제 정보·타이핑 글은 DB. 내신 문제집 출처(source_kind workbook, 문제집 이름=source, 쪽=book_page). 맥 버전도 냄(2026-12-11 정서진 "dmg도 만들어줘"): universal dmg, 서명 없이 ad-hoc(signingIdentity "-")이라 처음 열 때 우클릭→열기/개인정보 보호 및 보안에서 "그래도 열기".
 - 수식은 한글 수식 스크립트($…$)로 타이핑하고, 수식 상자 크기는 python-hwpx(Apache-2.0)의 measure_equation을 옮긴 bank/eqmeasure.js로 계산해요. 한글 모양 미리보기·옛 HWP 읽기는 rhwp(MIT) WASM.
 - 난이도 5단계(1 쉬움~5 어려움), 문제 정보: 연도·학교·문제 특징·서술형(kind sa).
 - 시험지 양식은 선생님 한글 양식을 받기 전까지 임시(2단, 끝에 정답·해설, 코드 표시).
