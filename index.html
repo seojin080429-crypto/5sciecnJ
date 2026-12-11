@@ -939,6 +939,21 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 @media (prefers-reduced-motion:reduce){.mv-in,.rp-in,.gate-card,.modal-veil>.modal{animation-name:mvFade!important;animation-duration:.25s!important}.tile:hover,.cls-tile:hover,.kpi:hover,.btn:hover:not(:disabled){transform:none}.toast{animation-name:mvFade}}
 /* ===== 사용법 튜토리얼 ===== */
+/* 영상으로 배우기 (조교 교육 영상) */
+.vid-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.vid-card{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:4px;align-content:start;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line);overflow:hidden;transition:border-color .15s,transform .15s}
+.vid-card:hover{border-color:var(--accent);transform:translateY(-1px)}.vid-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vid-th{position:relative;aspect-ratio:16/9;background:#030710 center/cover no-repeat;display:grid;place-items:end start;padding:10px}
+.vid-th::after{content:'';width:38px;height:38px;border-radius:50%;background:rgba(3,7,16,.72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7l9 5-9 5z' fill='%23fff'/%3E%3C/svg%3E") center/22px no-repeat;box-shadow:0 0 0 2px rgba(255,255,255,.7);transition:transform .15s}
+.vid-card:hover .vid-th::after{transform:scale(1.08)}
+.vid-th i{position:absolute;right:8px;bottom:8px;font:500 12px var(--mono);font-style:normal;color:#fff;background:rgba(3,7,16,.78);padding:2px 7px;border-radius:6px}
+.vid-th em{position:absolute;left:8px;top:8px;font:600 11px var(--mono);font-style:normal;color:#030710;background:#ffb020;padding:2px 8px;border-radius:999px}
+.vid-card b{font-size:16px;font-weight:500;padding:10px 14px 0}.vid-card>span{font-size:13.5px;color:var(--ink-2);line-height:1.45;padding:0 14px 14px}
+.vid-card.is-done .vid-th em{background:var(--accent);color:#fff}
+.vid-modal{width:min(1080px,100%);max-height:94vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;display:grid;gap:12px}
+.vid-modal video{width:100%;aspect-ratio:16/9;border-radius:var(--r-md);background:#030710;display:block}
+.vid-modal .bar{justify-content:space-between}.vid-modal h3{margin:0;font-weight:400;font-size:22px;letter-spacing:-.02em}
+.vid-modal .vid-next.hl{border-color:var(--accent);color:var(--accent)}
 .tut-hero{display:flex;align-items:center;gap:18px;justify-content:space-between;flex-wrap:wrap}
 .tut-hero b{font-size:19px;font-weight:500;letter-spacing:-.02em}.tut-hero p{margin:4px 0 0;color:var(--ink-2);font-size:15px}
 .tut-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
@@ -7611,22 +7626,62 @@ const toursFor = () => TOURS.filter(tr => (tr.id === 'basic' || tr.id === 'profi
 const tourDone = () => { try { return JSON.parse(localStorage.getItem(TOUR_DONE_KEY) || '{}'); } catch { return {}; } };
 const tourOfPage = k => k === 'home' || k === 'tutorial' || !k ? 'basic' : TOURS.some(t => t.id === k) ? k : null;
 
+/* 영상으로 배우기: 조교 업무별 30~40초 영상 (가짜 데이터로 녹화, tools/tutorial-video). 파일은 GitHub Pages의 tutorial/videos/ */
+const TUT_VID_BASE = /github\.io$/.test(location.hostname) ? 'tutorial/videos/' : 'https://seojin080429-crypto.github.io/5sciecnJ/tutorial/videos/';
+const TUT_VID_DONE = '5cience-vid-done';
+const TUT_VIDEOS = [
+  { id: 'todo', nav: 'home', title: '오늘 할 일 체크', desc: '출근하면 여기부터! 오늘 할 일을 한 번에 만들어요', secs: 31 },
+  { id: 'attend', nav: 'attend', title: '출결 체크', desc: '수업 시작하면 제일 먼저! 30초면 끝나요', secs: 34 },
+  { id: 'homework', nav: 'homework', title: '숙제 검사', desc: '양호·미흡·미제출, 누르고 저장하면 끝', secs: 34 },
+  { id: 'grades', nav: 'grades', title: '시험 답 입력·채점', desc: '학생 답만 넣으면 점수는 자동으로 나와요', secs: 40 },
+  { id: 'lessons', nav: 'lessons', title: '수업 기록 남기기', desc: '오늘 배운 내용·과제·학생 피드백을 한곳에', secs: 43 },
+  { id: 'clinic', nav: 'clinic', title: '클리닉 예약·참석 체크', desc: '학생 예약부터 참석 체크까지', secs: 30 },
+  { id: 'files', nav: 'files', title: '수업 자료 찾기', desc: '주간지·워크북·해설, 어디 있는지 헤매지 마세요', secs: 24 },
+  { id: 'worklog', nav: 'worklog', title: '내 급여 기록', desc: '근무한 날, 그날 바로 적어 두세요', secs: 31 },
+];
+const vidDone = () => { try { return JSON.parse(localStorage.getItem(TUT_VID_DONE) || '{}'); } catch { return {}; } };
+const vidsFor = () => TUT_VIDEOS.filter(v => ME.role === 'admin' || v.nav === 'home' || canSee(v.nav));
+const fmtSecs = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+function playTutVideo(id) {
+  const L = vidsFor(); let i = Math.max(0, L.findIndex(v => v.id === id));
+  const v = document.createElement('div'); v.className = 'modal-veil';
+  v.innerHTML = `<div class="vid-modal" role="dialog" aria-modal="true" aria-label="업무 영상"><div class="bar"><h3 id="vid-t"></h3><button type="button" class="btn" data-x>닫기</button></div>
+    <video id="vid-v" controls autoplay playsinline preload="auto"></video>
+    <div class="bar"><button type="button" class="btn" id="vid-prev">${ico('back')}이전 영상</button><small class="num dim" id="vid-n"></small><button type="button" class="btn vid-next" id="vid-next">다음 영상${ico('fwd')}</button></div></div>`;
+  const vid = v.querySelector('#vid-v');
+  const show = () => { const x = L[i]; v.querySelector('#vid-t').textContent = x.title; v.querySelector('#vid-n').textContent = `${i + 1} / ${L.length}`;
+    vid.poster = TUT_VID_BASE + x.id + '.jpg'; vid.src = TUT_VID_BASE + x.id + '.mp4'; vid.play().catch(() => {});
+    v.querySelector('#vid-prev').disabled = i === 0; v.querySelector('#vid-next').disabled = i === L.length - 1; v.querySelector('#vid-next').classList.remove('hl'); };
+  vid.addEventListener('ended', () => { const d = vidDone(); d[L[i].id] = 1; try { localStorage.setItem(TUT_VID_DONE, JSON.stringify(d)); } catch {} v.querySelector('#vid-next').classList.add('hl'); });
+  vid.addEventListener('error', () => { if (vid.src) toast('영상을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.', 3600); });
+  const close = () => { vid.pause(); vid.removeAttribute('src'); vid.load(); v.remove(); document.removeEventListener('keydown', onKey); if (location.hash === '#tutorial') route(); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(); });
+  v.querySelector('#vid-prev').onclick = () => { if (i > 0) { i--; show(); } };
+  v.querySelector('#vid-next').onclick = () => { if (i < L.length - 1) { i++; show(); } };
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', () => { if (v.isConnected) close(); }, { once: true });
+  document.body.appendChild(v); show();
+}
 function tutorialView(main) {
   const done = tourDone(), list = toursFor().filter(tr => tr.id !== 'basic');
   const nDone = list.filter(tr => done[tr.id]).length;
+  const vids = vidsFor(), vd = vidDone();
   const groups = [];
   const order = tr => { const k = NAV.findIndex(n => n[0] === tr.id); return k < 0 ? 999 : k; };
   const grpOf = tr => ['수업 준비', '수업 진행', '학생 관리'].includes(navOf(tr.id)?.[1]) ? navOf(tr.id)[1] : '계정·관리';
   list.slice().sort((a, b) => order(a) - order(b)).forEach(tr => { const g = grpOf(tr); let x = groups.find(y => y.name === g); if (!x) groups.push(x = { name: g, items: [] }); x.items.push(tr); });
   const card = tr => { const n = tourSteps(tr).length, d = done[tr.id];
     return `<button type="button" class="tut-card${d ? ' is-done' : ''}" data-tour="${tr.id}"><span class="tut-ico">${ico(tr.icon)}</span><b>${esc(tr.title)}</b><span>${esc(tr.desc)}</span><small class="num">${n}단계${d ? ' · ✓ 다시 보기' : ''}</small></button>`; };
-  main.innerHTML = chapHead('도움말', '', '사용법 튜토리얼', '기능을 고르면 실제 화면으로 옮겨 가며 한 군데씩 짚어 알려 줘요. 화면의 데이터는 바뀌지 않으니 편하게 넘겨 보세요.') + `<div class="stack">
+  main.innerHTML = chapHead('도움말', '', '사용법 튜토리얼', '업무 영상으로 먼저 보고, 기능을 고르면 실제 화면으로 옮겨 가며 한 군데씩 짚어 알려 줘요. 화면의 데이터는 바뀌지 않으니 편하게 넘겨 보세요.') + `<div class="stack">
     <section class="card tut-hero"><div><b>${done.basic ? '다시 둘러보기' : '처음이라면 여기부터'}</b><p>메뉴·홈·도움말·프로필이 어디 있는지 1분 만에 봐요.</p>
       <div class="tut-prog" role="img" aria-label="튜토리얼 ${list.length}개 중 ${nDone}개 완료"><i style="width:${list.length ? Math.round(nDone / list.length * 100) : 0}%"></i></div><small class="num">기능별 ${nDone} / ${list.length} 완료</small></div>
       <button type="button" class="btn solid" data-tour="basic">${ico('book')}${done.basic ? '다시 보기' : '둘러보기 시작'}</button></section>
+    ${vids.length ? `<section><h2 class="sec-h">영상으로 배우기 <small>업무별 30초~1분 · ${vids.filter(x => vd[x.id]).length} / ${vids.length} 봤어요</small></h2><div class="vid-grid">${vids.map((x, n) => `<button type="button" class="vid-card${vd[x.id] ? ' is-done' : ''}" data-vid="${x.id}"><span class="vid-th" style="background-image:url('${TUT_VID_BASE}${x.id}.jpg')"><em>${vd[x.id] ? '✓ 봤어요' : '업무 ' + String(n + 1).padStart(2, '0')}</em><i>${fmtSecs(x.secs)}</i></span><b>${esc(x.title)}</b><span>${esc(x.desc)}</span></button>`).join('')}</div></section>` : ''}
     <section class="card tut-tip"><b>어느 화면에서든</b><p>위쪽 막대의 <span class="tut-q">?</span> 버튼을 누르면 지금 보고 있는 화면의 튜토리얼이 바로 시작돼요. 진행 중엔 ← → 키로 넘기고 Esc로 끝내요.</p></section>
     ${groups.map(g => `<section><h2 class="sec-h">${esc(g.name)}</h2><div class="tut-grid">${g.items.map(card).join('')}</div></section>`).join('')}</div>`;
   main.querySelectorAll('[data-tour]').forEach(b => b.onclick = () => startTour(b.dataset.tour));
+  main.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => playTutVideo(b.dataset.vid));
 }
 /* 위쪽 막대의 ? 버튼: 지금 화면의 튜토리얼 */
 function tourHere() {

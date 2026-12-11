@@ -10,6 +10,10 @@
 - 디자인: 다크 #030710/#cce9ff/#7fc8ff, 라이트 #f2faff/#030710/#006ddd, JetBrains Mono 및 Inter/Pretendard, 컨트롤 7px/카드 18px. 실제 CSS 우선.
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
+## 조교 교육 영상 (v0.1.77, Claude 2026-12-11)
+- 튜토리얼 탭 위쪽에 '영상으로 배우기' 8편(할 일·출결·숙제·시험 답 입력·수업 기록·클리닉·자료·급여, 24~43초). 카드를 누르면 창에서 재생, 이전/다음, 다 보면 ✓(localStorage '5cience-vid-done'). 조교는 볼 수 있는 메뉴의 영상만, 관리자는 전부.
+- 영상 파일은 tutorial/videos/(GitHub Pages에서 재생, 앱은 CSP media-src 추가). 만드는 도구는 tools/tutorial-video/(가짜 데이터 mock + Playwright 녹화 + ffmpeg), README 참고. 화면이 크게 바뀌면 다시 녹화.
+
 ## 수업 관리 첫 화면
 - 직원 앱의 수업 진행 메뉴에 수업 관리(`#lessons/<반>/<날짜>`)를 추가했어요. 반·날짜를 선택해 출결·숙제 기록 집계와 시험 회차를 보고 기존 화면으로 이동할 수 있어요.
 - 수업 기록의 배운 내용·다음 과제·공지와 학생별 피드백·목표·이행 상태를 저장해요. 수정한 내용만 전송해 다른 필드를 보존하고, 저장하지 않은 입력이 있을 때 화면 이동을 확인해요.
