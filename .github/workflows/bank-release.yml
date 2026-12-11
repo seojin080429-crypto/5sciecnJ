@@ -2,6 +2,7 @@ name: Question bank release
 # 5CIENCE 문제은행(별도 프로그램) 설치 파일 배포. bank/src-tauri/tauri.conf.json 의 version 을 올린 뒤 Actions 에서 'Run workflow'.
 # 운영실 자동 업데이트(releases/latest)가 깨지지 않게 문제은행은 '미리 보기(prerelease)' 릴리스 bank-v<버전> 으로 올리고,
 # 자동 업데이트용 latest.json 은 고정 태그 bank-latest 릴리스에 덮어써요 (앱 업데이트 주소: releases/download/bank-latest/latest.json).
+# Windows(.exe)와 맥(.dmg, Apple Silicon·Intel 겸용 universal)을 차례로 만들어요(한 번에 하나: latest.json 합치기가 겹치지 않게).
 on:
   workflow_dispatch:
 permissions:
@@ -11,14 +12,27 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    runs-on: windows-latest
-    timeout-minutes: 45
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --target x86_64-pc-windows-msvc --bundles nsis
+            rust_targets: x86_64-pc-windows-msvc
+          - os: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
       - run: npm install
         working-directory: bank
       - run: node prepare.mjs
@@ -28,7 +42,7 @@ jobs:
         shell: bash
         run: |
           v=$(node -p "require('./bank/src-tauri/tauri.conf.json').version")
-          body=$(awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' bank/CHANGELOG.md | sed '/^\s*$/d')
+          body=$(awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' bank/CHANGELOG.md | grep -v '^[[:space:]]*$' || true)
           [[ -n "$body" ]] || { echo "::error::bank/CHANGELOG.md 에 '## $v' 단락이 없어요"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
           { echo "body<<NOTES_EOF"; echo "$body"; echo "NOTES_EOF"; } >> "$GITHUB_OUTPUT"
@@ -46,7 +60,7 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: true
-          args: --target x86_64-pc-windows-msvc
+          args: ${{ matrix.args }}
       - name: Copy latest.json to bank-latest
         shell: bash
         env:

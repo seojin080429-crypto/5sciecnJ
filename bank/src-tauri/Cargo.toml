@@ -1,6 +1,6 @@
 [package]
 name = "fivecience-bank"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 
 [build-dependencies]
@@ -24,6 +24,12 @@ pdf-extract = "0.9"
 cfb = "0.10"
 flate2 = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Codex 설치 파일(npm .tgz) 풀기
+tar = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+
+# 맥: Drive 갱신 토큰은 키체인에 둬요.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }

@@ -54,26 +54,49 @@ fn is_agy(exe: &Path) -> bool {
     exe.file_stem().map(|s| s.to_string_lossy().eq_ignore_ascii_case("agy")).unwrap_or(false)
 }
 
-/// 이 프로그램이 직접 설치한 도구 폴더
+fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+/// 이 프로그램이 직접 설치한 도구 폴더 (Windows: %LOCALAPPDATA%\5cience-bank\tools, 맥: ~/Library/Application Support/5cience-bank/tools)
 pub fn tools_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("5cience-bank").join("tools"))
+    if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("5cience-bank").join("tools"))
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library").join("Application Support").join("5cience-bank").join("tools"))
+    } else {
+        home().map(|h| h.join(".local").join("share").join("5cience-bank").join("tools"))
+    }
+}
+
+/// Codex npm 묶음 이름(플랫폼)과 그 안의 폴더 이름
+fn codex_platform() -> Option<(&'static str, &'static str)> {
+    if cfg!(all(windows, target_arch = "x86_64")) {
+        Some(("win32-x64", "x86_64-pc-windows-msvc"))
+    } else if cfg!(all(windows, target_arch = "aarch64")) {
+        Some(("win32-arm64", "aarch64-pc-windows-msvc"))
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some(("darwin-arm64", "aarch64-apple-darwin"))
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some(("darwin-x64", "x86_64-apple-darwin"))
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(("linux-x64", "x86_64-unknown-linux-musl"))
+    } else {
+        None
+    }
 }
 
 fn codex_bin_dir() -> Option<PathBuf> {
-    tools_dir().map(|t| t.join("codex").join("package").join("vendor").join("x86_64-pc-windows-msvc"))
+    let (_, triple) = codex_platform()?;
+    tools_dir().map(|t| t.join("codex").join("package").join("vendor").join(triple))
 }
 
-/// PATH에서 프로그램 찾기 (Windows는 .cmd/.exe/.ps1 shim 포함)
-pub fn which(bin: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()).split(';').map(|s| s.to_ascii_lowercase()).collect()
-    } else {
-        vec![String::new()]
-    };
-    let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
-    // npm 전역 설치 폴더가 PATH에 없을 때 대비
+/// PATH + 설치 프로그램들이 쓰는 폴더. 맥에서 Finder로 연 앱은 PATH가 아주 짧아서(/usr/bin:/bin…) 꼭 붙여요.
+fn search_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let h = home();
     if cfg!(windows) {
+        // npm 전역 설치 폴더가 PATH에 없을 때 대비
         if let Some(a) = std::env::var_os("APPDATA") {
             dirs.push(PathBuf::from(a).join("npm"));
         }
@@ -82,13 +105,43 @@ pub fn which(bin: &str) -> Option<PathBuf> {
             dirs.push(PathBuf::from(&l).join("agy").join("bin"));
             dirs.push(PathBuf::from(&l).join("Programs").join("agy"));
         }
-        if let Some(c) = codex_bin_dir() {
-            dirs.push(c.join("bin"));
+    } else {
+        for d in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            dirs.push(PathBuf::from(d));
         }
-        if let Some(h) = std::env::var_os("USERPROFILE") {
-            dirs.push(PathBuf::from(h).join(".local").join("bin"));
+        if let Some(h) = &h {
+            dirs.push(h.join(".npm-global").join("bin"));
+            dirs.push(h.join(".antigravity").join("bin"));
+            dirs.push(h.join(".claude").join("local"));
         }
     }
+    if let Some(h) = &h {
+        dirs.push(h.join(".local").join("bin"));
+    }
+    if let Some(c) = codex_bin_dir() {
+        dirs.push(c.join("bin"));
+        dirs.push(c.join("codex"));
+    }
+    dirs
+}
+
+fn child_path() -> Option<std::ffi::OsString> {
+    let mut d = search_dirs();
+    if let Some(c) = codex_bin_dir() {
+        d.insert(0, c.join("codex-path"));
+        d.insert(0, c.join("path"));
+    }
+    std::env::join_paths(d).ok()
+}
+
+/// PATH에서 프로그램 찾기 (Windows는 .cmd/.exe/.ps1 shim 포함)
+pub fn which(bin: &str) -> Option<PathBuf> {
+    let exts: Vec<String> = if cfg!(windows) {
+        std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()).split(';').map(|s| s.to_ascii_lowercase()).collect()
+    } else {
+        vec![String::new()]
+    };
+    let dirs = search_dirs();
     for d in dirs {
         for e in &exts {
             let p = d.join(format!("{bin}{e}"));
@@ -116,6 +169,9 @@ fn command_for(exe: &Path) -> tokio::process::Command {
     {
         // 검은 콘솔 창이 뜨지 않게
         c.creation_flags(0x0800_0000);
+    }
+    if let Some(p) = child_path() {
+        c.env("PATH", p);
     }
     c.kill_on_drop(true);
     c
@@ -198,15 +254,6 @@ pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64,
             stdin_text = None;
         }
         "codex" => {
-            if let Some(d) = codex_bin_dir() {
-                // 직접 설치한 Codex가 쓰는 rg.exe 폴더
-                let p = std::env::var_os("PATH").unwrap_or_default();
-                let mut v: Vec<PathBuf> = vec![d.join("codex-path")];
-                v.extend(std::env::split_paths(&p));
-                if let Ok(j) = std::env::join_paths(v) {
-                    c.env("PATH", j);
-                }
-            }
             c.arg("exec").arg("--skip-git-repo-check").arg("--sandbox").arg("read-only").arg("--color").arg("never");
             for n in &names {
                 c.arg("-i").arg(n);
@@ -288,48 +335,52 @@ fn json_tail(s: &str) -> Option<serde_json::Value> {
 // ---------------- 설치·로그인 (Node.js 없이) ----------------
 
 /// 이 PC에 AI 프로그램 설치. 사용자가 설정 화면에서 '설치'를 눌렀을 때만 불려요.
-/// - claude: 공식 설치 스크립트(claude.ai/install.ps1) → %USERPROFILE%\.local\bin\claude.exe
-/// - gemini: Antigravity CLI 공식 설치 스크립트(antigravity.google/cli/install.ps1) → agy.exe
-/// - codex: npm 저장소의 Windows용 묶음(@openai/codex@<최신>-win32-x64)을 받아 tools\codex에 풀기(Windows 10 기본 tar 사용)
-pub async fn install(tool: &str) -> Result<Tool, String> {
-    if !cfg!(windows) {
-        return Err("Windows에서만 설치할 수 있어요.".into());
-    }
-    let script: String = match tool {
-        "claude" => "irm https://claude.ai/install.ps1 | iex".into(),
-        "gemini" => "irm https://antigravity.google/cli/install.ps1 | iex".into(),
-        "codex" => {
-            let d = tools_dir().ok_or("설치 폴더를 찾지 못했어요.")?.join("codex");
-            let d = d.to_string_lossy().replace('\'', "''");
-            format!(
-                "$v=(Invoke-RestMethod 'https://registry.npmjs.org/@openai/codex/latest').version\n\
-                 $t=(Invoke-RestMethod \"https://registry.npmjs.org/@openai/codex/$v-win32-x64\").dist.tarball\n\
-                 $f=Join-Path $env:TEMP \"5cience-codex-$v.tgz\"\n\
-                 Invoke-WebRequest -UseBasicParsing $t -OutFile $f\n\
-                 $d='{d}'\n\
-                 if (Test-Path $d) {{ Remove-Item $d -Recurse -Force }}\n\
-                 New-Item -ItemType Directory -Force $d | Out-Null\n\
-                 tar -xzf $f -C $d\n\
-                 if ($LASTEXITCODE -ne 0) {{ throw 'tar failed' }}\n\
-                 Remove-Item $f -Force\n"
-            )
+/// - claude: 공식 설치 스크립트(Windows install.ps1 / 맥 install.sh) → ~/.local/bin/claude
+/// - gemini: Antigravity CLI 공식 설치 스크립트(antigravity.google/cli/install.ps1 / install.sh) → agy
+/// - codex: npm 저장소의 이 OS용 묶음(@openai/codex@<최신>-<플랫폼>)을 받아 tools/codex에 풀기
+pub async fn install(http: &reqwest::Client, tool: &str) -> Result<Tool, String> {
+    let log = match tool {
+        "codex" => install_codex(http).await.err().unwrap_or_default(),
+        "claude" | "gemini" => {
+            let (win, unix) = if tool == "claude" {
+                ("irm https://claude.ai/install.ps1 | iex", "curl -fsSL https://claude.ai/install.sh | bash")
+            } else {
+                ("irm https://antigravity.google/cli/install.ps1 | iex", "curl -fsSL https://antigravity.google/cli/install.sh | bash")
+            };
+            run_script(win, unix).await?
         }
         _ => return Err("알 수 없는 AI 프로그램이에요.".into()),
     };
-    let full = format!(
-        "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12\n{script}"
-    );
-    let mut c = tokio::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    c.creation_flags(0x0800_0000);
-    let mut child = c.spawn().map_err(|_| "PowerShell을 실행하지 못했어요.".to_string())?;
+    match detect().await.into_iter().find(|t| t.id == tool) {
+        Some(t) if t.found => Ok(t),
+        _ => Err(format!("설치가 끝나지 않았어요. {}", short(&log))),
+    }
+}
+
+/// 설치 스크립트 실행(창 없이). 돌려주는 값은 오류 확인용 출력.
+async fn run_script(win: &str, unix: &str) -> Result<String, String> {
+    let mut c;
+    if cfg!(windows) {
+        c = tokio::process::Command::new("powershell.exe");
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"]);
+        #[cfg(windows)]
+        c.creation_flags(0x0800_0000);
+    } else {
+        c = tokio::process::Command::new("/bin/bash");
+        c.arg("-s");
+        if let Some(p) = child_path() {
+            c.env("PATH", p);
+        }
+    }
+    let body = if cfg!(windows) {
+        format!("$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12\n{win}\n")
+    } else {
+        format!("set -eo pipefail\n{unix}\n")
+    };
+    c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    let mut child = c.spawn().map_err(|_| "설치 프로그램을 실행하지 못했어요.".to_string())?;
     if let Some(mut si) = child.stdin.take() {
-        let _ = si.write_all(full.as_bytes()).await;
+        let _ = si.write_all(body.as_bytes()).await;
         drop(si);
     }
     let o = match tokio::time::timeout(Duration::from_secs(1200), child.wait_with_output()).await {
@@ -337,39 +388,101 @@ pub async fn install(tool: &str) -> Result<Tool, String> {
         Ok(Err(_)) => return Err("설치 중 문제가 생겼어요.".into()),
         Err(_) => return Err("설치가 너무 오래 걸려서 멈췄어요. 인터넷을 확인하고 다시 눌러 주세요.".into()),
     };
-    let found = detect().await.into_iter().find(|t| t.id == tool);
-    match found {
-        Some(t) if t.found => Ok(t),
-        _ => {
-            let err = String::from_utf8_lossy(&o.stderr).to_string();
-            let out = String::from_utf8_lossy(&o.stdout).to_string();
-            Err(format!("설치가 끝나지 않았어요. {}", short(if err.trim().is_empty() { &out } else { &err })))
+    let err = String::from_utf8_lossy(&o.stderr).to_string();
+    Ok(if err.trim().is_empty() { String::from_utf8_lossy(&o.stdout).to_string() } else { err })
+}
+
+async fn install_codex(http: &reqwest::Client) -> Result<(), String> {
+    let (plat, _) = codex_platform().ok_or("이 컴퓨터에서는 Codex를 설치할 수 없어요.")?;
+    let dir = tools_dir().ok_or("설치 폴더를 찾지 못했어요.")?.join("codex");
+    let get = |u: String| async move {
+        let r = http.get(&u).timeout(Duration::from_secs(60)).send().await.map_err(|_| "npm 저장소에 연결하지 못했어요.".to_string())?;
+        if !r.status().is_success() {
+            return Err(format!("npm 저장소 오류({})", r.status().as_u16()));
+        }
+        r.json::<serde_json::Value>().await.map_err(|_| "npm 저장소 답을 읽지 못했어요.".to_string())
+    };
+    let v = get("https://registry.npmjs.org/@openai/codex/latest".into()).await?;
+    let ver = v["version"].as_str().filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or("Codex 버전을 찾지 못했어요.")?;
+    let m = get(format!("https://registry.npmjs.org/@openai/codex/{ver}-{plat}")).await?;
+    let url = m["dist"]["tarball"].as_str().filter(|u| u.starts_with("https://registry.npmjs.org/")).ok_or("Codex 설치 파일 주소를 찾지 못했어요.")?.to_string();
+    let integrity = m["dist"]["integrity"].as_str().unwrap_or("").to_string();
+    let bytes = http
+        .get(&url)
+        .timeout(Duration::from_secs(1200))
+        .send()
+        .await
+        .map_err(|_| "Codex를 받지 못했어요.".to_string())?
+        .bytes()
+        .await
+        .map_err(|_| "Codex를 받다가 끊겼어요. 다시 눌러 주세요.".to_string())?;
+    // npm이 주는 sha512 값으로 받은 파일 확인
+    if let Some(want) = integrity.strip_prefix("sha512-") {
+        use sha2::Digest;
+        let got = base64::engine::general_purpose::STANDARD.encode(sha2::Sha512::digest(&bytes));
+        if got != want {
+            return Err("받은 Codex 파일이 손상됐어요. 다시 눌러 주세요.".into());
         }
     }
+    let tmp = dir.with_extension("new");
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).map_err(|_| "설치 폴더를 만들지 못했어요.".to_string())?;
+        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(std::io::Cursor::new(bytes)));
+        ar.set_preserve_permissions(true);
+        ar.unpack(&tmp).map_err(|_| "Codex 파일을 풀지 못했어요.".to_string())?;
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(&tmp, &dir).map_err(|_| "Codex 설치 폴더를 바꾸지 못했어요. 문제은행을 다시 켜고 눌러 주세요.".to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| "Codex 설치 중 문제가 생겼어요.".to_string())?
 }
 
 /// 로그인용으로 AI 프로그램을 보이는 창으로 열어요(사용자가 그 창에서 브라우저 로그인).
+/// Windows는 새 콘솔 창, 맥은 터미널 앱.
 pub fn login(tool: &str) -> Result<(), String> {
     let exe = find_tool(tool).ok_or("먼저 설치해 주세요.")?;
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     let args: Vec<&str> = match tool {
         "codex" => vec!["login"],
         _ => vec![],
     };
-    let is_script = exe.extension().map(|e| matches!(e.to_string_lossy().to_ascii_lowercase().as_str(), "cmd" | "bat")).unwrap_or(false);
-    let mut c = if is_script {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/K").arg(&exe);
-        c
-    } else {
-        std::process::Command::new(&exe)
-    };
-    c.args(&args).current_dir(home);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        let home = home().unwrap_or_else(std::env::temp_dir);
+        let is_script = exe.extension().map(|e| matches!(e.to_string_lossy().to_ascii_lowercase().as_str(), "cmd" | "bat")).unwrap_or(false);
+        let mut c = if is_script {
+            let mut c = std::process::Command::new("cmd");
+            c.arg("/K").arg(&exe);
+            c
+        } else {
+            std::process::Command::new(&exe)
+        };
+        c.args(&args).current_dir(home);
+        if let Some(p) = child_path() {
+            c.env("PATH", p);
+        }
         // 새 콘솔 창(CREATE_NEW_CONSOLE)
         c.creation_flags(0x0000_0010);
+        return c.spawn().map(|_| ()).map_err(|_| "프로그램을 열지 못했어요.".to_string());
     }
-    c.spawn().map(|_| ()).map_err(|_| "프로그램을 열지 못했어요.".to_string())
+    #[cfg(not(windows))]
+    {
+        let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+        let mut cmd = format!("cd ~ && export PATH={}; {}", q(&child_path().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()), q(&exe.to_string_lossy()));
+        for a in &args {
+            cmd.push(' ');
+            cmd.push_str(a);
+        }
+        let apple = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        std::process::Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(format!("tell application \"Terminal\" to do script \"{}\"", apple(&cmd)))
+            .arg("-e")
+            .arg("tell application \"Terminal\" to activate")
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "터미널을 열지 못했어요.".to_string())
+    }
 }

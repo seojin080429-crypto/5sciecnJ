@@ -96,11 +96,11 @@ pub trait Vault: Send + Sync {
     fn clear(&self, uid: &str);
 }
 
-/// Windows 자격 증명 관리자(사용자 단위 DPAPI 암호화)
-#[cfg(windows)]
+/// Windows 자격 증명 관리자(사용자 단위 DPAPI 암호화), 맥은 키체인(문제은행 맥 버전)
+#[cfg(any(windows, target_os = "macos"))]
 pub struct KeyringVault;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl Vault for KeyringVault {
     fn load(&self, uid: &str) -> Option<String> {
         keyring::Entry::new(KEYRING_SERVICE, uid)
@@ -136,11 +136,11 @@ impl Vault for MemoryOnlyVault {
 
 pub fn default_vault() -> Box<dyn Vault> {
     let _ = KEYRING_SERVICE;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         Box::new(KeyringVault)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Box::new(MemoryOnlyVault)
     }

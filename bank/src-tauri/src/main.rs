@@ -22,6 +22,8 @@ use tauri_plugin_updater::UpdaterExt;
 const SUPABASE_URL: &str = "https://api-production-79a62a1c.up.railway.app";
 const SUPABASE_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6IjVjaWVuY2UiLCJpYXQiOjE3NjUxNTIwMDAsImV4cCI6MjA4MDUxMjAwMH0.kSzqhfAuOSky2zkq-LWM0E_foXMVl8tKTefuWzaiVyA";
 
+struct Http(reqwest::Client);
+
 pub(crate) fn rand_hex(n: usize) -> String {
     use rand::RngCore;
     let mut b = vec![0u8; n];
@@ -122,8 +124,8 @@ async fn ai_run(tool: String, prompt: String, images: Vec<ai::InImage>, timeout_
 }
 /// 설정 화면 '설치' 버튼(사용자가 누를 때만): Node.js 없이 AI 프로그램 설치
 #[tauri::command]
-async fn ai_install(tool: String) -> Result<ai::Tool, String> {
-    ai::install(&tool).await
+async fn ai_install(http: State<'_, Http>, tool: String) -> Result<ai::Tool, String> {
+    ai::install(&http.0, &tool).await
 }
 /// 설정 화면 '로그인' 버튼: AI 프로그램을 보이는 창으로 열어 로그인
 #[tauri::command]
@@ -156,10 +158,12 @@ fn app_version(app: AppHandle) -> String {
 
 fn main() {
     let drive = Drive::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), drive::default_vault());
+    let http = reqwest::Client::builder().user_agent("5cience-bank").build().expect("http");
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(drive)
+        .manage(Http(http))
         .invoke_handler(tauri::generate_handler![
             drive_status,
             drive_connect,
