@@ -15,7 +15,7 @@ async function saveQuestion(row, { done = false, id = null } = {}) {
   return q;
 }
 async function writeHwpx(q) {
-  const bytes = await buildHwpx([q], { withAnswer: true, noNum: false });
+  const bytes = await buildProblemHwpx(q);   // 서버 사본은 문제 파일. 해설 파일은 Drive에 올릴 때 따로 만들어요
   let img = null;
   if (!q.img || q.category === 'variant' || (!q.source_q && q.typed)) {   // 원본 그림이 없는 문제는 한글 모양 그림을 저장해서 목록·오답노트에 써요
     try { const svgs = await hwpxSvgs(bytes, 1); const png = svgs[0] && await svgToPng(svgs[0]); if (png) img = png; } catch (e) { console.warn('미리보기 그림 실패', e); }
@@ -29,21 +29,26 @@ async function writeHwpx(q) {
 
 /* ---------- Drive 동기화 (선생님 PC) ---------- */
 /* Drive 폴더: 한글 파일과 그림을 나눠요(정서진 12-11). 5CIENCE 문제은행/한글|그림/<구분>/<과목> */
-const drivePath = (kind, q) => ['5CIENCE 문제은행', kind, CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
+const drivePath = (kind, q, sub) => ['5CIENCE 문제은행', kind, ...(sub ? [sub] : []), CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
 /* 예전(0.2.6까지) '5CIENCE 문제은행/<구분>/<과목>'에 올린 파일을 새 폴더로 한 번 옮겨요 */
 const LAYOUT_KEY = '5cience-bank-drive-layout';
+/* 0.2.11: 이미 올린 문제도 문제 파일·해설 파일로 나눠 다시 만들어요(한글/문제, 한글/해설). 그림은 그림 폴더로 옮겨요. */
 async function driveRelayout() {
-  if (localStorage.getItem(LAYOUT_KEY) === '2') return;
-  const L = await sb.from('bank_files').select('question_id, drive_file_id, img_file_id, sol_file_id').not('drive_file_id', 'is', null).limit(5000);
+  if (localStorage.getItem(LAYOUT_KEY) === '3') return;
+  const L = await sb.from('bank_files').select('question_id, drive_file_id, sol_drive_file_id, img_file_id, sol_file_id').not('drive_file_id', 'is', null).limit(5000);
   if (L.error) return;
-  const qs = L.data.length ? await sb.from('bank_questions').select('id, category, subject').in('id', L.data.map(x => x.question_id)) : { data: [] };
-  const byId = new Map((qs.data || []).map(q => [q.id, q])); let bad = 0;
-  for (const f of L.data) { const q = byId.get(f.question_id); if (!q) continue;
-    for (const [col, kind] of [['drive_file_id', '한글'], ['img_file_id', '그림'], ['sol_file_id', '그림']]) {
-      if (!f[col]) continue;
-      try { await invoke('drive_move', { jwt: await jwt(), path: drivePath(kind, q), fileId: f[col] }); } catch (e) { bad++; console.warn('Drive 옮기기 실패', e); }
-    } }
-  if (!bad) localStorage.setItem(LAYOUT_KEY, '2');
+  let bad = 0;
+  for (const f of L.data) {
+    const r = await sb.from('bank_questions').select('*').eq('id', f.question_id).maybeSingle(); const q = r.data; if (!q?.code) continue;
+    try {
+      const prob = b64.fromBytes(await buildProblemHwpx(q)), sol = b64.fromBytes(await buildSolHwpx(q));
+      const fid = await invoke('drive_put', { jwt: await jwt(), path: drivePath('한글', q, '문제'), name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: prob, fileId: f.drive_file_id });
+      const sfid = await invoke('drive_put', { jwt: await jwt(), path: drivePath('한글', q, '해설'), name: `${q.code}_해설.hwpx`, mime: 'application/hwp+zip', data: sol, fileId: f.sol_drive_file_id || null });
+      for (const col of ['img_file_id', 'sol_file_id']) if (f[col]) await invoke('drive_move', { jwt: await jwt(), path: drivePath('그림', q), fileId: f[col] });
+      await sb.from('bank_files').update({ drive_file_id: fid, sol_drive_file_id: sfid }).eq('question_id', q.id);
+    } catch (e) { bad++; console.warn('Drive 다시 만들기 실패', q.code, e); }
+  }
+  if (!bad) localStorage.setItem(LAYOUT_KEY, '3');
 }
 let SYNCING = false, SYNC_AGAIN = false;
 async function driveSyncQuiet() {
@@ -54,7 +59,7 @@ async function driveSyncQuiet() {
     const st = await invoke('drive_status', { jwt: await jwt() }).catch(() => null);
     if (!st || !st.connected) return;
     await driveRelayout().catch(e => console.warn(e));
-    const todo = await sb.from('bank_files').select('question_id, drive_file_id, img_file_id, sol_file_id').is('drive_synced_at', null).limit(200);
+    const todo = await sb.from('bank_files').select('question_id, drive_file_id, sol_drive_file_id, img_file_id, sol_file_id').is('drive_synced_at', null).limit(200);
     if (todo.error || !todo.data.length) return;
     const ids = todo.data.map(x => x.question_id);
     const qs = await sb.from('bank_questions').select('id, code, category, subject').in('id', ids);
@@ -62,9 +67,12 @@ async function driveSyncQuiet() {
     for (const f of todo.data) {
       const q = byId.get(f.question_id); if (!q?.code) continue;
       const one = await sb.from('bank_files').select('hwpx, updated_at').eq('question_id', q.id).single(); if (one.error || !one.data.hwpx) continue;
-      const path = drivePath('한글', q), ipath = drivePath('그림', q);
+      const path = drivePath('한글', q, '문제'), spath = drivePath('한글', q, '해설'), ipath = drivePath('그림', q);
       try {
+        const full = await sb.from('bank_questions').select('*').eq('id', q.id).single();
+        const sol = full.data ? b64.fromBytes(await buildSolHwpx(full.data)) : null;
         const fid = await invoke('drive_put', { jwt: await jwt(), path, name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: one.data.hwpx, fileId: f.drive_file_id || null });
+        const sfid = sol ? await invoke('drive_put', { jwt: await jwt(), path: spath, name: `${q.code}_해설.hwpx`, mime: 'application/hwp+zip', data: sol, fileId: f.sol_drive_file_id || null }) : f.sol_drive_file_id || null;
         // 원본 문제·해설 그림도 Drive로 올리고, DB에는 가벼운 미리보기(webp)만 남겨요.
         const im = await sb.from('bank_questions').select('img, sol_img').eq('id', q.id).single();
         const up = {}, qUp = {};
@@ -80,7 +88,7 @@ async function driveSyncQuiet() {
         }
         if (Object.keys(qUp).length) await sb.from('bank_questions').update(qUp).eq('id', q.id);
         // Drive에 올라가면 서버 한글 사본(hwpx)은 지워요: 문제 파일은 Drive에만 둬요.
-        await sb.from('bank_files').update({ drive_file_id: fid, drive_synced_at: new Date().toISOString(), hwpx: null, ...up }).eq('question_id', q.id).eq('updated_at', one.data.updated_at);
+        await sb.from('bank_files').update({ drive_file_id: fid, sol_drive_file_id: sfid, drive_synced_at: new Date().toISOString(), hwpx: null, ...up }).eq('question_id', q.id).eq('updated_at', one.data.updated_at);
       } catch (e) { console.warn('Drive 올리기 실패', q.code, e); }
     }
   } finally { SYNCING = false; if (SYNC_AGAIN) setTimeout(driveSyncQuiet, 500); }
@@ -363,7 +371,7 @@ VIEWS.q = async (main, [id]) => {
   main.innerHTML = `<div class="wrap wide">
     <div class="bar" style="margin-bottom:12px"><a class="btn sm" href="#${q.status === 'draft' ? 'review' : 'search'}">← 목록</a><span class="qcode" style="font-size:var(--qb-text-title)">${esc(q.code || '')}</span>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : '<span class="tag ok">확인 끝</span>'} ${revTag(rv)}
       ${origin ? `<span class="dim cap">원본 <a href="#q/${origin.id}" class="qcode">${esc(origin.code)}</a></span>` : ''}${(variants.data || []).length ? `<span class="dim cap">변형 ${(variants.data || []).map(v => `<a href="#q/${v.id}" class="qcode">${esc(v.code)}</a>`).join(' ')}</span>` : ''}
-      <span class="sp"></span>${q.category !== 'variant' ? `<button class="btn sm" id="mkvar">변형 만들기</button>` : ''}<button class="btn sm" id="dl">한글 파일 받기</button>${isAdmin() ? '<button class="btn sm danger" id="del">삭제</button>' : ''}</div>
+      <span class="sp"></span>${q.category !== 'variant' ? `<button class="btn sm" id="mkvar">변형 만들기</button>` : ''}<button class="btn sm" id="dl">문제 한글 파일</button><button class="btn sm" id="dls">해설 한글 파일</button>${isAdmin() ? '<button class="btn sm danger" id="del">삭제</button>' : ''}</div>
     <div class="split">
       <div class="pane"><div class="card" style="padding:16px"><div class="bar"><h3 style="margin:0">${q.img && q.source_q ? '원본' : origin ? '원본 문제(변형 전)' : '미리보기'}</h3><span class="sp"></span><div class="seg" id="lv"><button class="on" data-v="orig">원본</button><button data-v="html">타이핑</button><button data-v="hwp">한글 모양</button></div></div>
         <div id="left" style="margin-top:12px"></div></div>
@@ -454,7 +462,8 @@ VIEWS.q = async (main, [id]) => {
     try { await saveQuestion({ ...row, status: 'done' }, { id: q.id, done: true }); msg.className = 'msg good'; msg.textContent = '저장했어요. 한글 파일도 만들었어요' + (ME.teacher ? ' (Drive에 올리는 중).' : '.'); refreshBadge();
       if (q.status === 'draft') { const nx = await sb.from('bank_questions').select('id').eq('status', 'draft').neq('id', q.id).order('created_at').limit(1); if (nx.data?.[0] && await dialog({ title: '저장했어요', text: '다음 확인할 문제로 갈까요?', ok: '다음 문제' })) location.hash = '#q/' + nx.data[0].id; }
     } catch (err) { msg.className = 'msg bad'; msg.textContent = '저장하지 못했어요: ' + (err.message || err); } });
-  $('#dl').onclick = async () => { const f = await sb.from('bank_files').select('hwpx').eq('question_id', q.id).maybeSingle(); const bytes = f.data?.hwpx ? b64.toBytes(f.data.hwpx) : await buildHwpx([{ ...q, typed: readForm() }], { withAnswer: true }); if (await saveFile(`${q.code || '문제'}.hwpx`, bytes)) toast('저장했어요.'); };
+  $('#dl').onclick = async () => { if (await saveFile(`${q.code || '문제'}.hwpx`, await buildProblemHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
+  $('#dls').onclick = async () => { if (await saveFile(`${q.code || '문제'}_해설.hwpx`, await buildSolHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
   $('#del')?.addEventListener('click', async () => { if (!await dialog({ title: '문제 삭제', text: `${q.code} 문제를 지울까요? 한글 파일도 같이 지워져요(Drive 파일은 그대로 남아요).`, ok: '삭제', danger: true })) return;
     const d = await sb.from('bank_questions').delete().eq('id', q.id); if (d.error) return toast(d.error.message, 5000); toast('지웠어요.'); location.hash = '#search'; });
   $('#mkvar')?.addEventListener('click', () => makeVariant(q));
