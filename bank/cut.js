@@ -62,19 +62,32 @@ function bankDetect(pages, kind) {
   if (best.length < 2 && cands.length > 1) return [];
   const twoCol = best.some(c => colOf(c) === 1) && best.some(c => colOf(c) === 0);
   const midX = p => { const r = best.filter(c => c.p === p && colOf(c) === 1); const all = best.filter(c => colOf(c) === 1); return Math.min(...(r.length ? r : all).map(c => c.x)) - 2; };
+  // 쪽 왼쪽 여백(왼쪽 단 번호 x): 글자를 못 읽는 PDF에서 오른쪽 끝을 좌우 대칭으로 어림해요
+  const pageLeft = p => { const r = best.filter(c => c.p === p && colOf(c) === 0); const all = best.filter(c => colOf(c) === 0); const L = r.length ? r : all.length ? all : best; return Math.min(...L.map(c => c.x)); };
   return best.map((c, i) => {
     const P = pages[c.p], col = colOf(c), mid = twoCol ? midX(c.p) : P.wMm;
-    const textR = Math.min(P.wMm - 4, Math.max(...P.items.filter(it => it.y < P.hMm - 14).map(it => it.x + it.w), c.x + 40));
     const left = Math.max(0, c.x - 1.5);
     const nx = best.slice(i + 1).find(d => d.p === c.p && colOf(d) === col);
-    const leftR = Math.max(c.x + 30, ...P.items.filter(it => it.x >= left - 1 && it.x < mid && it.y >= Math.min(...best.filter(d => d.p === c.p).map(d => d.y)) - 3 && it.y < P.hMm - 14).map(it => it.x + it.w));   // 이 쪽 왼쪽 단 글자 끝 (가운데 세로줄·제목은 빼요)
-    const right = twoCol && col === 0 ? Math.max(left + 20, Math.min(mid - 1, leftR + 1.5)) : textR + 1.5;
+    const symR = Math.min(P.wMm - 3, P.wMm - pageLeft(c.p) + 2);   // 오른쪽 여백 = 왼쪽 여백이라고 보고
+    const firstY = Math.min(...best.filter(d => d.p === c.p).map(d => d.y)) - 3;
+    let right, guessed = false;
+    if (twoCol && col === 0) {
+      const leftR = Math.max(c.x + 10, ...P.items.filter(it => it.x >= left - 1 && it.x < mid && it.y >= firstY && it.y < P.hMm - 14).map(it => it.x + it.w));   // 왼쪽 단 글자 끝 (가운데 세로줄·제목은 빼요)
+      // 글자 줄이 단 너비의 75%도 안 되면 글자가 그림·윤곽선이라 못 읽은 것 → 마지막 문제 아래쪽을 그림으로 잘라요
+      guessed = leftR < left + .75 * (mid - left);
+      right = Math.max(left + 20, mid - 1);   // 왼쪽 단은 가운데까지(표·그림이 글자보다 넓을 때도). 가운데 세로줄은 자를 때 지워요
+    } else {
+      const textR = Math.min(P.wMm - 4, Math.max(c.x + 10, ...P.items.filter(it => it.x >= left - 1 && it.y >= firstY && it.y < P.hMm - 14).map(it => it.x + it.w)));
+      guessed = textR < c.x + .75 * (symR - c.x);
+      right = guessed ? symR : Math.max(textR + 1.5, twoCol ? symR : 0);   // 오른쪽 단은 쪽 오른쪽 여백까지(표·그림 끝이 글자보다 넓을 때도)
+    }
     let bottom;
     if (nx) bottom = nx.y - 2.5;
+    else if (guessed) bottom = P.hMm - 3;   // 단 끝까지 잡고, 자를 때 아래 빈칸·쪽 번호를 그림으로 보고 잘라요
     else { const inCol = P.items.filter(it => it.y >= c.y && it.x >= left - 1 && it.x < right && !(it.y > P.hMm - 18 && it.s.trim().length <= 8));
       bottom = Math.min(P.hMm - 2, Math.max(c.y + c.h, ...inCol.map(it => it.y + it.h)) + 2); }
     const top = Math.max(0, c.y - 2);
-    return { p: c.p, n: c.n, kind, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h } };
+    return { p: c.p, n: c.n, kind, open: !nx && guessed, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h } };
   });
 }
 /* 손으로 그린 칸: 왼쪽 위에 번호 글자가 있으면 그 자리를 기억 */
@@ -91,7 +104,27 @@ async function bankCrop(P, b) {
   if (P.pdf) { const vp = P.pdf.getViewport({ scale: BANK_PXMM * PT_MM, offsetX: -b.x * BANK_PXMM, offsetY: -b.y * BANK_PXMM }); await P.pdf.render({ canvasContext: x, viewport: vp }).promise; }
   else x.drawImage(P.bmp, b.x * P.pxmm, b.y * P.pxmm, b.w * P.pxmm, b.h * P.pxmm, 0, 0, c.width, c.height);
   if (b.nb) { x.fillStyle = '#fff'; x.fillRect((b.nb.x - .7) * k, (b.nb.y - .7) * k, (b.nb.w + 1.4) * k, (b.nb.h + 1.4) * k); }
+  bankEdgeRule(c, x, k);
+  if (b.open) { const h = bankTrimBottom(c, x, k); if (h < c.height) { const t = document.createElement('canvas'); t.width = c.width; t.height = h; t.getContext('2d').drawImage(c, 0, 0); return { c: t, k, w: b.w, h: h / k }; } }
   return { c, k, w: b.w, h: b.h };
+}
+/* 칸 오른쪽·왼쪽 끝 4mm 안에 위아래로 길게 이어진 선(단 사이 세로줄)이 있으면 흰색으로 지워요 */
+function bankEdgeRule(c, x, k) {
+  const W = c.width, H = c.height, band = Math.min(Math.round(4 * k), Math.floor(W / 4)); if (H < 20 || band < 2) return;
+  const d = x.getImageData(0, 0, W, H).data, dark = col => { let n = 0; for (let y = 0; y < H; y++) { const i = (y * W + col) * 4; if (d[i] + d[i + 1] + d[i + 2] < 600) n++; } return n / H; };
+  // 오른쪽: 띠 안에서 가장 왼쪽 세로줄부터 끝까지 지워요(두 줄 겹친 것도)
+  for (let col = W - band; col < W; col++) if (dark(col) > .6) { x.fillStyle = '#fff'; x.fillRect(Math.max(0, col - 2), 0, W - col + 2, H); break; }
+  for (let col = band - 1; col >= 0; col--) if (dark(col) > .6) { x.fillStyle = '#fff'; x.fillRect(0, 0, col + 3, H); break; }
+}
+/* 단의 마지막 문제: 내용 아래로 18mm 넘게 비어 있으면 거기서 잘라요(아래 쪽 번호·빈칸 빼기). 돌려주는 값 = 새 높이(px) */
+function bankTrimBottom(c, x, k) {
+  const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H).data, gapPx = 18 * k;
+  let last = -1, white = 0;
+  for (let y = 0; y < H; y++) {
+    let ink = 0; for (let i = (y * W) * 4, e = i + W * 4; i < e; i += 8) if (d[i] + d[i + 1] + d[i + 2] < 600) { ink++; if (ink > 1) break; }
+    if (ink > 1) { if (last >= 0 && white >= gapPx) break; last = y; white = 0; } else if (last >= 0) white++;
+  }
+  return last < 0 ? H : Math.min(H, Math.round(last + 2.5 * k));
 }
 async function bankStitch(pages, boxes) {
   const parts = []; for (const b of boxes) parts.push(await bankCrop(pages[b.p], b));
