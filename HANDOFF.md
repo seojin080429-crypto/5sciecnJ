@@ -197,3 +197,11 @@
 - desktop-release.yml을 문제은행처럼 Windows → 맥(universal dmg, ad-hoc 서명) 차례 matrix로 바꿈. 같은 v<버전> 릴리스의 latest.json에 darwin 항목이 합쳐져 맥도 자동 업데이트.
 - 맥 키체인: Cargo.toml에 keyring apple-native, gtasks.rs도 Windows·맥 둘 다 keyring(drive.rs는 이미 둘 다). prepare.mjs가 맥 아이콘 icon.png(512)도 만듦. 끌어다 놓기·파일 고르기는 Tauri 공용이라 맥에서도 같은 코드.
 - 웹 로그인 안내·download.html에 맥 버튼(최신 릴리스의 .dmg 자동 조회)과 우클릭→열기 안내 추가. 맥 실제 설치·Drive 연결은 사용자 확인 필요.
+
+## 운영실에서 문제은행·시험지 작업장 화면 빼기 (Claude, 2026-12-12 KST, v0.1.76)
+- index.html의 '문제은행 (#bank) · 시험지 작업장 (#exam)' JS 블록(bankDetect·bankCutView·examView 등)과 CSS '문제은행 · 시험지 작업장'(.bk-*·.bp-*·#bank-print)을 지웠어요. 필요하면 v0.1.75 커밋(89b675f) 이력에서 찾을 수 있어요.
+- NAV 'bank'(관리자·조교)는 bankLaunchView: 앱이면 '문제은행 열기'(Rust bank_open) + '내려받기'(bank_download), 웹이면 bank 릴리스 목록 링크. #exam 주소는 #bank로 넘겨요.
+- Rust desktop/src-tauri/src/bankapp.rs: Windows %LOCALAPPDATA%·Program Files의 5CIENCE-Bank\5cience-bank.exe, 맥 /Applications·~/Applications의 5CIENCE-Bank.app을 찾아 실행. 내려받기는 bank-latest/latest.json의 version으로 bank-v<버전>/5CIENCE-Bank_<버전>_x64-setup.exe(맥 _universal.dmg)를 기본 브라우저로 열고, 못 읽으면 릴리스 목록.
+- 그대로 둔 것: bank_* 표·함수(DB 046~049), tests.bank_items, 오답노트 ?n= 화면(notePage), 기록 내보내기 '오답노트' 시트, Rust drive_file_bytes(지금은 쓰는 화면 없음), ICON.bank·ICON.exam.
+- 검증: JS 구문 검사, Playwright로 문제은행 화면 라이트·다크(가짜 앱 invoke: 없음 → 내려받기 0.2.7 안내), bankapp.rs를 Linux·Windows·맥 대상 cargo check(표준 라이브러리 부분). 전체 desktop cargo check는 이 환경에 GTK가 없어 Actions 빌드로 확인. 실제 PC에서 프로그램 열기는 미확인.
+

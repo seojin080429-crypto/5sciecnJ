@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bankapp;
 mod drive;
 mod extract;
 mod gtasks;
@@ -192,6 +193,18 @@ async fn app_update_install(app: AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+/// 문제은행 프로그램 열기 (설치돼 있지 않으면 false)
+#[tauri::command]
+fn bank_open() -> Result<bool, String> {
+    bankapp::open()
+}
+
+/// 문제은행 설치 파일 내려받기 (기본 브라우저). 돌려주는 값 = 최신 버전(못 읽으면 빈 문자열)
+#[tauri::command]
+async fn bank_download() -> Result<String, String> {
+    bankapp::download().await
+}
+
 /// 지금 설치된 앱 버전 (업데이트 뒤 '바뀐 점' 안내에 써요)
 #[tauri::command]
 fn app_version(app: AppHandle) -> String {
@@ -235,6 +248,8 @@ fn main() {
             app_update_check,
             app_update_install,
             app_version,
+            bank_open,
+            bank_download,
             gtasks_status,
             gtasks_connect,
             gtasks_cancel,
