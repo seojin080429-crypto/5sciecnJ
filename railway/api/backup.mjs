@@ -1,6 +1,6 @@
 // 매일 밤 자동 백업 (정서진·선생님 합의 2026-12-09: 출결·성적 등 전체 기록을 엑셀로 선생님 구글 드라이브에)
 //
-// - 엑셀 모양은 앱 '기록 내보내기'(#export)에서 모든 기록을 고르고 기간 '전체'로 받은 것과 같아요(시트 15개).
+// - 엑셀 모양은 앱 '기록 내보내기'(#export)에서 모든 기록을 고르고 기간 '전체'로 받은 것과 같아요(시트 16개, 상담 기록 포함 — 선생님 본인 Drive 라서).
 // - 올리는 곳: 연결한 Google 계정의 내 Drive '5CIENCE 백업/2026-12' 폴더, 파일 이름 '운영실_기록_전체_2026-12-12.xlsx'.
 // - Drive 연결: 선생님이 데스크톱 앱(이미 Drive 연결된 앱)의 '기록 내보내기 → 밤 백업' 카드에서 '이 앱의 Drive로 연결'을 누르면
 //   앱이 갱신 토큰을 이 서버로 한 번 보내요(POST /backup/drive-link). 토큰은 ops.backup_drive 에만 있고 화면·조교는 못 봐요.
@@ -126,6 +126,9 @@ export async function buildSheets(db) {
 
   const bn = await q(db, `select n.student_id, n.title, n.items, n.created_at, n.opened_at, n.token, r.class_id from public.bank_notes n left join public.rounds r on r.id = n.round_id order by n.created_at`);
   if (bn) add('오답노트', [['만든 날', '지점', '반', '이름', '제목', '문제 수', '열어 본 시각', '링크'], ...bn.map(x => [kst(x.created_at).slice(0, 10), br(x.class_id), x.class_id ? cn(x.class_id) : '', sn(x.student_id), x.title || '', (x.items || []).length, kstText(x.opened_at).slice(0, 16), PUBLIC_BASE + '?n=' + x.token])], [11, 10, 16, 10, 24, 8, 17, 50]); else skipped.push('오답노트');
+
+  const cs = await q(db, `select class_id, student_id, to_char(day,'YYYY-MM-DD') as d, content from public.student_consultations order by day, created_at`);
+  if (cs) add('상담 기록', [['날짜', '지점', '반', '이름', '학교', '내용'], ...cs.map(x => [x.d, br(x.class_id), cn(x.class_id), sn(x.student_id), ss(x.student_id), x.content || ''])], [11, 10, 16, 10, 12, 60]); else skipped.push('상담 기록');
 
   return { sheets, skipped };
 }

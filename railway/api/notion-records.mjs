@@ -2,7 +2,7 @@
 //
 // 할 일 동기화(notion-todos.mjs)와 같은 변수를 써요: NOTION_TOKEN, NOTION_TODO_PAGE(= '5CIENCE 운영' 페이지)
 // 처음 한 번 그 페이지 안에 '5CIENCE 운영실 기록' 페이지를 만들고, 그 안에 분야별 데이터베이스 10개를 만들어요.
-//   분야별: 반 · 학생 · 수업 기록 · 출결 · 숙제 검사 · 주간 요약 · 시험 성적 · 학교 시험 · 클리닉 · 월말 평가
+//   분야별: 반 · 학생 · 수업 기록 · 출결 · 숙제 검사 · 주간 요약 · 시험 성적 · 학교 시험 · 클리닉 · 월말 평가 · 받은 문제(052)
 // 3분마다 DB 를 읽어 노션 줄 내용을 만들고, 지난번 보낸 내용과 달라진 줄만 보내요(ops.notion_rows 의 hash).
 // 앱에서 지운 기록은 노션에서도 보관(archive)해요. 한 방향이에요: 노션에서 고친 내용은 앱으로 돌아오지 않아요.
 //
@@ -91,6 +91,10 @@ export const KINDS = {
     title: '월말 평가', icon: '✉️', desc: '한 줄 = 학생 한 명의 한 달 종합 평가 코멘트. 링크는 넣지 않아요.',
     schema: { '평가': { title: {} }, '학생': { select: {} }, '반': { select: {} }, '월': { date: {} }, '코멘트': { rich_text: {} }, '보냄': { checkbox: {} }, '보낸 날': { date: {} }, '운영실 ID': { rich_text: {} } },
   },
+  issues: {
+    title: '받은 문제', icon: '🚩', desc: '한 줄 = 직원이 앱의 "문제 보내기"로 보낸 문제 하나. 화면·버전·설명·최근 오류. 화면 사진은 운영실 앱 "받은 문제"에서만(학생 정보가 찍힐 수 있어서).',
+    schema: { '문제': { title: {} }, '받은 때': { date: {} }, '앱': { select: {} }, '버전': { rich_text: {} }, '컴퓨터': { rich_text: {} }, '화면': { rich_text: {} }, '설명': { rich_text: {} }, '최근 오류': { rich_text: {} }, '상태': { select: {} }, '보낸 사람': { select: {} }, '사진': { checkbox: {} }, '관리자 메모': { rich_text: {} }, '운영실 ID': { rich_text: {} } },
+  },
 };
 for (const k of Object.values(KINDS)) k.desc += DESC_TAIL;
 
@@ -110,6 +114,7 @@ const Q = {
   school: `select id, class_id, student_id, to_char(day,'YYYY-MM-DD') as day, subject, title, score::float8 as score, max_score::float8 as max_score from public.school_exam_scores`,
   clinics: `select id, class_id, to_char(day,'YYYY-MM-DD') as day, to_char(start_time,'HH24:MI') as st, to_char(end_time,'HH24:MI') as et, title, place, capacity, staff_name, memo from public.clinic_sessions`,
   bookings: `select session_id, student_id, status, note from public.clinic_bookings`,
+  issues: `select id, to_char(created_at at time zone 'Asia/Seoul','YYYY-MM-DD"T"HH24:MI:SS+09:00') as at, reporter_name, app, app_version, os, route, note, errors, status, admin_note, screenshot is not null as shot from public.problem_reports`,
   monthly: `select id, class_id, student_id, to_char(month,'YYYY-MM-DD') as month, comment, to_char(sent_at at time zone 'Asia/Seoul','YYYY-MM-DD') as sent from public.monthly_reports`,
 };
 
@@ -119,7 +124,27 @@ async function load(db) {
     try { out[k] = (await db.query(sql)).rows; }
     catch (e) { if (e.code === '42P01' || e.code === '42703') out[k] = []; else throw e; } // 아직 없는 표·칸은 빈 것으로
   }
-  return out;
+  return dropPractice(out, await practiceLessons(db));
+}
+
+// 연습용 가상 데이터(DB 051: id가 5eed로 시작, 수업 기록은 ops.practice_lessons)는 노션에 보내지 않아요
+const isPractice = id => String(id || '').startsWith('5eed');
+async function practiceLessons(db) {
+  try { return new Set((await db.query(`select class_id || '|' || to_char(day,'YYYY-MM-DD') as k from ops.practice_lessons`)).rows.map(r => r.k)); }
+  catch (e) { if (e.code === '42P01') return new Set(); throw e; }
+}
+export function dropPractice(d, lessonKeys = new Set()) {
+  const rounds = new Set((d.rounds || []).filter(r => isPractice(r.id)).map(r => r.id));
+  const clinics = new Set((d.clinics || []).filter(c => isPractice(c.id)).map(c => c.id));
+  const keep = (k, f) => { if (d[k]) d[k] = d[k].filter(f); };
+  keep('students', s => !isPractice(s.id));
+  for (const k of ['enroll', 'attendance', 'homework', 'notes', 'school', 'monthly']) keep(k, r => !isPractice(r.student_id) && !isPractice(r.id));
+  keep('rounds', r => !rounds.has(r.id));
+  keep('results', r => !rounds.has(r.round_id) && !isPractice(r.student_id));
+  keep('clinics', c => !clinics.has(c.id));
+  keep('bookings', b => !clinics.has(b.session_id) && !isPractice(b.student_id));
+  keep('lessons', l => !lessonKeys.has(`${l.class_id}|${l.d}`));
+  return d;
 }
 
 /** DB 기록 → 종류별 노션 줄 { kind: [{ key, props }] } */
@@ -315,6 +340,17 @@ export function buildRows(d) {
       '월': D(m.month), '코멘트': R(m.comment), '보냄': C(m.sent), '보낸 날': D(m.sent), '운영실 ID': R(m.id),
     } });
   }
+  // 받은 문제 (052)
+  const ISSUE_ST = { new: '새 문제', checking: '확인 중', done: '해결' };
+  for (const x of d.issues || []) {
+    const errs = (Array.isArray(x.errors) ? x.errors : []).filter(e => e && !['nav', 'toast'].includes(e.kind));
+    const first = String(x.note || '').split('\n')[0].trim() || (errs[0] ? String(errs[0].msg) : '설명 없음');
+    out.issues.push({ key: x.id, props: {
+      '문제': T(first.slice(0, 80)), '받은 때': D(x.at), '앱': S(x.app === 'bank' ? '문제은행' : '운영실'), '버전': R(x.app_version), '컴퓨터': R(x.os), '화면': R(x.route),
+      '설명': R(x.note), '최근 오류': R(errs.slice(-8).map(e => `[${e.kind}] ${e.msg}${e.at ? ' @' + e.at : ''}`).join('\n')),
+      '상태': S(ISSUE_ST[x.status] || x.status), '보낸 사람': S(x.reporter_name), '사진': C(x.shot), '관리자 메모': R(x.admin_note), '운영실 ID': R(x.id),
+    } });
+  }
   return out;
 }
 
@@ -339,7 +375,7 @@ export function makeRecordSync({ db, token, page, fetchImpl = fetch, log = conso
       icon: { type: 'emoji', emoji: '📚' },
       children: [
         para('5CIENCE 운영실 앱(Railway DB)의 기록이 3분마다 자동으로 채워지는 곳이에요. 한 방향이라 여기서 고쳐도 앱에는 돌아가지 않아요.'),
-        para('분야별 데이터베이스: 기본(반 · 학생) / 수업(수업 기록 · 출결 · 숙제 검사 · 주간 요약) / 성적(시험 성적 · 학교 시험) / 관리(클리닉 · 월말 평가). 모든 줄에는 앱 쪽 ID가 "운영실 ID"로 붙어 있어요.'),
+        para('분야별 데이터베이스: 기본(반 · 학생) / 수업(수업 기록 · 출결 · 숙제 검사 · 주간 요약) / 성적(시험 성적 · 학교 시험) / 관리(클리닉 · 월말 평가 · 받은 문제). 모든 줄에는 앱 쪽 ID가 "운영실 ID"로 붙어 있어요.'),
         para('전화번호, 학부모 연락처, 리포트·투표 링크, 학생 메모, 상담 기록, 문자 기록은 일부러 넣지 않아요. 할 일은 위쪽 "5CIENCE 할 일"에 따로 있어요.'),
       ],
     });

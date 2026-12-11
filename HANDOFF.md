@@ -10,6 +10,16 @@
 - 디자인: 다크 #030710/#cce9ff/#7fc8ff, 라이트 #f2faff/#030710/#006ddd, JetBrains Mono 및 Inter/Pretendard, 컨트롤 7px/카드 18px. 실제 CSS 우선.
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
+
+## 연습용 가상 데이터 (DB 051, Claude 2026-12-12)
+- 러셀 부천 통합과학(bc-ts)에 가상 학생 16명 `이름(연습)`과 1~8주차(2027-01-02~02-20, 개강일 기준) 복습 테스트 8회·문항별 답·출결·숙제·수업 기록·목표/피드백·클리닉·1·2월 월말 평가·내신을 넣었어요. 연락처 없음(발송 안 됨). id는 모두 5eed로 시작.
+- 노션 동기화는 이 기록을 뺌(notion-records.mjs dropPractice). 지우기: 새 마이그레이션에 `select public.clear_practice_data();`. 자세한 건 supabase/practice/README.md.
+- 기존 bc-ts의 테스트학생001~020·이름만 있는 학생들은 건드리지 않았어요.
+
+## 조교 교육 영상 (v0.1.77, Claude 2026-12-11)
+- 튜토리얼 탭 위쪽에 '영상으로 배우기' 8편(할 일·출결·숙제·시험 답 입력·수업 기록·클리닉·자료·급여, 24~43초). 카드를 누르면 창에서 재생, 이전/다음, 다 보면 ✓(localStorage '5cience-vid-done'). 조교는 볼 수 있는 메뉴의 영상만, 관리자는 전부.
+- 영상 파일은 tutorial/videos/(GitHub Pages에서 재생, 앱은 CSP media-src 추가). 만드는 도구는 tools/tutorial-video/(가짜 데이터 mock + Playwright 녹화 + ffmpeg), README 참고. 화면이 크게 바뀌면 다시 녹화.
+
 ## 수업 관리 첫 화면
 - 직원 앱의 수업 진행 메뉴에 수업 관리(`#lessons/<반>/<날짜>`)를 추가했어요. 반·날짜를 선택해 출결·숙제 기록 집계와 시험 회차를 보고 기존 화면으로 이동할 수 있어요.
 - 수업 기록의 배운 내용·다음 과제·공지와 학생별 피드백·목표·이행 상태를 저장해요. 수정한 내용만 전송해 다른 필드를 보존하고, 저장하지 않은 입력이 있을 때 화면 이동을 확인해요.
@@ -193,6 +203,7 @@
 - 0.2.8(12-12): 문제집 모드. bankDetect(pages, kind, {wb}) = 세 자리 번호(001) 줄 앞 큰 글자, 번호 오른쪽 하·중·상 → box.level(2·3·4), 'A' 표시가 있는 소제목 줄 → 앞 칸은 그 위에서 끊고 다음 칸 box.section. bankStripBlue(파랑 색상각 185~250°, 채도) → itemImages(views1): 파란 점이 많으면 지운 그림 = 문제 img, 원래 그림 = sol_img, typingPrompt({wb, blue, hint}) + ○× 소문항(kind ox → DB kind sa, typed.ox, answer '(1)× (2)○'). aiFindBoxes(ai.js, 'AI로 칸 찾기') = 쪽 그림(최대 1600px) → items{n,bbox,level,section}. agy 파일 쓰기 권한 거부 → -p 문구에 '파일 만들지 말고 답에 바로', redraw는 다른 AI로 이어 그리기.
 - 0.2.9(12-12): core.js unitNo/unitLabel/unitsText(대단원 로마 숫자-순번), typed.unit_ai·unit_reason(typingPrompt unit_reason).
 - 0.2.10(12-12): 사용량 한도. ai.js isQuotaErr(usage limit·rate limit·quota·429 등) → quotaSet(풀리는 시각 파싱 'try again in 2h 5m'·'resets at 5pm'·ISO, 모르면 1시간, localStorage 5cience-bank-ai-quota) → aiReady에서 빠짐. AI_FALLBACK = claude → codex → gemini(정서진 12-12). aiReview는 못 쓰는 검수 AI를 다른 AI로 바꿔 넣고 skipped에 이유.
+- 0.2.11(12-12, DB 050 bank_files.sol_drive_file_id): 문제·해설 파일 분리. render.js buildProblemHwpx(withAnswer false)·buildSolHwpx(buildHwpx solOnly). 서버 hwpx 칸 = 문제 파일. driveSyncQuiet가 문제 → 한글/문제, 해설(질문에서 다시 만듦) → 한글/해설. driveRelayout v3(localStorage 5cience-bank-drive-layout=3)이 이미 올린 문제를 다시 만들어 올리고 그림은 그림 폴더로.
 - 미확인: 실제 CLI 출력 형식(agy -p --output-format json 그림 @첨부, Codex exec), 설치 스크립트가 숨김 창에서 끝까지 도는지, SVG 다시 그리기 품질, 실제 한글 프로그램에서 수식·그림 모양, 실제 HWP 변환, 운영 DB 권한.
 - 릴리스 완료(12-10): bank-v0.2.1 (설치 파일 5CIENCE-Bank_0.2.1_x64-setup.exe, prerelease), bank-latest/latest.json 갱신, 운영실 releases/latest는 그대로 v0.1.74. productName은 영어(5CIENCE-Bank)여야 해요: 한글 이름이면 GitHub가 파일 이름을 바꿔 latest.json이 안 올라가요(0.2.0이 그랬음, 0.2.0 릴리스는 쓰지 않음). DB 047·048 Railway 적용 확인(17:48 UTC).
 
@@ -208,3 +219,29 @@
 - 그대로 둔 것: bank_* 표·함수(DB 046~049), tests.bank_items, 오답노트 ?n= 화면(notePage), 기록 내보내기 '오답노트' 시트, Rust drive_file_bytes(지금은 쓰는 화면 없음), ICON.bank·ICON.exam.
 - 검증: JS 구문 검사, Playwright로 문제은행 화면 라이트·다크(가짜 앱 invoke: 없음 → 내려받기 0.2.7 안내), bankapp.rs를 Linux·Windows·맥 대상 cargo check(표준 라이브러리 부분). 전체 desktop cargo check는 이 환경에 GTK가 없어 Actions 빌드로 확인. 실제 PC에서 프로그램 열기는 미확인.
 
+
+## 앱 안 '문제 보내기' (Claude, 2026-12-12, 운영실 v0.1.79 · DB 052)
+- 공용 파일 shared/problem-report.js + shared/modern-screenshot.js(MIT 4.7.0, 화면을 DOM으로 그려 사진). 두 앱이 다른 스크립트보다 먼저 불러서 오류(window error·unhandledrejection·console.error/warn·fetch 4xx/5xx 주소는 ?앞까지·toast 글자·화면 이동)를 최근 60개 모아 둬요. desktop/prepare.mjs·bank/prepare.mjs가 dist/shared/로 복사, Pages는 저장소 루트 shared/를 그대로 써요.
+- 운영실: 위쪽 막대 깃발(#report-btn), TOURS basic에 단계 추가. 관리자 메뉴 '받은 문제'(#issues, #issues/<id>): 상태(새 문제/확인 중/해결, 열면 자동 확인 중), 관리자 메모, 지우기, 'AI에 붙여넣을 글 복사', 사진 복사. 새 문제 수는 메뉴 배지.
+- 문제은행: 왼쪽 아래 '⚑ 문제 보내기'(core.js shell). 버전은 올리지 않음 → 다음 문제은행 릴리스에 같이 나가요.
+- DB 052 public.problem_reports: 직원 insert만(트리거가 reporter·이름·status 강제), select/update/delete는 관리자만, anon 차단. 사진은 JPEG data URL(≤4MB) 칸에. 노션 notion-records.mjs kind 'issues' = '받은 문제' DB(사진 제외).
+- 검증: PGlite로 052 권한(조교 보내기 O·조회 X·이름 위조 X·꺼진 계정 X·anon X·관리자 조회/수정/삭제), Playwright 가짜 API로 운영실 관리자·조교·라이트/다크·390px, 문제은행 안쪽 스크롤 사진. 실제 WebView2/WKWebView 사진 품질과 운영 로그인은 미확인. 기간별 엑셀 내보내기엔 넣지 않음(학원 기록 아님).
+## 학생 통합 프로필 (Claude, 2026-12-12, v0.1.78)
+- 주소 `#students/<학생id>` → `studentProfileView`. 학생 명부(관리자·조교), 반별 성적 회차 화면, 수업 관리 학생별 피드백에서 이름 링크(`spLink`)로 들어가요. DB 변경 없음(기존 RLS 사용: 조교는 can_see_class 범위, student_contacts·student_consultations·message_log는 관리자만). 화면에서도 조교는 담당 반(myClasses)으로 한 번 더 걸러요.
+- 한 번에 모두 불러오고(학생 반의 회차 전체+그 회차 결과 전체 → 반 평균·석차·반 정답률), 기간(SP_STATE: 이번 달·최근 3개월 기본·올해·전체·직접)과 반 전환은 다시 그리기만 해요.
+- 내용: KPI(테스트 평균 100점 환산·반 평균 차, 반 내 상위 %, 출석률, 숙제 양호율, 클리닉 참석, 약한 단원), 성적 추이(lineChart 최근 12회)·회차 표·학교 시험, 단원별 오답률(unitTally·isWeakUnit)·회차별 틀린 문항·보낸 오답노트, 출결(출석 외만 목록), 숙제, 클리닉, 수업 기록(lesson_logs.learned + student_learning_notes), 관리자 상담 기록 추가·삭제, 발송 내역.
+- '엑셀로 내려받기' = 지금 기간·반의 시트(성적·오답 문항·단원별·출결·숙제·클리닉·수업 기록·학교 시험, 관리자는 상담·발송 내역). 기록 내보내기에 '상담 기록' 시트 추가.
+- 검증: JS 구문, Playwright 가짜 API(관리자 라이트·다크 1280, 조교 390)로 링크·필터·상담 추가·엑셀 시트 10개·없는 학생 잠금·조교에게 번호/상담/다른 반 숨김 확인. 운영 데이터·설치 앱 확인은 아직.
+
+## 오답노트 흐름 점검 (Claude, 2026-12-12, 운영실 v0.1.80 · 문제은행 0.2.13 · DB 053)
+- 끝까지 확인: 이 컴퓨터에 Railway와 같은 구성(railway/rehearsal compose의 dst-db·GoTrue·PostgREST·api + 001~053 마이그레이션, 010 제외)을 띄우고 가짜 직원 2명·가짜 학생 5명·문제 11개(자체·사설·변형, 확인 끝/전)로 Playwright 실행: 문제은행 찾기→담기→시험지·정답 등록 → 운영실(조교) 반별 성적 답 입력·저장 → 문제은행(조교) 오답노트 만들기 → ?n= 링크를 휴대폰(라이트·다크)에서 열기 → 운영실(관리자) 공지사항 발송 시험 결과 안내 미리보기. 끊기는 곳 없음.
+- 고친 것: 다시 만들면 기존 토큰을 그대로 넣어 보낸 링크 유지(전엔 delete→insert로 새 토큰), 비슷한 문제 중복 제외 후 개수 세기·이번 시험 문제 제외, '반에서 많이 틀린'은 2명 이상·30% 이상, items에 no(시험 문항 번호) 저장 → DB 053 get_bank_note가 no 반환 → 화면 '시험 3번 변형', 제목 중복 '오답노트' 제거, 링크 모두 복사, 변형 없어 빠진 문항 표시. 운영실 시험 결과 안내 템플릿에 {오답노트} 값·문단(st.notes, bank_items 있는 시험만 bank_notes 조회), 알림톡 변수 '오답노트'.
+- 로컬 재현 방법: `sudo dockerd &` → compose에 비밀번호 24자 이상 덮어쓰기 파일 → migrate(bootstrap) → dst-auth → 마이그레이션 psql 적용 → dst-rest·api. 화면은 Playwright route로 *.up.railway.app → localhost:18080, anon 키 바꿔치기, jsdelivr supabase-js는 bank/node_modules 것으로, 운영실은 window.__TAURI__ 가짜로.
+- 남은 것(사용자 판단): 다 맞은 학생 심화 노트, 학생 화면 문제 코드 숨기기, 성적표(?r)에서 오답노트로 가는 링크, 학생이 다시 푼 결과 기록, 운영실 회차 화면에서 바로 만들기, 서술형·○× 답 채점 형식.
+
+## 2026-12-12 매일 밤 자동 백업 (v0.1.81, DB 054)
+- 서버: railway/api/backup.mjs(시트 만들기·Drive 올리기·10분마다 '오늘 해야 하나' 확인), xlsx.mjs(의존성 없는 엑셀 작성기). server.mjs 에 POST /backup/run, POST·DELETE /backup/drive-link (관리자 JWT만).
+- 토큰: ops.backup_drive(한 줄, 화면 접근 불가). 앱 Rust drive_backup_link 가 자료실 선생님 PC 의 Drive 갱신 토큰·클라이언트 ID를 서버로 보냄. 앱에서 Drive '연결 해제'를 누르면 Google 허락이 통째로 끝나 밤 백업도 멈춤 → 카드에서 다시 연결.
+- 변수(선택): BACKUP=0 끄기, BACKUP_HOUR(기본 3, 한국 시각). 하루 실패 3번까지, 1시간 간격 재시도.
+- 노션: notion-records.mjs '반' DB에 수업 수·마지막 수업·누적 출석률·숙제 완료율·시험 평균·최근 주차 요약 칸 추가(주간 요약 DB 는 원래 있음).
+- 시험: 로컬 PG16에 001~054 적용 + 리허설 seed 로 시트 16개 생성, openpyxl·LibreOffice로 열림 확인, 관리자 200/조교 403/비로그인 401, cargo test 17개 통과. 앱 화면 라이트/다크 실제 확인은 못 함.

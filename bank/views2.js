@@ -224,43 +224,55 @@ VIEWS.wrong = async (main, [roundId]) => {
   const studs = (res.data || []).filter(x => !x.absent).map(x => ({ id: x.student_id, name: x.students?.name || '', wrong: items.map((qid, i) => isRight(t.answers?.[i], x.answers?.[i]) ? null : { i, qid }).filter(Boolean) })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const noteOf = new Map((notes.data || []).map(n => [n.student_id, n]));
   // 반에서 오답률 높은 문항 (위 3개)
-  const classRate = items.map((qid, i) => ({ qid, i, w: studs.filter(s => s.wrong.some(x => x.i === i)).length })).sort((a, b) => b.w - a.w).filter(x => x.w > 0).slice(0, 3);
+  // 반에서 많이 틀렸다고 보려면 2명 이상 그리고 응시자의 30% 이상 (한 명만 틀린 문제를 '많이 틀린 문제'로 넣지 않게)
+  const hotMin = Math.max(2, Math.ceil(studs.length * 0.3));
+  const classRate = items.map((qid, i) => ({ qid, i, w: studs.filter(s => s.wrong.some(x => x.i === i)).length })).sort((a, b) => b.w - a.w).filter(x => x.w >= hotMin).slice(0, 3);
+  const inTest = new Set(items);
   const outward = q => q && q.status === 'done' && (q.category === 'own' || q.category === 'variant');
   const variantsOf = id => L.filter(q => q.origin_id === id && outward(q));
   const rateOf = id => { const s = RATE.get(id); return s && s.n ? s.wrong / s.n : 0; };
   function pickFor(s, opt) {
     if (!s.wrong.length) return [];
-    const out = [], has = new Set(), add = (q, why, of) => { if (q && outward(q) && !has.has(q.id) && out.length < opt.max) { has.add(q.id); out.push({ q: q.id, why, of }); } };
+    // no = 기준이 된 시험 문항 번호 (오답노트 화면에 '시험 3번 변형'처럼 보여 줘요)
+    const out = [], has = new Set(), add = (q, why, of, no) => { if (q && outward(q) && !has.has(q.id) && out.length < opt.max) { has.add(q.id); out.push({ q: q.id, why, of, no }); return true; } return false; };
     for (const w of s.wrong) { const q = byId.get(w.qid); if (!q) continue;
-      add(q, 'wrong', w.qid);
-      variantsOf(q.origin_id || q.id).slice(0, opt.var).forEach(v => add(v, 'variant', w.qid));
-      L.filter(x => outward(x) && x.id !== q.id && x.subject === q.subject && (x.units || []).some(u => (q.units || []).includes(u))).sort((a, b) => rateOf(b.id) - rateOf(a.id) || Math.abs((a.difficulty || 3) - (q.difficulty || 3)) - Math.abs((b.difficulty || 3) - (q.difficulty || 3))).slice(0, opt.sim).forEach(x => add(x, 'similar', w.qid)); }
-    if (opt.hot) classRate.forEach(h => { const q = byId.get(h.qid); if (q) variantsOf(q.origin_id || q.id).slice(0, 1).forEach(v => add(v, 'hot', h.qid)); });
+      add(q, 'wrong', w.qid, w.i + 1);
+      variantsOf(q.origin_id || q.id).slice(0, opt.var).forEach(v => add(v, 'variant', w.qid, w.i + 1));
+      // 비슷한 문제: 이미 넣은 문제와 이번 시험에 나온 문제는 빼고 고른 뒤 개수를 세요
+      L.filter(x => outward(x) && !has.has(x.id) && !inTest.has(x.id) && x.subject === q.subject && (x.units || []).some(u => (q.units || []).includes(u))).sort((a, b) => rateOf(b.id) - rateOf(a.id) || Math.abs((a.difficulty || 3) - (q.difficulty || 3)) - Math.abs((b.difficulty || 3) - (q.difficulty || 3))).slice(0, opt.sim).forEach(x => add(x, 'similar', w.qid, w.i + 1)); }
+    if (opt.hot) classRate.forEach(h => { const q = byId.get(h.qid); if (q) variantsOf(q.origin_id || q.id).slice(0, 1).forEach(v => add(v, 'hot', h.qid, h.i + 1)); });
     return out;
   }
-  main.innerHTML = `<div class="wrap">${head('오답노트', `${t.title} · ${rd.data.held_on}`, '학생마다 틀린 문제를 바탕으로 오답노트를 만들어요. 링크를 복사해 운영실 공지사항 발송에서 보내 주세요.')}
+  main.innerHTML = `<div class="wrap">${head('오답노트', `${t.title} · ${rd.data.held_on}`, '학생마다 틀린 문제를 바탕으로 오답노트를 만들어요. 만든 링크는 운영실 공지사항 발송의 \'시험 결과 안내\'에 학생마다 자동으로 들어가요.')}
     <form class="card" id="nf"><div class="bar"><label class="chk">틀린 문제마다 변형 <select name="var"><option>1</option><option selected>2</option><option>0</option></select>개</label>
       <label class="chk">비슷한 문제 <select name="sim"><option>0</option><option selected>1</option><option>2</option></select>개</label>
       <label class="chk"><input type="checkbox" name="hot" checked> 반 오답률 높은 문제 변형</label><label class="chk">최대 <select name="max"><option>10</option><option selected>15</option><option>20</option></select>문제</label>
-      <span class="sp"></span><button class="btn solid">고른 학생 링크 만들기</button></div><p class="msg" id="nm"></p></form>
+      <span class="sp"></span><button type="button" class="btn" id="ncopyall" hidden>링크 모두 복사</button><button class="btn solid">고른 학생 링크 만들기</button></div><p class="msg" id="nm"></p></form>
     <div class="card"><table class="tbl"><thead><tr><th><input type="checkbox" id="all" checked aria-label="모두"></th><th>학생</th><th>틀린 문항</th><th>넣을 문제</th><th>링크</th></tr></thead><tbody id="nt"></tbody></table></div></div>`;
   const nf = $('#nf'), opt = () => ({ var: +nf.var.value, sim: +nf.sim.value, hot: nf.hot.checked, max: +nf.max.value });
   const draw = () => { const o = opt(); $('#nt').innerHTML = studs.map(s => { const p = pickFor(s, o), n = noteOf.get(s.id);
-    return `<tr data-s="${s.id}"><td><input type="checkbox" data-c${s.wrong.length ? ' checked' : ' disabled'}></td><td>${esc(s.name)}</td><td>${s.wrong.map(w => w.i + 1).join(', ') || '<span class="dim">다 맞음</span>'}</td><td>${p.length}문제 <small class="dim">${p.filter(x => x.why === 'variant').length ? `변형 ${p.filter(x => x.why === 'variant').length}` : ''}</small>${s.wrong.length && !p.length ? '<br><small class="msg bad">넣을 변형·자체 문제가 없어요</small>' : ''}</td>
-      <td>${n ? `<button type="button" class="btn sm" data-copy="${NOTE_BASE}${n.token}">링크 복사</button> <small class="dim">${n.opened_at ? '열어 봄' : '안 열어 봄'}</small>` : '-'}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">결과가 없어요.</td></tr>'; };
+    return `<tr data-s="${s.id}"><td><input type="checkbox" data-c${s.wrong.length ? ' checked' : ' disabled'}></td><td>${esc(s.name)}</td><td>${s.wrong.map(w => w.i + 1).join(', ') || '<span class="dim">다 맞음</span>'}</td><td>${p.length}문제 <small class="dim">${p.filter(x => x.why === 'variant').length ? `변형 ${p.filter(x => x.why === 'variant').length}` : ''}</small>${s.wrong.length && !p.length ? '<br><small class="msg bad">넣을 변형·자체 문제가 없어요</small>' : (() => { const miss = s.wrong.filter(w => !p.some(x => x.of === w.qid)).map(w => w.i + 1); return miss.length ? `<br><small class="dim" title="사설 원본이라 밖으로 못 내보내고, 확인 끝난 변형·비슷한 문제도 없어요. 변형 문제 만들기에서 만들면 들어가요.">빠진 문항 ${miss.join(', ')}번 · 변형 없음</small>` : ''; })()}</td>
+      <td>${n ? `<button type="button" class="btn sm" data-copy="${NOTE_BASE}${n.token}">링크 복사</button> <small class="dim">${n.opened_at ? '열어 봄' : '안 열어 봄'}</small>` : '-'}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">결과가 없어요.</td></tr>';
+    $('#ncopyall').hidden = !studs.some(s => noteOf.has(s.id)); };
+  // 이미 만든 학생은 같은 링크(토큰)를 그대로 써요: 다시 만들어도 먼저 보낸 링크가 끊기지 않게
+  $('#ncopyall').onclick = async () => { const txt = studs.filter(s => noteOf.has(s.id)).map(s => `${s.name}\t${NOTE_BASE}${noteOf.get(s.id).token}`).join('\n');
+    try { await navigator.clipboard.writeText(txt); toast('이름과 링크를 모두 복사했어요. 엑셀·메모장에 붙여 넣을 수 있어요.'); } catch { dialog({ title: '링크', input: { label: '복사해 주세요', value: txt, area: true } }); } };
   nf.addEventListener('change', draw); draw();
   $('#all').onchange = e => $$('#nt input[data-c]:not(:disabled)').forEach(c => { c.checked = e.target.checked; });
   $('#nt').addEventListener('click', async e => { const b = e.target.closest('[data-copy]'); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); toast('링크를 복사했어요.'); } catch { dialog({ title: '링크', input: { label: '복사해 주세요', value: b.dataset.copy } }); } });
   nf.addEventListener('submit', async e => { e.preventDefault(); const o = opt(), nm = $('#nm');
     const sel = $$('#nt tr[data-s]').filter(tr => tr.querySelector('input[data-c]')?.checked).map(tr => studs.find(s => s.id === tr.dataset.s));
-    const rows = sel.map(s => ({ student_id: s.id, round_id: roundId, title: `${t.title} 오답노트`, items: pickFor(s, o) })).filter(r => r.items.length);
+    const rows = sel.map(s => ({ student_id: s.id, round_id: roundId, title: t.title, items: pickFor(s, o), ...(noteOf.get(s.id) ? { token: noteOf.get(s.id).token } : {}) })).filter(r => r.items.length);
     if (!rows.length) { nm.className = 'msg bad'; return nm.textContent = '만들 오답노트가 없어요.'; }
+    const again = rows.filter(r => r.token).length;
+    if (again && !await dialog({ title: '오답노트 다시 만들기', text: `${again}명은 이미 오답노트가 있어요. 지금 고른 설정으로 문제를 바꿔요. 먼저 보낸 링크는 그대로 열리고 새 문제가 보여요.`, ok: '다시 만들기' })) return;
     nm.className = 'msg'; nm.textContent = '만드는 중…';
-    await sb.from('bank_notes').delete().eq('round_id', roundId).in('student_id', rows.map(r => r.student_id));
+    const del = await sb.from('bank_notes').delete().eq('round_id', roundId).in('student_id', rows.map(r => r.student_id));
+    if (del.error) { nm.className = 'msg bad'; return nm.textContent = del.error.message; }
     const ins = await sb.from('bank_notes').insert(rows).select('student_id, token, created_at, opened_at');
     if (ins.error) { nm.className = 'msg bad'; return nm.textContent = ins.error.message; }
     ins.data.forEach(n => noteOf.set(n.student_id, n)); draw();
-    nm.className = 'msg good'; nm.textContent = `${ins.data.length}명 오답노트 링크를 만들었어요. 각 줄의 '링크 복사'로 보내 주세요.`; });
+    nm.className = 'msg good'; nm.textContent = `${ins.data.length}명 오답노트 링크를 만들었어요. 운영실 공지사항 발송 → 시험 결과 안내에 자동으로 들어가요.`; });
 };
 
 /* ---------- 교재 작업용 꺼내기 ---------- */
@@ -346,7 +358,7 @@ VIEWS.settings = async main => {
         <label class="chk" style="align-self:end"><input type="checkbox" id="redraw"${PREF.redraw ? ' checked' : ''}> 타이핑할 때 그림도 자동으로 다시 그리기</label></div>
       <p class="cap dim" style="margin-top:8px">그림은 AI가 보고 선·글자로 다시 그려요(로고·워터마크 빼고). 사진 같은 그림은 원본을 그대로 쓰고, 문제마다 원본과 다시 그린 그림 중 고를 수 있어요. API 키는 필요 없어요.</p>
       <div class="bar" style="margin-top:12px"><button class="btn" id="redetect">다시 찾기</button><button class="btn" id="test">시험 실행</button><span class="msg" id="tm"></span></div>` : '<p class="dim">설치형 프로그램에서만 쓸 수 있어요.</p>'}</div>
-    ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제를 내 Drive에 올려요. 한글 파일은 '5CIENCE 문제은행/한글/구분/과목', 문제·해설 그림(JPG)은 '5CIENCE 문제은행/그림/구분/과목' 폴더로 나눠 둬요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
+    ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제를 내 Drive에 올려요. 문제 한글 파일은 '5CIENCE 문제은행/한글/문제/구분/과목', 해설 한글 파일(<코드>_해설.hwpx)은 '…/한글/해설/구분/과목', 문제·해설 그림(JPG)은 '5CIENCE 문제은행/그림/구분/과목'에 나눠 둬요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
       <div class="bar"><span><span class="dot ${drive?.connected ? 'on' : 'off'}"></span> ${drive?.connected ? `연결됨 ${esc(drive.email || '')}` : drive?.error ? esc(drive.error) : '연결 안 됨'}</span>${drive?.connected ? '<button class="btn" id="dsync">지금 올리기</button><button class="btn danger" id="ddis">연결 끊기</button>' : '<button class="btn solid" id="dcon">Drive 연결</button>'}</div></div>` : ''}
     <div class="card"><h3>화면</h3><div class="seg" id="th">${[['auto', '시스템'], ['light', '밝게'], ['dark', '어둡게']].map(([k, v]) => `<button data-t="${k}" class="${PREF.theme === k ? 'on' : ''}">${v}</button>`).join('')}</div><p class="cap dim" style="margin-top:12px">문제은행 v${esc(BANK_VERSION)}</p></div></div>`;
   const W = main.firstElementChild;

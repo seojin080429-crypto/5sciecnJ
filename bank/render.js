@@ -39,7 +39,7 @@ async function figBytes(url) {
 async function buildHwpx(qs, opts = {}) {
   const images = {}, paras = [];
   if (opts.title) { paras.push({ align: 'CENTER', runs: [{ t: opts.title, title: true }] }); if (opts.sub) paras.push({ align: 'CENTER', runs: [{ t: opts.sub, code: true }] }); paras.push({ runs: [] }); }
-  for (let i = 0; i < qs.length; i++) {
+  for (let i = 0; i < (opts.solOnly ? 0 : qs.length); i++) {
     const q = qs[i], t = q.typed || { stem: '', choices: [] }, key = `q${i}`;
     for (let k = 0; k < (t.figs || []).length; k++) { const u = figUrl(t.figs[k]); if (!u) continue; const fb = await figBytes(u); if (fb) images[`${key}f${k + 1}`] = fb; }
     const figKey = n => { const f = t.figs?.[n - 1]; return images[`${key}f${n}`] ? { img: `${key}f${n}`, w_mm: Math.min(opts.cols === 2 ? 80 : 160, f.w_mm || 40), h_mm: (f.h_mm || 30) * Math.min(1, (opts.cols === 2 ? 80 : 160) / (f.w_mm || 40)) } : null; };
@@ -48,8 +48,8 @@ async function buildHwpx(qs, opts = {}) {
     else paras.push(...Hwpx.questionParas(t, { num: opts.noNum ? null : (opts.startNo || 1) + i, code: opts.codes === false ? null : q.code, withAnswer: !!opts.withAnswer, figKey }));
     paras.push({ runs: [] });
   }
-  if (opts.answerSheet) {
-    paras.push({ pageBreak: true, align: 'CENTER', runs: [{ t: '정답과 해설', title: true }] }, { runs: [] });
+  if (opts.answerSheet || opts.solOnly) {
+    paras.push({ pageBreak: !opts.solOnly, align: 'CENTER', runs: [{ t: '정답과 해설', title: true }] }, { runs: [] });
     qs.forEach((q, i) => { const t = q.typed || {};
       paras.push({ runs: [{ t: `${(opts.startNo || 1) + i}. `, b: true }, { t: `정답 ${q.answer || t.answer || ''}` }, ...(q.code ? [{ t: `  [${q.code}]`, code: true }] : [])] });
       if (t.explain) String(t.explain).split('\n').forEach(ln => paras.push({ runs: Hwpx.lineRuns(ln, () => null) }));
@@ -57,6 +57,10 @@ async function buildHwpx(qs, opts = {}) {
   }
   return Hwpx.build({ cols: opts.cols || 1, title: opts.title || '', paras, images });
 }
+
+/* 문제 하나 → 문제 파일(본문·보기·그림)과 해설 파일(정답·해설)을 따로 (정서진 12-12) */
+const buildProblemHwpx = q => buildHwpx([q], { withAnswer: false });
+const buildSolHwpx = q => buildHwpx([q], { solOnly: true, startNo: 1 });
 
 /* ---------- rhwp(한글 뷰어, MIT)로 그리기 ---------- */
 let RHWP = null;

@@ -168,9 +168,13 @@ function shell() {
   document.body.innerHTML = `<div class="shell"><nav class="nav" aria-label="메뉴">
     <div class="brand"><i>Q</i>문제은행</div><div id="navl"></div><div class="grow"></div>
     <div class="me"><span><b>${esc(ME.name || '')}</b> · ${ME.role === 'admin' ? '선생님' : '조교'}</span><span class="faint">v${esc(BANK_VERSION)} <span id="upd"></span></span>
-      <div class="row"><button class="btn sm" id="theme">${PREF.theme === 'dark' ? '밝게' : '어둡게'}</button><button class="btn sm" id="out">로그아웃</button></div></div>
+      <div class="row"><button class="btn sm" id="theme">${PREF.theme === 'dark' ? '밝게' : '어둡게'}</button><button class="btn sm" id="out">로그아웃</button></div>
+      <button class="btn sm" id="report" title="지금 화면 사진과 오류 기록을 관리자에게 보내요">⚑ 문제 보내기</button></div>
   </nav><main class="main" id="main"></main></div>`;
   $('#out').onclick = () => sb.auth.signOut();
+  // 문제 보내기(shared/problem-report.js, DB 052): 받은 문제는 운영실 '받은 문제'에서 관리자만 봐요
+  window.ProblemReport?.setup({ app: 'bank', sb, toast, version: () => BANK_VERSION });
+  $('#report').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요.');
   $('#theme').onclick = e => { PREF.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; savePref(); applyTheme(); e.target.textContent = PREF.theme === 'dark' ? '밝게' : '어둡게'; };
   route(); checkUpdate(); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
 }

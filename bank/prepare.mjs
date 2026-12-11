@@ -19,6 +19,9 @@ for (const [a, b] of vend) {
   try { await copyFile(nm(a), new URL('vendor/' + b, dist)); }
   catch { throw new Error(`node_modules/${a} 가 없어요. bank 폴더에서 npm ci 를 먼저 해 주세요.`); }
 }
+// 문제 보내기(운영실과 같은 파일, 저장소 shared/)
+await mkdir(new URL('shared/', dist), { recursive: true });
+for (const f of ['problem-report.js', 'modern-screenshot.js']) await copyFile(new URL('../shared/' + f, import.meta.url), new URL('shared/' + f, dist));
 // 버전 표시는 tauri.conf.json 기준
 const conf = JSON.parse(await readFile(new URL('./src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
 const core = new URL('core.js', dist);
