@@ -213,3 +213,10 @@
 - 그대로 둔 것: bank_* 표·함수(DB 046~049), tests.bank_items, 오답노트 ?n= 화면(notePage), 기록 내보내기 '오답노트' 시트, Rust drive_file_bytes(지금은 쓰는 화면 없음), ICON.bank·ICON.exam.
 - 검증: JS 구문 검사, Playwright로 문제은행 화면 라이트·다크(가짜 앱 invoke: 없음 → 내려받기 0.2.7 안내), bankapp.rs를 Linux·Windows·맥 대상 cargo check(표준 라이브러리 부분). 전체 desktop cargo check는 이 환경에 GTK가 없어 Actions 빌드로 확인. 실제 PC에서 프로그램 열기는 미확인.
 
+
+## 학생 통합 프로필 (Claude, 2026-12-12, v0.1.78)
+- 주소 `#students/<학생id>` → `studentProfileView`. 학생 명부(관리자·조교), 반별 성적 회차 화면, 수업 관리 학생별 피드백에서 이름 링크(`spLink`)로 들어가요. DB 변경 없음(기존 RLS 사용: 조교는 can_see_class 범위, student_contacts·student_consultations·message_log는 관리자만). 화면에서도 조교는 담당 반(myClasses)으로 한 번 더 걸러요.
+- 한 번에 모두 불러오고(학생 반의 회차 전체+그 회차 결과 전체 → 반 평균·석차·반 정답률), 기간(SP_STATE: 이번 달·최근 3개월 기본·올해·전체·직접)과 반 전환은 다시 그리기만 해요.
+- 내용: KPI(테스트 평균 100점 환산·반 평균 차, 반 내 상위 %, 출석률, 숙제 양호율, 클리닉 참석, 약한 단원), 성적 추이(lineChart 최근 12회)·회차 표·학교 시험, 단원별 오답률(unitTally·isWeakUnit)·회차별 틀린 문항·보낸 오답노트, 출결(출석 외만 목록), 숙제, 클리닉, 수업 기록(lesson_logs.learned + student_learning_notes), 관리자 상담 기록 추가·삭제, 발송 내역.
+- '엑셀로 내려받기' = 지금 기간·반의 시트(성적·오답 문항·단원별·출결·숙제·클리닉·수업 기록·학교 시험, 관리자는 상담·발송 내역). 기록 내보내기에 '상담 기록' 시트 추가.
+- 검증: JS 구문, Playwright 가짜 API(관리자 라이트·다크 1280, 조교 390)로 링크·필터·상담 추가·엑셀 시트 10개·없는 학생 잠금·조교에게 번호/상담/다른 반 숨김 확인. 운영 데이터·설치 앱 확인은 아직.
