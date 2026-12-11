@@ -70,9 +70,10 @@ const EQ_RULES = `[한글 수식 규칙] 수식·화학식·단위의 위/아래
 /* 모든 AI는 한국 고등학교 교육과정(교과서) 범위 안에서 풀고 설명해요 (정서진 12-11) */
 const SCOPE = `[풀이 기준] 한국 고등학교 교육과정(2022 개정 교과서) 범위 안에서만 풀고 판단해. 교과서에서 배우는 개념·모형·근삿값(예: 전자쌍 반발 이론으로 PCl₃ 결합각 약 107°)을 기준으로 하고, 대학 과정 지식·실험 측정값·최신 연구로 교과서 내용을 고치거나 지적하지 마.`;
 
-function typingPrompt({ subject, units, hasSol }) {
-  return `너는 한국 고등학교 과학 시험 문제를 한글(HWP) 파일로 옮겨 치는 타이핑 담당이야.
-첨부한 그림 img1.png 는 시험 문제 하나야.${hasSol ? ' img2.png 는 그 문제의 해설(정답 포함)이야.' : ''}
+function typingPrompt({ subject, units, hasSol, wb, blue, hint }) {
+  const solTxt = blue ? ' img2.png 는 같은 문제의 해설판이야: 파란색 글씨가 정답 표시(✓, ○/×, 고친 말)와 해설이야. 파란 글씨는 본문·선택지에 넣지 말고 answer·explain 에만 써.' : hasSol ? ' img2.png 는 그 문제의 해설(정답 포함)이야.' : '';
+  return `너는 한국 고등학교 과학 ${wb ? '내신 문제집' : '시험'} 문제를 한글(HWP) 파일로 옮겨 치는 타이핑 담당이야.
+첨부한 그림 img1.png 는 ${wb ? '문제집' : '시험'} 문제 하나야.${solTxt}
 글자 하나도 바꾸거나 빠뜨리지 말고 그대로 옮겨. 문제 번호는 빼. 로고·출판사 이름·쪽 번호·워터마크는 빼.
 
 ${EQ_RULES}
@@ -81,13 +82,16 @@ ${EQ_RULES}
 figures 에 각 그림의 위치(bbox: img1 기준 0~1000 비율 좌표 [왼쪽, 위, 오른쪽, 아래])와 짧은 설명을 넣어.
 [<보기>] <보기> 상자는 "<보기>" 한 줄 뒤에 ㄱ. ㄴ. ㄷ. 줄을 그대로 써.
 [보기 선택지] ①~⑤ 선택지는 choices 배열에 번호 없이 넣어. 서술형·단답형이면 choices 는 [] 이고 kind 는 "sa".
+[○× 소문항] "(1) … ( ) (2) … ( )"처럼 ○/×로 표시하는 소문항 묶음은 한 문제야. 소문항은 본문에 한 줄씩 그대로 쓰고(괄호 ( ) 는 빈칸으로), choices 는 [], kind 는 "ox", ox 에 소문항 순서대로 "O" 또는 "X"를 넣어(정답을 알 때만).
+${hint?.section ? `[문제집 소제목] 이 문제는 '${hint.section}' 부분에 있어. 단원을 고를 때 참고해.` : ''}
 
 과목: ${subject || '모름'}
 ${units && units.length ? `이 과목 단원 목록(이 중에서만 골라): ${units.join(' / ')}` : ''}
 
 아래 JSON 하나만 답해. 다른 말은 쓰지 마.
-{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"kind":"mc","answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
-difficulty 는 1(쉬움)~5(어려움).`;
+{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
+difficulty 는 1(쉬움)~5(어려움).${wb ? ' 번호 옆에 하·중·상 표시가 있으면 하=2, 중=3, 상=4.' : ''}
+${SCOPE}`;
 }
 
 function reviewPrompt(typed) {
@@ -133,6 +137,7 @@ function redrawPrompt(w, h) {
 Redraw it as clean vector art in a single SVG document.
 Rules:
 - Output ONLY the SVG code: start with <svg and end with </svg>. No explanation, no markdown fences.
+- Print the SVG directly in your reply. Do NOT create, write or save any file (no write_file tool) and do not run commands.
 - Use viewBox="0 0 ${w} ${h}" and width="${w}" height="${h}". Pure white background (<rect width="100%" height="100%" fill="#fff"/>), black lines and text; grey (#888/#ccc) only where the original uses shading.
 - Keep every label, number, unit, symbol, axis, tick, arrow, and the exact layout, positions and proportions. Korean text stays Korean.
 - Text: use <text> with font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" and a font-size that matches the original.
@@ -233,6 +238,34 @@ async function answerCheck(rv, typed, images, onStep = () => {}) {
   rv.level = rv.items.some(x => x.level === 'red') ? 'red' : rv.items.length ? 'yellow' : rv.level;
 }
 
+/* AI로 칸 찾기: 쪽 그림을 보고 문제마다 영역(0~1000 비율)·하중상·소제목을 받아 칸(mm)으로 바꿔요 */
+const aiBoxTool = () => [PREF.typist, 'gemini', 'claude', 'codex'].find(aiReady);
+function boxPrompt(wb, w, h) {
+  return `img1.png 는 한국 고등학교 과학 ${wb ? '내신 문제집' : '시험지'} 한 쪽이야(가로 ${w}, 세로 ${h} 화소). 문제마다 영역을 찾아.
+- 문항 번호(${wb ? '001·002 같은 세 자리 큰 숫자' : '1. 2. 같은 번호'})부터 다음 문항 번호 바로 앞까지가 한 문제야. 2단이면 단마다 따로 봐.
+- 그림·표·<보기>·선택지·○× 소문항·${wb ? '파란 정답 표시·파란 해설' : '배점'}까지 넣고, 단 사이 세로줄·쪽 머리글·쪽 번호·${wb ? "소제목(예: 'A 해수의 화학적 성질', '염분')·'이 문제에서 볼 수 있는 보기는' 같은 띠" : '시험 제목'}은 빼.
+- 한 문제가 다음 단으로 이어지면 이어지는 부분도 같은 번호로 하나 더 적어.
+- level: 번호 옆 하·중·상 표시(없으면 ""). section: 그 문제 위에 있는 가장 가까운 소제목(없으면 "").
+- 파일을 만들거나 쓰지 말고 답에 바로 써.
+아래 JSON 하나만 답해. bbox 는 [왼쪽, 위, 오른쪽, 아래], 0~1000 비율 좌표.
+{"items":[{"n":1,"bbox":[0,0,500,400],"level":"","section":""}]}`;
+}
+async function aiFindBoxes(P, p, wb) {
+  const tool = aiBoxTool(); if (!tool) throw new Error('AI 프로그램이 없어요.');
+  const full = await bankCrop(P, { x: 0, y: 0, w: P.wMm, h: P.hMm }), s = Math.min(1, 1600 / Math.max(full.c.width, full.c.height));
+  const c = document.createElement('canvas'); c.width = Math.round(full.c.width * s); c.height = Math.round(full.c.height * s); c.getContext('2d').drawImage(full.c, 0, 0, c.width, c.height);
+  const j = aiJson(await aiRun(tool, boxPrompt(wb, c.width, c.height), [{ name: 'img1.png', data: canvasB64(c) }], 300));
+  const out = [];
+  for (const it of Array.isArray(j.items) ? j.items.slice(0, 40) : []) {
+    let [x0, y0, x1, y1] = (it.bbox || []).map(Number); if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) continue;
+    const n = Math.round(+it.n); if (!(n > 0)) continue;
+    const x = Math.max(0, x0 / 1000 * P.wMm - 1), y = Math.max(0, y0 / 1000 * P.hMm - 1), w = Math.min(P.wMm - x, (x1 - x0) / 1000 * P.wMm + 2), h = Math.min(P.hMm - y, (y1 - y0) / 1000 * P.hMm + 2);
+    const lv = BANK_LEVEL[String(it.level || '').trim()];
+    out.push({ p, n, x, y, w, h, ...(lv ? { level: lv } : {}), ...(it.section ? { section: String(it.section).slice(0, 80) } : {}) });
+  }
+  return out;
+}
+
 /* 그림 영역 잘라 내기 (bbox 0~1000) */
 function cropFig(canvas, bbox, pxmm) {
   let [x0, y0, x1, y1] = (bbox || [0, 0, 1000, 1000]).map(Number);
@@ -246,10 +279,15 @@ function cropFig(canvas, bbox, pxmm) {
 }
 async function redraw(url) {
   const p = dataUrlParts(url); if (!p) throw new Error('그림이 없어요');
-  const tool = drawerTool(); if (!tool) throw new Error('그림을 그릴 AI 프로그램이 없어요. 설정에서 설치해 주세요.');
-  const c = await urlToCanvas(url);
-  const svg = svgClean(await aiRun(tool, redrawPrompt(c.width, c.height), [{ name: 'img1.png', data: canvasB64(c) }], 600));
-  return svgPng(svg, c.width, c.height);
+  const first = drawerTool(); if (!first) throw new Error('그림을 그릴 AI 프로그램이 없어요. 설정에서 설치해 주세요.');
+  const c = await urlToCanvas(url), img = [{ name: 'img1.png', data: canvasB64(c) }];
+  // 고른 AI가 못 그리면(파일 쓰기 권한에 막힘·SVG 없음 등) 다른 AI가 이어서 그려요. 사진 같은 그림이면 바로 멈춰요.
+  const order = [first, ...AI_DRAW_ORDER.filter(x => x !== first && aiReady(x))]; let last = null;
+  for (const tool of order) {
+    try { const svg = svgClean(await aiRun(tool, redrawPrompt(c.width, c.height), img, 600)); return await svgPng(svg, c.width, c.height); }
+    catch (e) { if (e.photo) throw e; last = e; }
+  }
+  throw last;
 }
 
 /* 정답 글 맞추기: ③ → 3, '3번' → 3, 2,4 → 2|4 */
@@ -272,7 +310,7 @@ function cleanTyped(j, extra = {}) {
 }
 
 /* 문제 하나 타이핑 + 그림 + 검수. 진행은 onStep(글)로 알려요. */
-async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} }) {
+async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, wb = false, blue = false, hint = null, onStep = () => {} }) {
   const images = [{ name: 'img1.png', data: canvasB64(qCanvas) }];
   if (sCanvas) images.push({ name: 'img2.png', data: canvasB64(sCanvas) });
   const unitNames = unitsOf(subject).map(u => u.name);
@@ -283,16 +321,20 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, onStep = () => {} })
   for (const tool of order) {
     if (AI_LOGIN.has(tool)) { why.push(tool); continue; }
     onStep(`타이핑 중 (${AI_NAME[tool]})`);
-    try { j = aiJson(await aiRun(tool, typingPrompt({ subject, units: unitNames, hasSol: !!sCanvas }), images)); typist = tool; break; }
+    try { j = aiJson(await aiRun(tool, typingPrompt({ subject, units: unitNames, hasSol: !!sCanvas, wb, blue, hint }), images)); typist = tool; break; }
     catch (e) { if (!e.login) throw e; why.push(tool); }
   }
   if (!j) throw new Error(why.length > 1 ? `AI에 로그인이 안 돼 있어요(${why.map(x => AI_NAME[x]).join('·')}). 설정에서 '로그인'을 눌러 로그인해 주세요.` : loginMsg(why[0]));
   const t = cleanTyped(j, { typist, _hasSol: !!sCanvas });
+  // ○× 소문항: 정답을 (1)× (2)○ … 로 모아요
+  const ox = (Array.isArray(j.ox) ? j.ox : []).map(v => /^\s*(o|○|참|true)\s*$/i.test(String(v)) ? '○' : /^\s*(x|×|✕|거짓|false)\s*$/i.test(String(v)) ? '×' : '');
+  if (j.kind === 'ox' || ox.some(Boolean)) { t.choices = []; t.ox = ox; if (ox.some(Boolean)) t.answer = ox.map((v, i) => `(${i + 1})${v || '?'}`).join(' '); }
+  if (hint?.section) t.section = String(hint.section).slice(0, 80);
   const figs = Array.isArray(j.figures) ? j.figures.slice(0, 8) : [];
   for (let i = 0; i < figs.length; i++) { const f = cropFig(qCanvas, figs[i].bbox, pxmm); t.figs.push({ orig: f.url, gen: null, use: 'orig', w_mm: f.w_mm, h_mm: f.h_mm, desc: String(figs[i].desc || '') }); }
   // 본문에 없는 그림 표시는 끝에 붙여요
   t.figs.forEach((_, i) => { if (!t.stem.includes(`[[그림${i + 1}]]`)) t.stem += `\n[[그림${i + 1}]]`; });
-  const meta = { units: (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)), difficulty: Math.min(5, Math.max(1, Math.round(+j.difficulty) || 3)), feature: String(j.feature || '').slice(0, 200), kind: j.kind === 'sa' || !t.choices.length ? 'sa' : 'mc' };
+  const meta = { units: (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)), difficulty: hint?.level || Math.min(5, Math.max(1, Math.round(+j.difficulty) || 3)), feature: String(j.feature || '').slice(0, 200), kind: j.kind === 'sa' || !t.choices.length ? 'sa' : 'mc' };
   if (PREF.redraw && t.figs.length && drawerTool()) {
     for (let i = 0; i < t.figs.length; i++) { onStep(`그림 ${i + 1} 다시 그리는 중 (${AI_NAME[drawerTool()]})`); try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; } catch (e) { t.figs[i].genError = String(e.message || e).slice(0, 200); } }
   }

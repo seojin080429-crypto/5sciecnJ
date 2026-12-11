@@ -133,8 +133,9 @@ VIEWS.add = async main => {
     <div class="cut"><div class="pages" id="pages"><div class="drop"><h3>시험지·해설 파일을 고르세요</h3><p class="dim">PDF·사진 여러 개 가능 · 한글(HWP) 문제는 '기존 한글 문제 옮기기'에서</p><button class="btn solid" id="pick">PC에서 파일 고르기</button></div></div>
     <div class="side"><div class="card" style="padding:16px">
       <div class="bar"><div class="seg" id="mode"><button data-m="q" class="on">문제 칸</button><button data-m="s">해설 칸</button></div><span class="sp"></span><button class="btn sm" id="pick2">다른 파일</button></div>
+      <p class="cap dim" id="wbtip" style="margin:8px 0" hidden>문제집은 001·002 같은 번호로 칸을 잡아요. 해설판의 파란 글씨(정답 ✓·○×·해설)는 문제 그림에서 지우고 정답·해설로 옮겨요. 소제목은 단원, 하·중·상은 난이도로 넣어요.</p>
       <p class="cap dim" style="margin:8px 0">빈 곳을 끌면 새 칸, 칸을 끌면 옮기기, 모서리로 크기 조절, Delete로 지우기. 해설 칸은 같은 번호 문제에 붙어요.</p>
-      <div class="bar"><button class="btn sm" id="auto">번호로 칸 다시 찾기</button><button class="btn sm" id="clr">칸 모두 지우기</button></div>
+      <div class="bar"><button class="btn sm" id="auto">번호로 칸 다시 찾기</button><button class="btn sm" id="clr">칸 모두 지우기</button><button class="btn sm" id="aibox" title="칸을 고르면 그 쪽만, 아니면 모든 쪽">AI로 칸 찾기</button></div>
     </div>
     <form class="card" style="padding:16px" id="meta" novalidate><div class="grid" style="gap:10px">
       <div class="f"><span>구분</span><div class="seg" id="cat"><button type="button" data-c="private" class="on">사설</button><button type="button" data-c="own">선생님 자체</button></div></div>
@@ -153,7 +154,8 @@ VIEWS.add = async main => {
   let cat = 'private', sk = 'exam';
   $('#sk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; sk = b.dataset.k; $$('#sk button').forEach(x => x.classList.toggle('on', x === b));
     const wb = sk === 'workbook'; $('#pgl').hidden = !wb; $('#srcl').style.gridColumn = wb ? '' : '1/-1'; $('#srct').textContent = wb ? '문제집 이름' : '출처 이름';
-    meta.source.placeholder = wb ? '예: ○○ 내신 문제집 화학Ⅰ' : '예: 2026 1학기 중간 ○○고'; };
+    meta.source.placeholder = wb ? '예: ○○ 내신 문제집 화학Ⅰ' : '예: 2026 1학기 중간 ○○고'; $('#wbtip').hidden = !wb;
+    if (C.S.pages.length) { const n = C.auto('q', { wb }); msg.className = 'msg'; msg.textContent = n ? `${wb ? '문제집 번호(001…)' : '시험지 번호'}로 칸 ${n}개를 다시 찾았어요.` : '번호를 찾지 못했어요. "AI로 칸 찾기"를 눌러 보세요.'; } };
   const C = cutter(pagesEl, drawRows);
   $('#cat').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; $$('#cat button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#mode').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; C.setMode(b.dataset.m); $$('#mode button').forEach(x => x.classList.toggle('on', x === b)); };
@@ -168,7 +170,7 @@ VIEWS.add = async main => {
       C.S.pages.forEach((P, i) => pagesEl.querySelector(`[data-p="${i}"]`).prepend(P.canvas));
       C.S.boxes = keepBoxes;
       // 새로 연 쪽에서만 번호 찾기
-      const off = keep.length, found = bankDetect(np, sol ? 's' : 'q').map(b => ({ ...b, p: b.p + off, id: ++C.S.seq }));
+      const off = keep.length, found = bankDetect(np, sol ? 's' : 'q', { wb: sk === 'workbook' && !sol }).map(b => ({ ...b, p: b.p + off, id: ++C.S.seq }));
       C.S.boxes.push(...found);
       if (!meta.source.value) meta.source.value = files[0].name.replace(/\.[^.]+$/, '').replace(/[_ ]?(해설|답지|정답|풀이)$/, '');
       msg.className = 'msg'; msg.textContent = found.length ? `${sol ? '해설' : '문제'} 칸 ${found.length}개를 찾았어요. 칸이 맞는지 확인해 주세요.` : (np.some(P => P.items.length) ? '문항 번호를 찾지 못했어요. 칸을 직접 그려 주세요.' : '스캔·사진이라 칸을 직접 그려야 해요.');
@@ -178,7 +180,23 @@ VIEWS.add = async main => {
   }
   $('#pick').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
   $('#pick2').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
-  $('#auto').onclick = () => { if (!C.S.pages.length) return; const n = C.auto(); msg.textContent = n ? `칸 ${n}개를 찾았어요.` : '번호를 찾지 못했어요.'; };
+  $('#auto').onclick = () => { if (!C.S.pages.length) return; const n = C.auto(undefined, { wb: sk === 'workbook' && C.S.mode === 'q' }); msg.textContent = n ? `칸 ${n}개를 찾았어요.` : '번호를 찾지 못했어요. "AI로 칸 찾기"를 눌러 보세요.'; };
+  // AI가 쪽 그림을 보고 문제 칸을 잡아요(글자를 못 읽는 PDF·칸이 엉킨 문제집). 고른 칸의 쪽, 없으면 모든 쪽.
+  $('#aibox').onclick = async () => {
+    if (!C.S.pages.length) return;
+    if (!DESK) return toast('설치형 프로그램에서만 돼요.');
+    await aiDetect(); if (!aiBoxTool()) return alertBox('AI 프로그램이 없어요', '설정에서 Gemini·Claude·Codex 중 하나를 설치하고 로그인해 주세요.');
+    const selB = C.S.boxes.find(b => b.id === C.S.sel), pages = selB ? [selB.p] : C.S.pages.map((_, i) => i);
+    const b = $('#aibox'); b.disabled = true; let k = 0, got = 0;
+    try {
+      for (const p of pages) { b.textContent = `AI가 칸 찾는 중… ${++k}/${pages.length}쪽`;
+        const found = await aiFindBoxes(C.S.pages[p], p, sk === 'workbook');
+        if (!found.length) continue;
+        C.S.boxes = C.S.boxes.filter(x => !(x.p === p && x.kind === 'q')).concat(found.map(x => ({ ...x, kind: 'q', id: ++C.S.seq }))); got += found.length; C.redraw(); }
+      msg.className = 'msg'; msg.textContent = got ? `AI가 칸 ${got}개를 잡았어요. 맞는지 확인해 주세요.` : 'AI가 칸을 찾지 못했어요. 칸을 직접 그려 주세요.';
+    } catch (e) { toast(String(e.message || e), 6000); }
+    b.disabled = false; b.textContent = 'AI로 칸 찾기';
+  };
   $('#clr').onclick = () => C.clear();
   function drawRows() {
     const qg = C.groups('q'), sg = C.groups('s');
@@ -209,8 +227,8 @@ VIEWS.add = async main => {
     const m = await collect(); if (!m) return;
     let k = 0;
     for (const it of m.list) { msg.textContent = `저장 중… ${++k}/${m.list.length}`;
-      const im = await bankStitch(m.pages, it.q), sim = it.s ? await bankStitch(m.pages, it.s) : null;
-      await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null, body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' '), status: 'draft', kind: 'mc' }); }
+      const { im, sim } = await itemImages(m, it), hint = boxHint(it);
+      await saveQuestion({ ...(hint.level ? { difficulty: hint.level } : {}), subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null, body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' '), status: 'draft', kind: 'mc' }); }
     msg.className = 'msg good'; msg.textContent = `${m.list.length}문제를 저장했어요(확인 전). AI 타이핑은 문제 화면에서 다시 할 수 있어요.`; refreshBadge();
   };
   $('#go').onclick = async () => {
@@ -229,6 +247,16 @@ VIEWS.add = async main => {
   $('#jobs').addEventListener('click', e => { const h = e.target.closest('[data-job]'); if (!h || e.target.closest('a')) return; const id = +h.dataset.job; JOB_OPEN.has(id) ? JOB_OPEN.delete(id) : JOB_OPEN.add(id); drawJob(); });
   drawJob();
 };
+/* 문제 그림(+해설 그림) 만들기. 문제집 해설판은 파란 글씨를 지운 그림 = 문제, 원래 그림 = 해설(정답·해설이 파랗게 있음) */
+async function itemImages(m, it) {
+  const im = await bankStitch(m.pages, it.q); let sim = it.s ? await bankStitch(m.pages, it.s) : null;
+  if (m.sk === 'workbook' && !sim) {
+    const sp = bankStripBlue(im.canvas);
+    if (sp.n > 150) { const cc = trimWhiteBottom(sp.canvas), k = cc.width / im.w; return { im: { ...im, canvas: cc, url: canvasUrl(cc), h: Math.round(cc.height / k * 10) / 10 }, sim: im, blue: true }; }
+  }
+  return { im, sim, blue: false };
+}
+const boxHint = it => ({ level: it.q.find(b => b.level)?.level || null, section: it.q.find(b => b.section)?.section || null });
 function drawJob() {
   const el = $('#jobs'); if (!el) return;
   const card = el.closest('.card'); if (card) card.hidden = !JOBS.length;
@@ -245,8 +273,8 @@ async function runTyping(m) {
     await slotTake();
     try {
       row.st = 'run'; row.msg = '문제 그림 만드는 중'; drawJob();
-      const im = await bankStitch(m.pages, it.q), sim = it.s ? await bankStitch(m.pages, it.s) : null;
-      const r = await aiTypeOne({ qCanvas: im.canvas, sCanvas: sim?.canvas || null, pxmm: im.canvas.width / im.w, subject: m.subject, onStep: t => { row.msg = t; drawJob(); } });
+      const { im, sim, blue } = await itemImages(m, it), hint = boxHint(it);
+      const r = await aiTypeOne({ qCanvas: im.canvas, sCanvas: sim?.canvas || null, pxmm: im.canvas.width / im.w, subject: m.subject, wb: m.sk === 'workbook', blue, hint, onStep: t => { row.msg = t; drawJob(); } });
       row.msg = '저장 중'; drawJob();
       const q = await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null,
         body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' });

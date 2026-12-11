@@ -37,16 +37,25 @@ async function bankPagesFrom(file) {
 }
 const BANK_NUM = /^\s*0?(\d{1,2})\s*(?:[.)．]|번(?![가-힣]))/;
 /* 글자가 있는 PDF에서 문항 번호를 찾아 문제 칸 잡기. 번호가 1씩 이어지는 가장 긴 줄을 써요 (보기·본문 속 숫자는 빠져요). */
-function bankDetect(pages, kind) {
+const BANK_LEVEL = { '하': 2, '중': 3, '상': 4 };
+/* opts.wb = 내신 문제집: 001·002처럼 세 자리 큰 번호를 기준으로 잡아요(번호 뒤 점 없음). 번호 옆 하·중·상은 난이도로. */
+function bankDetect(pages, kind, opts = {}) {
   const cands = [];
   pages.forEach((P, p) => P.items.forEach((it, i) => {
-    if (it.h < 2 || it.h > 9 || it.y > P.hMm - 12) return;
-    let m = it.s.match(BANK_NUM), numW;
-    if (m) numW = it.w * Math.min(1, m[0].trimEnd().length / Math.max(1, it.s.length)) || m[0].trim().length * it.h * .55;
+    if (it.h < 2 || it.h > 12 || it.y > P.hMm - 12) return;
+    let m = opts.wb ? null : it.s.match(BANK_NUM), numW;
+    if (opts.wb) { const w = it.s.match(/^\s*(\d{3})\s*$/); if (!w || it.h < 3) return; m = [it.s, w[1]]; numW = it.w; }
+    if (m && !opts.wb) numW = it.w * Math.min(1, m[0].trimEnd().length / Math.max(1, it.s.length)) || m[0].trim().length * it.h * .55;
+    else if (opts.wb) {}
     else if (/^\s*0?\d{1,2}\s*$/.test(it.s)) { const nx = P.items[i + 1]; if (nx && /^\s*[.)．]/.test(nx.s) && Math.abs(nx.y - it.y) < 1.5 && nx.x - (it.x + it.w) < 2.5) { m = [it.s, it.s.trim().replace(/^0/, '')]; numW = nx.x + 1.2 - it.x; } }
     if (!m) return;
     if (P.items.some(o => o !== it && Math.abs(o.y - it.y) < 1.2 && o.x < it.x - .5 && o.x + o.w > it.x - 4)) return;   // 줄 맨 앞이 아니면 빼요
-    cands.push({ p, n: +m[1], x: it.x, y: it.y, h: it.h, nw: Math.max(2.5, numW || 3) });
+    const c = { p, n: +m[1], x: it.x, y: it.y, h: it.h, nw: Math.max(2.5, numW || 3) };
+    if (opts.wb) {   // 번호 오른쪽 가까이의 하·중·상 표시
+      const lv = P.items.find(o => o !== it && Math.abs((o.y + o.h / 2) - (it.y + it.h / 2)) < it.h * .7 && o.x > it.x + it.w - .5 && o.x < it.x + it.w + 10 && /^\s*[하중상]\s*$/.test(o.s));
+      if (lv) { c.level = BANK_LEVEL[lv.s.trim()]; c.nw = Math.max(c.nw, lv.x + lv.w - it.x + .5); }
+    }
+    cands.push(c);
   }));
   if (!cands.length) return [];
   /* 쪽마다 x 위치로 단 나누기 → 읽는 순서(쪽 → 왼쪽 단 → 위에서 아래) */
@@ -54,7 +63,7 @@ function bankDetect(pages, kind) {
   cands.sort((a, b) => a.p - b.p || colOf(a) - colOf(b) || a.y - b.y);
   let best = [];
   for (let s = 0; s < cands.length; s++) {
-    if (cands[s].n > 60) continue;
+    if (cands[s].n > 60 && !opts.wb) continue;
     const ch = [cands[s]];
     for (let j = s + 1; j < cands.length; j++) if (cands[j].n === ch[ch.length - 1].n + 1) ch.push(cands[j]);
     if (ch.length > best.length) best = ch;
@@ -64,6 +73,11 @@ function bankDetect(pages, kind) {
   const midX = p => { const r = best.filter(c => c.p === p && colOf(c) === 1); const all = best.filter(c => colOf(c) === 1); return Math.min(...(r.length ? r : all).map(c => c.x)) - 2; };
   // 쪽 왼쪽 여백(왼쪽 단 번호 x): 글자를 못 읽는 PDF에서 오른쪽 끝을 좌우 대칭으로 어림해요
   const pageLeft = p => { const r = best.filter(c => c.p === p && colOf(c) === 0); const all = best.filter(c => colOf(c) === 0); const L = r.length ? r : all.length ? all : best; return Math.min(...L.map(c => c.x)); };
+  const secOf = new Map();
+  // 소제목 줄 글: 'A 해수의 화학적 성질 / 염분' (맨 앞 한 글자 표시는 빼요)
+  const headText = (P, y0, y1, l, r) => P.items.filter(it => it.y >= y0 && it.y < y1 && it.x >= l - 4 && it.x < r).sort((a, b) => Math.abs(a.y - b.y) < 1.2 ? a.x - b.x : a.y - b.y)
+    .filter(it => !/^\s*[A-Z]\s*$/.test(it.s)).reduce((acc, it, k, L) => { const pr = L[k - 1], t = it.s.trim().replace(/^[A-Z]\s+(?=\S)/, '');
+      const join = pr && Math.abs(pr.y - it.y) < 1.2 && it.x - (pr.x + pr.w) < it.h * .15; return acc + (k && !join ? ' ' : '') + t; }, '').replace(/\s+/g, ' ').trim().slice(0, 80);
   return best.map((c, i) => {
     const P = pages[c.p], col = colOf(c), mid = twoCol ? midX(c.p) : P.wMm;
     const left = Math.max(0, c.x - 1.5);
@@ -82,12 +96,19 @@ function bankDetect(pages, kind) {
       right = guessed ? symR : Math.max(textR + 1.5, twoCol ? symR : 0);   // 오른쪽 단은 쪽 오른쪽 여백까지(표·그림 끝이 글자보다 넓을 때도)
     }
     let bottom;
-    if (nx) bottom = nx.y - 2.5;
+    // 문제집 소제목(A 해수의 화학적 성질 / 염분 같은 줄)이 다음 번호 위에 있으면 그 위에서 끊고, 소제목은 다음 문제 단원 힌트로 써요
+    let headY = null;
+    if (opts.wb && nx) { const hs = P.items.filter(it => it.y > c.y + c.h + 4 && it.y < nx.y - 3 && it.x >= left - 4 && it.x < left + 12 && /^\s*[A-Z](\s|$)/.test(it.s) && it.h >= 3);
+      if (hs.length) { headY = Math.min(...hs.map(it => it.y)); secOf.set(nx, headText(P, headY - 1, nx.y - 1, left, right)); } }
+    if (opts.wb && !secOf.has(c) && !best.slice(0, i).some(d => d.p === c.p && colOf(d) === col)) {   // 단 맨 위 문제: 위쪽 소제목
+      const hs = P.items.filter(it => it.y < c.y - 3 && it.y > 8 && it.x >= left - 4 && it.x < left + 12 && /^\s*[A-Z](\s|$)/.test(it.s) && it.h >= 3);
+      if (hs.length) secOf.set(c, headText(P, Math.min(...hs.map(it => it.y)) - 1, c.y - 1, left, right)); }
+    if (nx) bottom = (headY ?? nx.y) - 2.5;
     else if (guessed) bottom = P.hMm - 3;   // 단 끝까지 잡고, 자를 때 아래 빈칸·쪽 번호를 그림으로 보고 잘라요
     else { const inCol = P.items.filter(it => it.y >= c.y && it.x >= left - 1 && it.x < right && !(it.y > P.hMm - 18 && it.s.trim().length <= 8));
       bottom = Math.min(P.hMm - 2, Math.max(c.y + c.h, ...inCol.map(it => it.y + it.h)) + 2); }
     const top = Math.max(0, c.y - 2);
-    return { p: c.p, n: c.n, kind, open: !nx && guessed, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h } };
+    return { p: c.p, n: c.n, kind, open: !nx && guessed, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h }, ...(c.level ? { level: c.level } : {}), ...(secOf.get(c) ? { section: secOf.get(c) } : {}) };
   });
 }
 /* 손으로 그린 칸: 왼쪽 위에 번호 글자가 있으면 그 자리를 기억 */
@@ -137,6 +158,30 @@ async function bankStitch(pages, boxes) {
   if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/jpeg', .85);
   return { url, w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10, canvas: c };
 }
+/* 해설판 문제집: 파란 글씨(정답 ✓·○×·고친 말·해설)를 흰색으로 지워 깨끗한 문제 그림을 만들어요.
+   돌려주는 값 {canvas, n}: n = 지운 파란 점 수(적으면 학생용 = 파란 글씨 없음) */
+function bankStripBlue(src) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const x = c.getContext('2d'); x.drawImage(src, 0, 0);
+  const im = x.getImageData(0, 0, c.width, c.height), d = im.data; let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx !== b || mx < 90 || mx - mn < 12 || (mx - mn) / mx < .06) continue;
+    const h = 240 + 60 * (r - g) / (mx - mn);   // 색상각: 파랑이 가장 밝은 색일 때(180 청록 ~ 240 파랑 ~ 300 자주)
+    if (h < 185 || h > 250) continue;
+    d[i] = d[i + 1] = d[i + 2] = 255; if (mx - mn > 40) n++;
+  }
+  x.putImageData(im, 0, 0);
+  return { canvas: c, n };
+}
+/* 아래쪽 흰 여백 잘라 내기(파란 해설을 지운 뒤 남는 빈칸) */
+function trimWhiteBottom(c, pad = 12) {
+  const x = c.getContext('2d'), W = c.width, H = c.height, d = x.getImageData(0, 0, W, H).data; let last = 0;
+  for (let y = H - 1; y >= 0 && !last; y--) for (let i = y * W * 4, e = i + W * 4; i < e; i += 8) if (d[i] + d[i + 1] + d[i + 2] < 690) { last = y; break; }
+  const h = Math.min(H, last + pad); if (h >= H - 2 || h < 20) return c;
+  const t = document.createElement('canvas'); t.width = W; t.height = h; t.getContext('2d').drawImage(c, 0, 0); return t;
+}
+const canvasUrl = c => { let url = c.toDataURL('image/webp', .86); if (url.length > 600000) url = c.toDataURL('image/webp', .7); if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/jpeg', .85); return url; };
 const bankTextIn = (P, b) => P.items.filter(it => it.x + it.w / 2 >= b.x && it.x + it.w / 2 <= b.x + b.w && it.y + it.h / 2 >= b.y && it.y + it.h / 2 <= b.y + b.h)
   .sort((a, c) => Math.abs(a.y - c.y) < 1.2 ? a.x - c.x : a.y - c.y).map(it => it.s.trim()).join(' ').replace(/\s+/g, ' ').slice(0, 4000);
 
@@ -187,7 +232,7 @@ function cutter(el, onChange) {
   return {
     S,
     async open(files) { const pages = []; for (const f of files) pages.push(...await bankPagesFrom(f)); if (!pages.length) throw new Error('쪽이 없어요'); S.pages = pages; S.boxes = []; S.sel = null; drawPages(); return pages; },
-    auto(kind) { const found = bankDetect(S.pages, kind || S.mode).map(b => ({ ...b, id: ++S.seq })); if (found.length) { S.boxes = S.boxes.filter(b => b.kind !== (kind || S.mode)).concat(found); S.sel = null; } drawAll(); return found.length; },
+    auto(kind, opts) { const found = bankDetect(S.pages, kind || S.mode, opts).map(b => ({ ...b, id: ++S.seq })); if (found.length) { S.boxes = S.boxes.filter(b => b.kind !== (kind || S.mode)).concat(found); S.sel = null; } drawAll(); return found.length; },
     setMode(m) { S.mode = m; },
     select(id) { S.sel = id; drawAll(); el.querySelector(`.bx[data-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
     remove(id) { S.boxes = S.boxes.filter(b => b.id !== id); if (S.sel === id) S.sel = null; drawAll(); },

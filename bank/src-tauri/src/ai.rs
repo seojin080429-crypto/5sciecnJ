@@ -354,7 +354,7 @@ pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64,
         "gemini" => {
             // 프롬프트는 파일로 두고 @로 넣어요(명령 줄 따옴표·한글 문제를 피함). 그림도 @로 붙여요.
             tokio::fs::write(dir.join("prompt.md"), prompt).await.map_err(|_| "임시 파일을 쓰지 못했어요.")?;
-            let mut p = String::from("Follow the instructions in @prompt.md exactly. Output only what it asks for.");
+            let mut p = String::from("Follow the instructions in @prompt.md exactly. Output only what it asks for, directly in your reply. Do not create, write, edit or save any files and do not run commands.");
             for n in &names {
                 p.push_str(&format!(" @{n}"));
             }
