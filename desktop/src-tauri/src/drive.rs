@@ -1384,6 +1384,38 @@ impl Drive {
         Ok(true)
     }
 
+    /// 밤 백업 연결: 이 PC에 연결된 Drive(자료실 선생님 계정)를 운영실 서버의 매일 밤 백업에 씁니다.
+    /// 갱신 토큰을 운영실 서버(/backup/drive-link, 관리자만)로 한 번 보내요. 서버는 화면이 못 읽는 곳(ops)에만 둬요.
+    pub async fn backup_link(&self, jwt: &str) -> R<serde_json::Value> {
+        let client = self.client()?.clone();
+        let uid = self.verify_teacher(jwt).await?;
+        self.access_token(&uid).await?; // 연결·권한 확인 (만료됐으면 여기서 다시 연결하라고 알려요)
+        let refresh = {
+            let s = self.sessions.lock().await;
+            s.get(&uid).and_then(|x| x.refresh.clone())
+        };
+        let Some(refresh) = refresh else {
+            return Err(DriveError::new("disconnected", "Google Drive가 연결돼 있지 않아요. 마이페이지에서 먼저 연결해 주세요."));
+        };
+        let resp = self
+            .http
+            .post(format!("{}/backup/drive-link", self.ep.supabase_url))
+            .header("apikey", &self.ep.supabase_key)
+            .bearer_auth(jwt)
+            .timeout(Duration::from_secs(60))
+            .json(&serde_json::json!({ "refresh_token": refresh, "client_id": client.id, "client_secret": client.secret }))
+            .send()
+            .await
+            .map_err(|_| DriveError::network())?;
+        let ok = resp.status().is_success();
+        let v = resp.json::<serde_json::Value>().await.unwrap_or(serde_json::Value::Null);
+        if !ok {
+            let msg = v.get("error").and_then(|x| x.as_str()).unwrap_or("밤 백업 연결에 실패했어요.").to_string();
+            return Err(DriveError::new("backup", msg));
+        }
+        Ok(v)
+    }
+
     /// 연결 끊기: 이 PC의 갱신 토큰을 지우고 Google에 폐기를 요청해요.
     /// (Google 폐기는 이 앱이 그 계정에서 받은 허락 전체를 끝내요. 이미 준 공유 권한은 그대로예요.)
     pub async fn disconnect(&self, jwt: &str) -> R<()> {

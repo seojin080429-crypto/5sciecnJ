@@ -7096,6 +7096,35 @@ async function lessonsView(main, requestedClass, requestedDay) {
   };
 }
 
+/* 매일 밤 자동 백업 (api 서버 backup.mjs): 전체 기록 엑셀 → 선생님 Google Drive '5CIENCE 백업/달' 폴더 */
+async function backupCall(path, method = 'POST') {
+  const { data } = await sb.auth.getSession(); const jwt = data.session?.access_token;
+  if (!jwt) throw new Error('다시 로그인해 주세요.');
+  const r = await fetch(SUPABASE_URL + path, { method, headers: { Authorization: 'Bearer ' + jwt, apikey: SUPABASE_KEY } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || '처리하지 못했어요');
+  return j;
+}
+async function backupCard(el, ok) {
+  const draw = async (note = '', kind = '') => {
+    const [{ data: info }, { data: runs, error }] = await Promise.all([sb.rpc('backup_drive_info'), sb.from('backup_runs').select('*').order('started_at', { ascending: false }).limit(5)]);
+    if (!ok()) return;
+    if (error) { el.innerHTML = '<h2 class="h2">매일 밤 자동 백업</h2><p class="empty">서버 업데이트가 끝나면 보여요.</p>'; return; }
+    const link = (info || [])[0], last = (runs || []).find(r => r.ok);
+    const when = t => t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    el.innerHTML = `<h2 class="h2">매일 밤 자동 백업</h2>
+      <p class="sub" style="margin:0">매일 새벽 3시쯤 모든 기록(위 15가지, 기간 전체)을 엑셀 파일 하나로 만들어 Google Drive '5CIENCE 백업' 폴더에 달별로 쌓아요. 노션에는 반별·주차별 요약이 따로 올라가요.</p>
+      <p style="margin:0">${link ? `연결된 Drive: <b>${esc(link.email || '')}</b> <small class="sub">(${esc(link.linked_by_name || '')} · ${when(link.linked_at)})</small>` : '<b>아직 Drive가 연결되지 않았어요.</b> 자료실 Drive가 연결된 데스크톱 앱에서 아래 버튼을 눌러 주세요.'}</p>
+      ${last ? `<p style="margin:0">마지막 백업: ${when(last.finished_at || last.started_at)} · 시트 ${last.sheets}개 · ${Number(last.row_count || 0).toLocaleString()}줄 ${last.file_link ? `<a href="${esc(last.file_link)}" target="_blank" rel="noopener">파일 열기</a>` : ''}</p>` : ''}
+      ${(runs || []).length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>시각</th><th>방식</th><th>결과</th><th>내용</th></tr></thead><tbody>${runs.map(r => `<tr><td>${when(r.started_at)}</td><td>${r.trigger === 'manual' ? '직접' : '밤 자동'}</td><td>${r.ok ? '성공' : r.ok === false ? '실패' : '진행 중'}</td><td>${esc(r.ok ? r.file_name || '' : r.message || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      <div class="bar">${DESK ? `<button class="btn${link ? '' : ' solid'}" id="bk-link">${link ? '이 앱의 Drive로 다시 연결' : '이 앱의 Drive로 연결'}</button>` : ''}<button class="btn" id="bk-run"${link ? '' : ' disabled'}>지금 백업하기</button>${link ? '<button class="btn" id="bk-off">연결 끊기</button>' : ''}<p class="msg ${kind}" id="bk-msg" role="status">${esc(note)}</p></div>`;
+    const busy = async (btn, text, fn) => { btn.disabled = true; const m = el.querySelector('#bk-msg'); m.className = 'msg'; m.textContent = text; try { const x = await fn(); await draw(x, 'ok'); } catch (e) { if (ok()) await draw(e.message, 'bad'); } };
+    el.querySelector('#bk-link')?.addEventListener('click', e => busy(e.currentTarget, 'Drive를 연결하는 중…', async () => { const r = await deskDrive('drive_backup_link'); return `${r.email || 'Drive'}에 매일 밤 백업해요.`; }));
+    el.querySelector('#bk-run')?.addEventListener('click', e => busy(e.currentTarget, '모든 기록을 엑셀로 만들어 올리는 중… (1분쯤)', async () => { const r = await backupCall('/backup/run'); return `올렸어요 · ${r.name}`; }));
+    el.querySelector('#bk-off')?.addEventListener('click', e => { if (!confirm('밤 백업을 멈출까요? 이미 올린 파일은 Drive에 그대로 남아요.')) return; busy(e.currentTarget, '끊는 중…', async () => { await backupCall('/backup/drive-link', 'DELETE'); return '연결을 끊었어요. 밤 백업이 멈춰요.'; }); });
+  };
+  try { await draw(); } catch (e) { if (ok()) el.innerHTML = `<h2 class="h2">매일 밤 자동 백업</h2><p class="msg bad">${esc(e.message)}</p>`; }
+}
 async function exportView(main, cid) {
   const ok = live();
   const head = chapHead('관리자', '', '기록 내보내기', '기간을 정하면 출결·성적·클리닉·발송 기록을 엑셀 파일 하나로 내려받아요.');
@@ -7108,7 +7137,9 @@ async function exportView(main, cid) {
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
       ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0], ['notes', '오답노트', '학생별 오답노트 링크·문제 수·열어 본 시각', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
-    <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>`;
+    <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>
+    <section class="card stack narrow" id="bk" style="max-width:720px;margin-top:16px"><p class="empty">밤 백업 상태를 불러오는 중…</p></section>`;
+  backupCard(document.getElementById('bk'), ok);
   const f = document.getElementById('xf'), msg = (x, k) => { const m = document.getElementById('xmsg'); m.textContent = x; m.className = 'msg ' + (k || ''); };
   const iso = d => { d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   f.querySelector('.chips').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; const n = new Date(), y = n.getFullYear(), m = n.getMonth();

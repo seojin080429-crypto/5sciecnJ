@@ -51,8 +51,9 @@ const unitsText = u => {
 const DESC_TAIL = ' 운영실 앱에서 3분마다 자동으로 채워져요. 여기서 고쳐도 앱에는 돌아가지 않아요.';
 export const KINDS = {
   classes: {
-    title: '반', icon: '🏫', desc: '한 줄 = 반 하나. 담당 직원과 지금 다니는 학생 명단.',
-    schema: { '반': { title: {} }, '지점': { select: {} }, '과목': { select: {} }, '운영 중': { checkbox: {} }, '시작일': { date: {} }, '담당': { rich_text: {} }, '학생 수': { number: {} }, '학생 명단': { rich_text: {} }, '운영실 ID': { rich_text: {} } },
+    title: '반', icon: '🏫', desc: '한 줄 = 반 하나. 담당 직원, 지금 다니는 학생 명단, 반 전체 누적 요약(수업 수·출석률·숙제 완료율·시험 평균)과 최근 주차 흐름.',
+    schema: { '반': { title: {} }, '지점': { select: {} }, '과목': { select: {} }, '운영 중': { checkbox: {} }, '시작일': { date: {} }, '담당': { rich_text: {} }, '학생 수': { number: {} }, '학생 명단': { rich_text: {} },
+      '수업 수': { number: {} }, '마지막 수업': { date: {} }, '누적 출석률(%)': { number: {} }, '누적 숙제 완료율(%)': { number: {} }, '시험 평균': { number: {} }, '최근 주차 요약': { rich_text: {} }, '운영실 ID': { rich_text: {} } },
   },
   students: {
     title: '학생', icon: '🧑‍🎓', desc: '한 줄 = 학생 하나. 출결·숙제·시험 누적 요약. 연락처는 넣지 않아요.',
@@ -244,6 +245,24 @@ export function buildRows(d) {
       '출석률(%)': N(pct(attended, att.length)), '숙제 완료율(%)': N(pct(hw.filter(hwDone).length, hw.length)),
       '시험': R(rounds.join('\n')), '결석 학생': R(absent.join(', ')), '숙제 못 한 학생': R(noHw.join(', ')), '운영실 ID': R(key),
     } });
+  }
+
+  // 반 (누적 요약): 반별로 다른 AI가 한눈에 보게
+  const weekRows = byKey(out.weeks.map(w => ({ w, classId: w.key.split('|')[0], n: Number(w.key.split('|')[1]) })), x => x.classId);
+  const roundsByClass = byKey(roundsWithStats.filter(r => r.mean != null), r => r.class_id);
+  const plain = p => (p?.rich_text || []).map(t => t.text.content).join('');
+  for (const row of out.classes) {
+    const ls = lessonsByClass.get(row.key) || [];
+    const att = ls.flatMap(l => l.att), hw = ls.flatMap(l => l.hw);
+    const rs = roundsByClass.get(row.key) || [];
+    const recent = (weekRows.get(row.key) || []).sort((a, b) => b.n - a.n).slice(0, 4).map(({ w, n }) =>
+      `${n}주차: 출석률 ${w.props['출석률(%)'].number ?? '-'}%, 숙제 ${w.props['숙제 완료율(%)'].number ?? '-'}%${plain(w.props['시험']) ? `, 시험 ${plain(w.props['시험']).split('\n').join(' / ')}` : ''}`);
+    Object.assign(row.props, {
+      '수업 수': N(ls.length), '마지막 수업': D(ls.length ? ls.map(l => l.day).sort().pop() : null),
+      '누적 출석률(%)': N(pct(att.filter(a => a.status !== 'absent' && a.status !== 'excused').length, att.length)),
+      '누적 숙제 완료율(%)': N(pct(hw.filter(hwDone).length, hw.length)),
+      '시험 평균': N(rs.length ? avg(rs.map(r => r.mean)) : null), '최근 주차 요약': R(recent.join('\n')),
+    });
   }
 
   // 학생 (누적 요약)

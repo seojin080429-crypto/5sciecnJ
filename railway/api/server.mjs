@@ -4,6 +4,7 @@
 //   /rest/v1/*                 → 자동 API PostgREST (REST_URL)
 //   /functions/v1/admin-users  → 이 서버가 직접 처리 (admin-users.mjs, 예전 Edge Function)
 //   /config                    → 웹·앱이 시작할 때 읽는 서버 주소 스위치
+//   /backup/drive-link, /backup/run → 밤 백업 Drive 연결·지금 백업 (관리자, backup.mjs)
 //   /health                    → Railway 상태 확인
 //
 // 환경 변수
@@ -20,6 +21,7 @@ import { createHmac } from 'node:crypto';
 import { adminUsers } from './admin-users.mjs';
 import { startNotionTodos } from './notion-todos.mjs';
 import { startNotionRecords } from './notion-records.mjs';
+import { startBackup } from './backup.mjs';
 
 const env = k => (process.env[k] ?? '').trim();
 export const CFG = {
@@ -109,6 +111,26 @@ async function readJson(req) {
   catch { throw Object.assign(new Error('요청 형식이 잘못됐어요'), { status: 400 }); }
 }
 
+/* ---------- 밤 백업 (backup.mjs) : 관리자만 ---------- */
+let BACKUP = null; // startBackup 결과 (DATABASE_URL 이 있을 때)
+export const setBackup = b => { BACKUP = b; };
+async function backupRoute(req, res, p) {
+  if (!BACKUP) return json(res, 503, { error: '이 서버에서 밤 백업이 꺼져 있어요' });
+  const claims = verifyJwt(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));
+  if (!claims?.sub) return json(res, 401, { error: '운영실에 다시 로그인해 주세요' });
+  const { rows: [me] } = await BACKUP.db.query(`select id, name, role, active from public.profiles where id = $1`, [claims.sub]);
+  if (!me || me.role !== 'admin' || !me.active) return json(res, 403, { error: '관리자만 할 수 있어요' });
+  if (p === '/backup/drive-link') {
+    if (req.method === 'DELETE') { await BACKUP.unlink(); return json(res, 200, { ok: true }); }
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST만 돼요' });
+    try { return json(res, 200, await BACKUP.link(await readJson(req), me)); }
+    catch (e) { return json(res, e.status ?? 400, { error: e.message }); }
+  }
+  if (req.method !== 'POST') return json(res, 405, { error: 'POST만 돼요' });
+  const r = await BACKUP.run('manual');
+  return json(res, r.ok ? 200 : 500, r.ok ? r : { error: r.error });
+}
+
 export const server = createServer(async (req, res) => {
   try {
     if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
@@ -132,6 +154,7 @@ export const server = createServer(async (req, res) => {
       const out = await adminUsers({ token, body, cfg: CFG, serviceKey: serviceKey() });
       return json(res, out.status, out.body);
     }
+    if (p === '/backup/drive-link' || p === '/backup/run') return backupRoute(req, res, p);
     return json(res, 404, { error: '없는 주소예요' });
   } catch (e) {
     return json(res, e.status ?? 500, { error: e.message ?? '처리하지 못했어요' });
@@ -152,6 +175,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   startNotionTodos(env).catch(e => console.warn('노션 할 일 동기화를 켜지 못했어요:', e.message));
   // 운영실 기록(반·학생·수업·출결·숙제·성적·클리닉·월말 평가) → 같은 노션 페이지 아래 분야별 데이터베이스
   startNotionRecords(env).catch(e => console.warn('노션 운영실 기록 동기화를 켜지 못했어요:', e.message));
+  // 매일 밤 전체 기록 엑셀 → 선생님 Google Drive
+  startBackup(env).then(setBackup).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
   // 시작하고 몇 초 뒤 내부망으로 auth·rest 가 닿는지 로그에 남겨요 (밖에서 못 볼 때 확인용)
   setTimeout(async () => {
     for (const [name, u] of [['auth', CFG.authUrl + '/health'], ['rest', CFG.restUrl + '/']]) {

@@ -120,6 +120,11 @@ async fn drive_file_bytes(drive: State<'_, Drive>, jwt: String, file_id: String)
 }
 
 #[tauri::command]
+async fn drive_backup_link(drive: State<'_, Drive>, jwt: String) -> Result<serde_json::Value, DriveError> {
+    drive.backup_link(&jwt).await
+}
+
+#[tauri::command]
 async fn drive_disconnect(drive: State<'_, Drive>, jwt: String) -> Result<(), DriveError> {
     drive.disconnect(&jwt).await
 }
@@ -243,6 +248,7 @@ fn main() {
             drive_organize,
             drive_share,
             drive_disconnect,
+            drive_backup_link,
             drive_file_text,
             drive_file_bytes,
             app_update_check,

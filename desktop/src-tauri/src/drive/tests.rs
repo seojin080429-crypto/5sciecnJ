@@ -63,6 +63,8 @@ fn fake_server(teacher: bool, seen: Arc<M<Seen>>) -> String {
                 ("200 OK", r#"{"id":"perm"}"#.to_string())
             } else if path.starts_with("/drive/files/FILE_ID_1234") {
                 ("200 OK", r#"{"id":"FILE_ID_1234","name":"1단원.pdf","mimeType":"application/pdf","size":"2048","webViewLink":"https://drive.google.com/file/d/FILE_ID_1234/view?usp=drivesdk","capabilities":{"canShare":true}}"#.to_string())
+            } else if method == "POST" && path.starts_with("/backup/drive-link") {
+                ("200 OK", r#"{"email":"teacher@example.com"}"#.to_string())
             } else if path.starts_with("/revoke") {
                 ("200 OK", "{}".to_string())
             } else {
@@ -301,4 +303,26 @@ async fn old_drive_file_token_asks_reconnect() {
     let d = Drive::with_browser(client(), eps(&base), Box::new(FixedVault(M::new(Some("old".into())))), Box::new(|_: &str| true));
     assert_eq!(d.list(JWT, ListRequest::default()).await.unwrap_err().code, "reconnect");
     assert!(!d.status(JWT).await.unwrap().connected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn backup_link_sends_refresh_token_to_ops_server() {
+    let seen = Arc::new(M::new(Seen::default()));
+    let base = fake_server(true, seen.clone());
+    let d = Drive::with_browser(client(), eps(&base), Box::new(FixedVault(M::new(Some("RT_SAVED".into())))), Box::new(|_: &str| true));
+    let v = d.backup_link(JWT).await.unwrap();
+    assert_eq!(v["email"], "teacher@example.com");
+    let s = seen.lock().unwrap();
+    let i = s.lines.iter().position(|l| l.starts_with("POST /backup/drive-link")).expect("서버로 보냄");
+    let body: serde_json::Value = serde_json::from_str(&s.bodies[i]).unwrap();
+    assert_eq!(body["refresh_token"], "RT_SAVED");
+    assert!(body["client_id"].as_str().unwrap().ends_with(".apps.googleusercontent.com"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn backup_link_needs_drive_connection() {
+    let seen = Arc::new(M::new(Seen::default()));
+    let base = fake_server(true, seen);
+    let d = Drive::with_browser(client(), eps(&base), Box::new(FixedVault(M::new(None))), Box::new(|_: &str| true));
+    assert_eq!(d.backup_link(JWT).await.unwrap_err().code, "disconnected");
 }
