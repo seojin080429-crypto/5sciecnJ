@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- 시험지에 담은 문제 (이 PC에 저장) ---------- */
 const PAPER_KEY = '5cience-bank-paper';
-const PAPER = Object.assign({ title: '', cols: 2, items: [], answerSheet: true, codes: true, startNo: 1 }, (() => { try { return JSON.parse(localStorage.getItem(PAPER_KEY)) || {}; } catch { return {}; } })());
+const PAPER = Object.assign({ title: '', cols: 2, items: [], answerSheet: true, codes: true, startNo: 1, form: 'miro', sub: '', period: 4, area: '과학탐구 영역', subj: '', copyright: '이 모의고사에 관한 저작권은 5CIENCE 과학 연구소에 있습니다.' }, (() => { try { return JSON.parse(localStorage.getItem(PAPER_KEY)) || {}; } catch { return {}; } })());
 const paperSave = () => { try { localStorage.setItem(PAPER_KEY, JSON.stringify(PAPER)); } catch {} drawNav(curKey()); };
 const inPaper = id => PAPER.items.includes(id);
 const paperToggle = id => { const i = PAPER.items.indexOf(id); if (i >= 0) PAPER.items.splice(i, 1); else PAPER.items.push(id); paperSave(); };
@@ -141,17 +141,26 @@ VIEWS.paper = async main => {
   const byId = new Map((r.data || []).map(q => [q.id, q]));
   PAPER.items = PAPER.items.filter(id => byId.has(id)); paperSave();
   const items = () => PAPER.items.map(id => byId.get(id));
-  main.innerHTML = `<div class="wrap">${head('문제 쓰기', '시험지 만들기', '담은 문제를 순서대로 한 한글 파일로 합쳐요. (선생님 시험지 양식을 받으면 그 모양으로 바꿀게요. 지금은 임시 양식이에요.)')}
+  main.innerHTML = `<div class="wrap">${head('문제 쓰기', '시험지 만들기', '담은 문제를 순서대로 한 한글 파일로 합쳐요. 기본은 선생님 시험지 양식(Miro 모의고사: A3 2단, 교시·영역 제목, 성명·수험번호, 유의 사항)이에요.')}
     <form class="card" id="pf" novalidate><div class="grid g4" style="gap:10px">
       <label class="f" style="grid-column:span 2">시험지 이름<input name="title" value="${esc(PAPER.title)}" placeholder="예: 화학 3월 단원평가"></label>
-      <label class="f">단<select name="cols"><option value="2"${PAPER.cols === 2 ? ' selected' : ''}>2단</option><option value="1"${PAPER.cols === 1 ? ' selected' : ''}>1단</option></select></label>
+      <label class="f">양식<select name="form"><option value="miro"${PAPER.form === 'miro' ? ' selected' : ''}>선생님 시험지(A3)</option><option value="plain"${PAPER.form !== 'miro' ? ' selected' : ''}>간단(A4)</option></select></label>
       <label class="f">시작 번호<input name="startNo" type="number" min="1" value="${PAPER.startNo || 1}"></label>
+      <label class="f mi" style="grid-column:span 2">위 제목 <small class="faint">비우면 시험지 이름</small><input name="sub" value="${esc(PAPER.sub || '')}" placeholder="예: 화학(상) 1,2단원 내신 대비 MIRO 모의고사 _ 기본편 1회차"></label>
+      <label class="f mi">교시<input name="period" type="number" min="1" max="9" value="${PAPER.period || 4}"></label>
+      <label class="f mi">과목 <small class="faint">괄호 안</small><input name="subj" value="${esc(PAPER.subj || '')}" placeholder="예: (내신 화학)"></label>
+      <label class="f mi" style="grid-column:span 2">영역 제목<input name="area" value="${esc(PAPER.area || '과학탐구 영역')}"></label>
+      <label class="f mi" style="grid-column:span 2">쪽 아래 글<input name="copyright" value="${esc(PAPER.copyright || '')}"></label>
+      <label class="f pl">단<select name="cols"><option value="2"${PAPER.cols === 2 ? ' selected' : ''}>2단</option><option value="1"${PAPER.cols === 1 ? ' selected' : ''}>1단</option></select></label>
     </div><div class="bar" style="margin-top:10px"><label class="chk"><input type="checkbox" name="answerSheet"${PAPER.answerSheet ? ' checked' : ''}> 맨 뒤에 정답·해설</label><label class="chk"><input type="checkbox" name="codes"${PAPER.codes ? ' checked' : ''}> 문제 코드 찍기</label></div>
     <div class="bar" style="margin-top:14px"><button class="btn solid" data-a="save">한글 파일로 저장</button><button type="button" class="btn" data-a="prev">한글 모양 미리보기</button><button type="button" class="btn" data-a="reg">시험지·정답에 등록</button><span class="sp"></span><button type="button" class="btn sm danger" data-a="clear">모두 빼기</button></div>
     <p class="msg" id="pm"></p></form>
     <div class="card"><h3>담은 문제 <small class="dim" id="pn"></small></h3><div class="paper-list" id="pl"></div></div><div id="prev"></div></div>`;
   const pf = $('#pf'), pm = $('#pm');
-  const read = () => { PAPER.title = pf.title.value.trim(); PAPER.cols = +pf.cols.value; PAPER.startNo = Math.max(1, +pf.startNo.value || 1); PAPER.answerSheet = pf.answerSheet.checked; PAPER.codes = pf.codes.checked; paperSave(); };
+  const formVis = () => { const m = pf.form.value === 'miro'; pf.querySelectorAll('.mi').forEach(e => { e.hidden = !m; }); pf.querySelectorAll('.pl').forEach(e => { e.hidden = m; }); };
+  formVis(); pf.form.addEventListener('change', formVis);
+  const read = () => { PAPER.form = pf.form.value; PAPER.sub = pf.sub.value.trim(); PAPER.period = Math.max(1, +pf.period.value || 4); PAPER.subj = pf.subj.value.trim(); PAPER.area = pf.area.value.trim() || '과학탐구 영역'; PAPER.copyright = pf.copyright.value.trim();
+    PAPER.title = pf.title.value.trim(); PAPER.cols = +pf.cols.value; PAPER.startNo = Math.max(1, +pf.startNo.value || 1); PAPER.answerSheet = pf.answerSheet.checked; PAPER.codes = pf.codes.checked; paperSave(); };
   pf.addEventListener('change', read);
   function drawList() {
     const L = items(), priv = L.filter(q => q.category === 'private').length;
@@ -162,7 +171,7 @@ VIEWS.paper = async main => {
   drawList();
   $('#pl').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; const id = b.closest('.it').dataset.id, i = PAPER.items.indexOf(id);
     if (b.dataset.m === 'x') PAPER.items.splice(i, 1); else { const j = i + +b.dataset.m; [PAPER.items[i], PAPER.items[j]] = [PAPER.items[j], PAPER.items[i]]; } paperSave(); drawList(); });
-  const make = () => buildHwpx(items(), { title: PAPER.title || '시험지', cols: PAPER.cols, answerSheet: PAPER.answerSheet, codes: PAPER.codes, startNo: PAPER.startNo });
+  const make = () => buildHwpx(items(), { title: PAPER.title || '시험지', cols: PAPER.cols, answerSheet: PAPER.answerSheet, codes: PAPER.codes, startNo: PAPER.startNo, form: PAPER.form, sub: PAPER.sub || PAPER.title, period: PAPER.period, area: PAPER.area, subj: PAPER.subj, copyright: PAPER.copyright });
   pf.addEventListener('click', async e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; e.preventDefault(); read();
     const L = items(); if (!L.length && a !== 'clear') return toast('담은 문제가 없어요.');
     if (a === 'save') { if (L.some(q => q.category === 'private') && !await dialog({ title: '사설 문제가 들어 있어요', text: '사설 문제는 학원 안에서만 써요. 학원 밖으로 나가는 자료라면 변형 문제로 바꿔 주세요.', ok: '학원 안에서 써요' })) return;
