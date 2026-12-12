@@ -40,7 +40,7 @@ export async function buildSheets(db) {
   const br = id => cls.get(id)?.branch || '';
   const cn = id => cls.get(id)?.name || (id ? '지난 반' : '');
   const clsName = id => { const c = cls.get(id); return c ? `${String(c.branch || '').replace('러셀 ', '')} ${c.name}`.trim() : '지난 반'; };
-  const stuAll = (await q(db, `select *, to_char(created_at at time zone 'Asia/Seoul','YYYY-MM-DD') as reg from public.students order by name`)) || [];
+  const stuAll = (await q(db, `select s.*, to_char(s.created_at at time zone 'Asia/Seoul','YYYY-MM-DD') as reg, to_jsonb(s)->>'enrolled_on' as enr, to_jsonb(s)->>'left_on' as lft, to_jsonb(s)->>'pause_until' as pau from public.students s order by s.name`)) || [];
   const stu = new Map(stuAll.map(s => [s.id, s]));
   const sn = id => stu.get(id)?.name || '', ss = id => stu.get(id)?.school || '';
   const byName = (a, b) => sn(a.student_id).localeCompare(sn(b.student_id), 'ko');
@@ -100,7 +100,8 @@ export async function buildSheets(db) {
   {
     const ct = new Map(((await q(db, `select * from public.student_contacts`)) || []).map(x => [x.student_id, x]));
     const ens = new Map(); for (const e of (await q(db, `select class_id, student_id from public.enrollments`)) || []) { if (!ens.has(e.student_id)) ens.set(e.student_id, []); ens.get(e.student_id).push(e.class_id); }
-    add('학생 명부', [['이름', '학교', '학년', '학생 번호', '학부모 번호', '수강 반', '상태', '등록일', '메모'], ...stuAll.map(s => [s.name, s.school || '', s.grade || '', fmtPhone(ct.get(s.id)?.phone), fmtPhone(ct.get(s.id)?.parent_phone), (ens.get(s.id) || []).map(clsName).join(', '), s.active ? '재원' : '퇴원', s.reg || '', s.memo || ''])], [10, 10, 6, 15, 15, 30, 6, 11, 20]);
+    const ST = { active: '재원', paused: '휴원', left: '퇴원' };
+    add('학생 명부', [['이름', '학교', '학년', '학생 번호', '학부모 번호', '보호자 이름', '관계', '수강 반', '상태', '등록일', '퇴원일', '휴원 복귀 예정', '특이사항'], ...stuAll.map(s => [s.name, s.school || '', s.grade || '', fmtPhone(ct.get(s.id)?.phone), fmtPhone(ct.get(s.id)?.parent_phone), ct.get(s.id)?.parent_name || '', ct.get(s.id)?.parent_relation || '', (ens.get(s.id) || []).map(clsName).join(', '), ST[s.status] || (s.active ? '재원' : '퇴원'), s.enr || s.reg || '', s.lft || '', s.pau || '', s.memo || ''])], [10, 10, 6, 15, 15, 10, 7, 30, 6, 11, 11, 11, 24]);
   }
 
   const pay = await q(db, `select to_char(x.day,'YYYY-MM-DD') as day, p.name, x.amount, x.note from public.staff_payroll x left join public.profiles p on p.id = x.user_id order by x.day, x.id`);
@@ -130,6 +131,9 @@ export async function buildSheets(db) {
   if (bn) add('오답노트', [['만든 날', '지점', '반', '이름', '제목', '문제 수', '열어 본 시각', '링크'], ...bn.map(x => [kst(x.created_at).slice(0, 10), br(x.class_id), x.class_id ? cn(x.class_id) : '', sn(x.student_id), x.title || '', (x.items || []).length, kstText(x.opened_at).slice(0, 16), PUBLIC_BASE + '?n=' + x.token])], [11, 10, 16, 10, 24, 8, 17, 50]); else skipped.push('오답노트');
 
   const cs = await q(db, `select class_id, student_id, to_char(day,'YYYY-MM-DD') as d, content from public.student_consultations order by day, created_at`);
+  const ev = await q(db, `select student_id, to_char(day,'YYYY-MM-DD') as d, kind, content, by_name from public.student_events order by day, created_at`);
+  const EV = { join: '등록', status: '상태', school: '학교·학년', class_in: '반 들어감', class_out: '반 빠짐', note: '메모' };
+  if (ev) add('학생 이력', [['날짜', '이름', '학교', '종류', '내용', '남긴 사람'], ...ev.map(x => [x.d, sn(x.student_id), ss(x.student_id), EV[x.kind] || x.kind, x.content || '', x.by_name || ''])], [11, 10, 12, 10, 50, 10]); else skipped.push('학생 이력');
   if (cs) add('상담 기록', [['날짜', '지점', '반', '이름', '학교', '내용'], ...cs.map(x => [x.d, br(x.class_id), cn(x.class_id), sn(x.student_id), ss(x.student_id), x.content || ''])], [11, 10, 16, 10, 12, 60]); else skipped.push('상담 기록');
 
   return { sheets, skipped };
