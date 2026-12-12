@@ -129,6 +129,7 @@ async function load(db) {
 
 // 연습용 가상 데이터(DB 051: id가 5eed로 시작, 수업 기록은 ops.practice_lessons)는 노션에 보내지 않아요
 const isPractice = id => String(id || '').startsWith('5eed');
+const isPracticeClass = id => String(id || '').startsWith('practice-'); // 연습 전용 반 (DB 055)
 async function practiceLessons(db) {
   try { return new Set((await db.query(`select class_id || '|' || to_char(day,'YYYY-MM-DD') as k from ops.practice_lessons`)).rows.map(r => r.k)); }
   catch (e) { if (e.code === '42P01') return new Set(); throw e; }
@@ -137,6 +138,8 @@ export function dropPractice(d, lessonKeys = new Set()) {
   const rounds = new Set((d.rounds || []).filter(r => isPractice(r.id)).map(r => r.id));
   const clinics = new Set((d.clinics || []).filter(c => isPractice(c.id)).map(c => c.id));
   const keep = (k, f) => { if (d[k]) d[k] = d[k].filter(f); };
+  keep('classes', c => !isPracticeClass(c.id));
+  for (const k of ['staff', 'enroll', 'attendance', 'homework', 'lessons', 'notes', 'rounds', 'school', 'clinics', 'monthly']) keep(k, r => !isPracticeClass(r.class_id));
   keep('students', s => !isPractice(s.id));
   for (const k of ['enroll', 'attendance', 'homework', 'notes', 'school', 'monthly']) keep(k, r => !isPractice(r.student_id) && !isPractice(r.id));
   keep('rounds', r => !rounds.has(r.id));

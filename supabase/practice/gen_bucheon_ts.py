@@ -3,7 +3,7 @@
 import json, math, random, datetime as dt, sys
 
 R = random.Random(20261212)
-CID = 'bc-ts'
+CID = 'practice-bc-ts'  # 연습 전용 반 (러셀 부천 · 통합과학(연습), 개강 2026-10-24)
 def uid(kind, n):  # 5eed + 종류 + 번호 → 지우기·노션 제외 때 앞자리로 알아봄
     return f'5eed{kind:04x}-0000-4000-8000-{n:012x}'
 def q(s):
@@ -19,7 +19,7 @@ for i, nm in enumerate(NAMES):
     studs.append(dict(id=uid(1, i + 1), name=nm + '(연습)', school=SCHOOLS[i % 4],
                       ability=R.gauss(0.55, 1.0), diligence=R.uniform(0.55, 0.98), punct=R.uniform(0.8, 0.99)))
 
-START = dt.date(2027, 1, 2)  # 반 개강일(토) = 1주차
+START = dt.date(2026, 10, 24)  # 연습 반 개강일(토) = 1주차 → 8주차 = 2026-12-12
 WEEKS = 8
 days = [START + dt.timedelta(days=7 * w) for w in range(WEEKS)]
 UNITS = [
@@ -38,21 +38,22 @@ NEXT = ['다음 주 복습 테스트: 원소의 형성', '다음 주 복습 테�
         '다음 주 복습 테스트: 화학 결합', '다음 주 복습 테스트: 지각·생명체 구성 물질', '다음 주 복습 테스트: 전기적 성질',
         '다음 주 복습 테스트: 지구시스템', '다음 주: 1단원 누적 테스트']
 
-out = ['-- 051 연습용 가상 데이터: 러셀 부천 통합과학(bc-ts) (정서진 요청 2026-12-12 "운영실 기능을 써 볼 더미 데이터")',
-       '-- 가상 학생 16명(이름 끝 "(연습)", 연락처 없음 → 문자·알림톡 안 나감), 1~8주차(2027-01-02 ~ 02-20, 반 개강일 기준)',
-       '-- 복습 테스트 8회·점수·문항별 답, 출결, 숙제, 수업 기록, 학생별 목표·피드백, 클리닉, 월말 평가, 내신.',
-       '-- 모든 가상 기록의 id 는 5eed 로 시작해요. 한 번에 지우기: select public.clear_practice_data();',
-       '-- (노션 동기화는 5eed 기록·ops.practice_lessons 날짜를 빼고 보내요 — railway/api/notion-records.mjs)',
+out = ['-- 055 연습용 가상 데이터 다시 넣기 (정서진 2026-12-12: 12월 월간 리포트가 비어 보임)',
+       '-- 051 은 진짜 반(bc-ts, 개강 2027-01-02)의 1~2월 날짜라 지금(12월) 리포트·통계에 안 잡혔어요.',
+       '-- → 051 데이터를 지우고, 연습 전용 반 "통합과학(연습)"(러셀 부천, 개강 2026-10-24 토)에 1~8주차(10/24 ~ 12/12)로 다시 넣어요.',
+       '-- 가상 학생 16명(이름 끝 "(연습)", 연락처 없음 → 문자·알림톡 안 나감). 모든 가상 id 는 5eed 로 시작.',
+       '-- 한 번에 지우기: select public.clear_practice_data();  (연습 반까지 지워요) / 노션 동기화는 이 반·5eed 기록을 빼요.',
        '',
-       "do $$ begin if not exists (select 1 from public.classes where id = 'bc-ts') then raise exception '반 bc-ts 가 없어요'; end if; end $$;",
+       'select public.clear_practice_data();',
+       "insert into public.classes (id, branch_id, name, subject, active, sort, start_day) values ('practice-bc-ts', 'bc', '통합과학(연습)', '통합과학1', true, 99, '2026-10-24') on conflict (id) do update set start_day = excluded.start_day, active = true;",
        '',
        'create table if not exists ops.practice_lessons (class_id text not null, day date not null, primary key (class_id, day));',
        'revoke all on ops.practice_lessons from public, anon, authenticated;',
        '',
        'insert into public.students (id, name, school, grade, memo, active, created_at) values']
-out.append(',\n'.join(f"({q(s['id'])}, {q(s['name'])}, {q(s['school'])}, '중3', '연습용 가상 학생이에요. 지워도 돼요.', true, '2026-12-12 00:00+09')" for s in studs) + '\non conflict (id) do nothing;')
+out.append(',\n'.join(f"({q(s['id'])}, {q(s['name'])}, {q(s['school'])}, '중3', '연습용 가상 학생이에요. 지워도 돼요.', true, '2026-10-20 00:00+09')" for s in studs) + '\non conflict (id) do nothing;')
 out.append('insert into public.enrollments (class_id, student_id, created_at) values')
-out.append(',\n'.join(f"('{CID}', {q(s['id'])}, '2026-12-12 00:00+09')" for s in studs) + '\non conflict do nothing;')
+out.append(',\n'.join(f"('{CID}', {q(s['id'])}, '2026-10-20 00:00+09')" for s in studs) + '\non conflict do nothing;')
 
 # 시험지 8개 (20문항 5지선다, 문항당 5점)
 tests, rounds = [], []
@@ -71,9 +72,9 @@ for w in range(WEEKS):
     tests.append(dict(id=tid, title=f'[연습] 통합과학1 복습 테스트 {w + 1}주차', key=key, units=units, diff=diff))
     rounds.append(dict(id=rid, test=tid, no=w + 1, day=days[w]))
 out.append('insert into public.tests (id, title, subject, choices, answers, points, units, created_at) values')
-out.append(',\n'.join(f"({q(t['id'])}, {q(t['title'])}, '통합과학1', 5, {j(t['key'])}, null, {j(t['units'])}, '2026-12-12 00:00+09')" for t in tests) + '\non conflict (id) do nothing;')
+out.append(',\n'.join(f"({q(t['id'])}, {q(t['title'])}, '통합과학1', 5, {j(t['key'])}, null, {j(t['units'])}, '2026-10-20 00:00+09')" for t in tests) + '\non conflict (id) do nothing;')
 out.append('insert into public.rounds (id, class_id, test_id, round_no, held_on, created_at) values')
-out.append(',\n'.join(f"({q(r['id'])}, '{CID}', {q(r['test'])}, (select coalesce(max(round_no), 0) from public.rounds where class_id = '{CID}') + {i + 1}, '{r['day']}', '2026-12-12 00:00+09')" for i, r in enumerate(rounds)) + '\non conflict (id) do nothing;')
+out.append(',\n'.join(f"({q(r['id'])}, '{CID}', {q(r['test'])}, (select coalesce(max(round_no), 0) from public.rounds where class_id = '{CID}') + {i + 1}, '{r['day']}', '2026-10-20 00:00+09')" for i, r in enumerate(rounds)) + '\non conflict (id) do nothing;')
 
 # 출결
 att = {}
@@ -166,7 +167,7 @@ CM = ['꾸준히 성실하게 참여하고 있어요. 다음 달에는 서술형
       '숙제 이행이 아쉬워요. 집에서 복습 시간을 조금 더 확보해 주세요.']
 out.append('insert into public.monthly_reports (id, class_id, student_id, month, comment) values')
 mr = []
-for mi, m in enumerate(['2027-01-01', '2027-02-01']):
+for mi, m in enumerate(['2026-10-01', '2026-11-01', '2026-12-01']):
     for i, s in enumerate(studs):
         mr.append(f"({q(uid(5, mi * 100 + i + 1))}, '{CID}', {q(s['id'])}, '{m}', {q(R.choice(CM) if mi == 0 or R.random() < 0.5 else None)})")
 out.append(',\n'.join(mr) + '\non conflict do nothing;')
@@ -194,6 +195,7 @@ begin
   delete from public.students where id::text like '5eed%'; get diagnostics n_students = row_count;
   delete from public.lesson_logs l using ops.practice_lessons p where l.class_id = p.class_id and l.day = p.day; get diagnostics n_lessons = row_count;
   delete from ops.practice_lessons;
+  delete from public.classes where id like 'practice-%';
   return jsonb_build_object('students', n_students, 'tests', n_tests, 'lessons', n_lessons);
 end $$;
 revoke all on function public.clear_practice_data() from public, anon;
