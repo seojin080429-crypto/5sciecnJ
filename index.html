@@ -5669,6 +5669,17 @@ const ALIM_TPL = {
   '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '보낼링크' } },
   '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '보낼코드', 리포트링크: '보낼링크' } },
 };
+/* 솔라피 템플릿 이름 → ALIM_TPL 항목. 띄어쓰기·가운뎃점·괄호·'템플릿' 같은 차이는 무시하고,
+   그래도 없으면 이름 속 낱말(월말·수업 리포트·과제·클리닉/보강·시험 결과·투표·공지)로 찾아요 */
+const alimNorm = n => String(n || '').replace(/[\s·ㆍ・\-_/,.()\[\]{}<>「」『』【】"'`]+/g, '').replace(/(알림톡|템플릿|안내문)$/g, '').toLowerCase();
+const ALIM_GUESS = [[/투표/, '클리닉 참여 투표'], [/월말|월간|종합평가/, '월말 종합 평가'], [/주간피드백2|종합리포트/, '주간 피드백 2'], [/주간피드백/, '주간 피드백'],
+  [/시험|성적/, '시험 결과 안내'], [/클리닉|보강/, '클리닉 보강 안내'], [/수업리포트|수업내용|수업안내/, '수업 리포트'], [/과제|숙제/, '과제 안내'], [/공지/, '공지사항']];
+function alimKnown(name) {
+  const raw = String(name || '').trim(); if (ALIM_TPL[raw]) return ALIM_TPL[raw];
+  const n = alimNorm(raw); if (!n) return null;
+  const hit = Object.keys(ALIM_TPL).find(k => alimNorm(k) === n); if (hit) return ALIM_TPL[hit];
+  const g = ALIM_GUESS.find(([re]) => re.test(n)); return g ? ALIM_TPL[g[1]] : null;
+}
 /* 확인 코드는 개인 리포트 링크에만 있어야 해요. 승인 본문에 코드 칸이 있는 옛 템플릿은 그 칸에 ALIM_CODE_HIDDEN 안내를 넣어 써요.
    버튼 주소에만 쓰이는 코드 변수는 허용해요. 승인 본문을 임의로 수정하면 검수 내용과 달라지므로 문자로 대체해요. */
 function alimExposesReportCode(mt) {
@@ -5680,8 +5691,8 @@ function alimExposesReportCode(mt) {
 /* 승인 템플릿 목록으로 앱 템플릿별 알림톡 설정을 만들어요. 목록을 못 받으면 저장된 설정(mcfg.tpl)을 써요 */
 function alimFromApproved(list, saved = {}) {
   const out = {};
-  [...(list || [])].sort((x, y) => (ALIM_TPL[String(y.name || '').trim()]?.rank || 0) - (ALIM_TPL[String(x.name || '').trim()]?.rank || 0)).forEach(a => {
-    const known = ALIM_TPL[String(a.name || '').trim()];
+  [...(list || [])].sort((x, y) => (alimKnown(y.name)?.rank || 0) - (alimKnown(x.name)?.rank || 0)).forEach(a => {
+    const known = alimKnown(a.name);
     const app = known?.app || Object.keys(saved).find(k => saved[k]?.templateId === a.templateId);
     if (!app || out[app]) return;
     /* 본문에 확인 코드 칸이 있는 옛 승인 템플릿(예: '주간 피드백')은 코드 대신 안내 문구를 넣어 써요. 코드는 버튼 링크에만 있어요 */
@@ -5919,7 +5930,7 @@ async function smsView(main, rid) {
   /* 무엇을 보낼지: 성적·리포트 / 안내 두 묶음 */
   const TPL_GROUPS = [['성적·리포트 보내기', '학생마다 성적표 링크가 같이 가요', ['combo', 'monthly', 'test']], ['안내 보내기', '같은 안내를 반 학생마다 보내요', ['notice', 'hw', 'clinic', 'lesson']]];
   function drawTpls() {
-    const card = t => `<button type="button" class="tpl${t.id === st.tpl ? ' on' : ''}" data-t="${t.id}" aria-pressed="${t.id === st.tpl}">${ico(t.icon)}<span><b>${t.name} <i class="tpl-ch${mcfg.tpl?.[t.id]?.templateId ? ' ata' : ''}">${mcfg.tpl?.[t.id]?.templateId ? '알림톡' : '문자'}</i></b><small>${t.desc}</small></span></button>`;
+    const card = t => `<button type="button" class="tpl${t.id === st.tpl ? ' on' : ''}" data-t="${t.id}" aria-pressed="${t.id === st.tpl}">${ico(t.icon)}<span><b>${t.name} ${(ch => `<i class="tpl-ch${ch ? ' ata' : ''}">${ch ? '알림톡' : '문자'}</i>`)(!!mcfg.tpl?.[t.id]?.templateId && !alimProblem(mcfg.tpl[t.id], t, st.health))}</b><small>${t.desc}</small></span></button>`;
     const used = TPL_GROUPS.flatMap(g => g[2]), rest = NOTICE_TPL.filter(t => !used.includes(t.id));
     $('tpls').innerHTML = TPL_GROUPS.map(([h, d, ids], i) => `<div class="tpl-g"><p class="tpl-gh">${h} <small>${d}</small></p><div class="tpls">${ids.map(id => NOTICE_TPL.find(t => t.id === id)).filter(Boolean).concat(i === 1 ? rest : []).map(card).join('')}</div></div>`).join('');
     drawLink();

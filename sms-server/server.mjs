@@ -329,6 +329,7 @@ export const server = createServer(async (req, res) => {
       const q = CFG.pfId ? `?channelId=${encodeURIComponent(CFG.pfId)}` : '';
       const data = await solapi('GET', `/kakao/v2/templates/sendable${q}`);
       const list = Array.isArray(data) ? data : data.templateList || data.list || [];
+      console.log(`[templates] 보낼 수 있는 ${list.length}개: ${list.map(t => `'${t.name}'`).join(', ')}`);
       return json(res, 200, { templates: list.map(t => ({ templateId: t.templateId, name: t.name, content: t.content, variables: (t.variables || []).map(v => v.name), buttons: t.buttons || [] })) });
     }
     if (req.method === 'POST' && url.pathname === '/send') {
@@ -365,6 +366,11 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
       console.log(`[점검] 솔라피 연결 정상: 보낼 수 있는 알림톡 템플릿 ${list.length}개`);
       for (const t of list) console.log(`[점검] 템플릿 ${t.templateId} '${t.name}' 변수 [${(t.variables || []).map(v => v.name).join(', ')}] 버튼 ${JSON.stringify((t.buttons || []).map(b => ({ type: b.buttonType, name: b.buttonName, mo: b.linkMo, pc: b.linkPc })))} 강조 ${t.emphasizeType || '-'} 상태 ${t.status || ''} 본문 ${JSON.stringify(t.content || '')}`);
     } catch (e) { console.warn(`[점검] 솔라피 연결 실패: ${e.message}`); }
+    // 보낼 수 있는 목록에 없는 템플릿(검수 중·반려·다른 채널 등)도 이름·상태만 남겨요
+    try {
+      const all = await listMyTemplates();
+      console.log(`[점검] 전체 알림톡 템플릿 ${all.length}개: ${all.map(t => `'${t.name}' ${t.status || ''} ${t.templateId} 채널 ${t.channelId || t.channelGroupId || '-'}`).join(' | ')}`);
+    } catch (e) { console.warn(`[점검] 전체 템플릿 조회 실패: ${e.message}`); }
     try { const b = await solapi('GET', '/cash/v1/balance'); console.log(`[점검] 솔라피 잔액: ${b.balance ?? '?'}원, 포인트 ${b.point ?? 0}`); }
     catch (e) { console.warn(`[점검] 잔액 조회 실패: ${e.message}`); }
     try {
