@@ -255,3 +255,10 @@
 - 변수(선택): BACKUP=0 끄기, BACKUP_HOUR(기본 5, 한국 시각 — 정서진 12-12 "매일 새벽 5시"). 하루 실패 3번까지, 1시간 간격 재시도.
 - 노션: notion-records.mjs '반' DB에 수업 수·마지막 수업·누적 출석률·숙제 완료율·시험 평균·최근 주차 요약 칸 추가(주간 요약 DB 는 원래 있음).
 - 시험: 로컬 PG16에 001~054 적용 + 리허설 seed 로 시트 16개 생성, openpyxl·LibreOffice로 열림 확인, 관리자 200/조교 403/비로그인 401, cargo test 17개 통과. 앱 화면 라이트/다크 실제 확인은 못 함.
+
+## 오답노트 심화·체크·성적표 연결 (Claude, 2026-12-12, 운영실 v0.1.83 · 문제은행 0.2.19 · DB 057)
+- 정서진 결정: 다 맞은 학생은 심화 문제, 문제 코드는 학생에게 보여도 됨, 성적표→오답노트 버튼, 학생 체크 가능, 오답노트 만들기는 문제은행에서만, 서술형·○× 채점 형식 확인은 나중에.
+- DB 057: bank_notes.checks(jsonb, 순서 번호→{a, ok, tries, first_ok, at}), check_bank_note(t, i, a) anon(서버가 채점, bank_ans_norm), get_bank_note에 i·kind·choices·checks, get_report_note(결과 토큰)→노트 토큰, bank_notes update 정책·컬럼 grant(title, items, checks).
+- 문제은행 views2.js: pickFor 다 맞은 학생 'challenge'(opt.chal), 다시 만들기 = update(체크 초기화) + 새 학생만 insert(예전 delete→insert는 토큰 섞인 insert가 null 토큰 오류 + 기존 노트 삭제 버그였음). 각 줄 푼 문제·맞음 표시.
+- 운영실 index.html: notePage 답 고르기(객관식 ①~, 단답 입력)·요약, reportPage #rp-note 버튼, 내보내기 오답노트 시트 푼/맞은 칸.
+- 검증: 로컬 Railway 구성 + Playwright(휴대폰 라이트·다크): 심화 3문제, 틀림→맞음 기록·새로고침 유지, 성적표 버튼 두 종류, 다시 만들기 토큰 유지, 문제은행 표 체크 표시. 서술형 답 입력은 화면만 확인(실제 서술형 문항 없음).

@@ -4595,7 +4595,7 @@ function textDialog({ title, text = '', value = '', ok = '저장' }) {
 
 /* 학생용 오답노트 링크: ?n=<token> (DB 048, 문제은행 프로그램에서 만들어요). 사설 원본은 서버가 빼고 줘요. */
 const NOTE_TOKEN = (new URLSearchParams(location.search).get('n') || '').match(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] || '';
-const NOTE_WHY = { wrong: '틀린 문제', variant: '틀린 문제 변형', similar: '비슷한 문제', hot: '반에서 많이 틀린 문제 변형' };
+const NOTE_WHY = { wrong: '틀린 문제', variant: '틀린 문제 변형', similar: '비슷한 문제', hot: '반에서 많이 틀린 문제 변형', challenge: '심화 문제' };
 /* 시험 문항 번호(no, DB 053)가 있으면 '시험 3번 변형'처럼 어느 문제에서 나왔는지 같이 보여 줘요 */
 const noteWhy = q => { const n = +q.no || 0; if (!n) return NOTE_WHY[q.why] || '';
   return ({ wrong: `시험 ${n}번 (틀린 문제)`, variant: `시험 ${n}번 변형`, similar: `시험 ${n}번과 비슷한 문제`, hot: `반에서 많이 틀린 ${n}번 변형` })[q.why] || NOTE_WHY[q.why] || ''; };
@@ -4605,14 +4605,40 @@ async function notePage() {
   app.innerHTML = '<div class="boot">오답노트를 불러오는 중…</div>';
   const { data, error } = await sb.rpc('get_bank_note', { t: NOTE_TOKEN });
   if (error || !data) { app.innerHTML = `<div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<div class="lock" style="margin-top:24px">${ico('lock')}<b>오답노트를 찾지 못했어요</b><p>링크가 잘못됐거나 지워졌어요. 학원에 문의해 주세요.</p></div></div></div>`; return; }
-  const items = data.items || [];
-  app.innerHTML = `<div class="rp"><div class="rp-in">
+  const items = data.items || [], checks = data.checks || {};
+  const CIRC = '①②③④⑤⑥⑦⑧⑨';
+  /* 답 고르기(객관식) 또는 쓰기(단답). 고르면 바로 채점해서 맞음·틀림을 보여 주고 학원에도 기록돼요 (DB 057) */
+  const pickHtml = (q, k) => { const c = checks[q.i] || null, ix = q.i ?? k, mc = q.kind !== 'sa', n = Math.min(9, q.choices || 5);
+    const state = c ? `<p class="nt-res ${c.ok ? 'o' : 'x'}" role="status">${c.ok ? '맞았어요!' : '틀렸어요. 다시 풀어 보세요.'}${c.tries > 1 ? ` <small>${c.tries}번째</small>` : ''}</p>` : '<p class="nt-res" role="status"></p>';
+    return `<div class="nt-pick" data-i="${ix}"><b class="nt-q">내 답</b>${mc
+      ? `<div class="nt-opts">${Array.from({ length: n }, (_, j) => `<button type="button" class="nt-opt${c && String(c.a) === String(j + 1) ? (c.ok ? ' o' : ' x') : ''}" data-a="${j + 1}" aria-label="${j + 1}번">${CIRC[j]}</button>`).join('')}</div>`
+      : `<form class="nt-sa"><input name="a" maxlength="40" autocomplete="off" placeholder="답을 써 주세요" value="${esc(c?.a || '')}" aria-label="${k + 1}번 답"><button class="btn sm solid">채점</button></form>`}${state}</div>`; };
+  const sumText = () => { const done = items.filter(q => checks[q.i]), ok = done.filter(q => checks[q.i].ok).length; return done.length ? `푼 문제 ${done.length}/${items.length} · 맞음 ${ok}` : '문제를 풀고 답을 골라 보세요'; };
+  app.innerHTML = `<style>.nt-pick{margin-top:12px;display:grid;gap:8px}.nt-q{font-size:13px;color:var(--ink-3)}.nt-opts{display:flex;gap:6px;flex-wrap:wrap}
+    .nt-opt{min-width:44px;height:44px;border-radius:10px;border:1px solid var(--line,#c9dff0);background:var(--surface-2,#fff);color:var(--ink);font-size:20px;cursor:pointer}
+    .nt-opt.o{border-color:var(--ok,#1a8f4c);background:color-mix(in srgb,var(--ok,#1a8f4c) 14%,transparent)}.nt-opt.x{border-color:var(--danger,#d33);background:color-mix(in srgb,var(--danger,#d33) 12%,transparent)}
+    .nt-sa{display:flex;gap:8px}.nt-sa input{flex:1;min-width:0;height:40px;padding:0 10px;border-radius:8px;border:1px solid var(--line,#c9dff0);background:var(--surface-2,#fff);color:var(--ink);font-size:16px}
+    .nt-res{margin:0;font-weight:600;min-height:1.2em}.nt-res.o{color:var(--ok,#1a8f4c)}.nt-res.x{color:var(--danger,#d33)}.nt-res small{font-weight:400;color:var(--ink-3)}
+    .nt-sum{display:inline-block;margin-top:6px;padding:6px 12px;border-radius:999px;background:color-mix(in srgb,var(--accent,#006ddd) 10%,transparent);font-size:14px}</style>
+    <div class="rp"><div class="rp-in">
     <div class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc((data.academy || {}).academy || '')}</span></div>
-    <h1 class="rp-title">${esc(data.name || '')} 오답노트</h1><p class="rp-test">${esc(String(data.title || '').replace(/\s*오답노트$/, ''))} · ${items.length}문제</p>
+    <h1 class="rp-title">${esc(data.name || '')} 오답노트</h1><p class="rp-test">${esc(String(data.title || '').replace(/\s*오답노트$/, ''))} · ${items.length}문제</p><p class="nt-sum" id="nt-sum">${sumText()}</p>
     ${items.map((q, i) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(noteWhy(q))}</span><span style="font-family:var(--mono);font-size:12px;color:var(--ink-3)">${esc(q.code || '')}</span></div>
       <img src="${esc(q.img)}" alt="${i + 1}번 문제" style="width:100%;max-width:${Math.max(240, Math.round((q.w_mm || 120) * 4))}px;background:#fff;border-radius:8px;display:block">
+      ${pickHtml(q, i)}
       <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--link)">정답·해설 보기</summary><p style="margin:8px 0 0"><b>정답</b> ${esc(String(q.answer || '').replace(/\|/g, ', '))}</p>${q.explain ? `<p style="white-space:pre-wrap;color:var(--ink-2);margin:6px 0 0">${noteEq(q.explain)}</p>` : ''}</details></section>`).join('') || '<p class="empty">넣은 문제가 없어요.</p>'}
     <p style="text-align:center;color:var(--ink-3);font-size:13px">틀린 문제를 다시 풀어 보고, 모르는 건 클리닉에서 물어보세요.</p></div></div>`;
+  async function send(box, a) {
+    const ix = +box.dataset.i, res = box.querySelector('.nt-res'); res.className = 'nt-res'; res.textContent = '채점 중…';
+    const { data: r, error } = await sb.rpc('check_bank_note', { t: NOTE_TOKEN, i: ix, a: String(a) });
+    if (error || !r) { res.className = 'nt-res x'; res.textContent = '저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.'; return; }
+    const prev = checks[ix]; checks[ix] = { a: String(a), ok: r.ok, tries: (prev?.tries || 0) + 1 };
+    box.querySelectorAll('.nt-opt').forEach(b => { b.classList.remove('o', 'x'); if (b.dataset.a === String(a)) b.classList.add(r.ok ? 'o' : 'x'); });
+    res.className = 'nt-res ' + (r.ok ? 'o' : 'x'); res.textContent = r.ok ? '맞았어요!' : '틀렸어요. 다시 풀어 보세요.';
+    document.getElementById('nt-sum').textContent = sumText();
+  }
+  app.addEventListener('click', e => { const b = e.target.closest('.nt-opt'); if (b) send(b.closest('.nt-pick'), b.dataset.a); });
+  app.addEventListener('submit', e => { const f = e.target.closest('.nt-sa'); if (!f) return; e.preventDefault(); const a = f.a.value.trim(); if (a) send(f.closest('.nt-pick'), a); });
 }
 
 /* 학부모용 월말 종합 평가 리포트: ?m=<token> (DB: 016_monthly_eval.sql) */
@@ -4882,7 +4908,7 @@ async function reportPage() {
     <section class="card rp-hero">
       <p class="eyebrow">${esc(d.class || '')} · ${d.round_no}회차 · ${fmtDay(d.held_on)}</p>
       <h1 class="rp-title">${esc(d.student)}</h1>${sub ? `<p class="rp-sub">${esc(sub)}</p>` : ''}
-      <p class="rp-test">${esc(t.title || '')}</p><div id="rp-extra"></div>
+      <p class="rp-test">${esc(t.title || '')}</p><div id="rp-extra"></div><div id="rp-note"></div>
       ${d.absent ? `<p class="rp-absent">이번 회차는 결시했어요. 다음 수업 때 보충 일정을 안내해 드릴게요.</p>` : `
       <div class="rp-score">
         <div><span>내 점수</span><b class="num">${fmtScore(d.score)}<small>/${fmtScore(full)}</small></b></div>
@@ -4907,6 +4933,11 @@ async function reportPage() {
     const box = document.getElementById('rp-extra'); if (!box) return;
     const lv = LEVEL[x?.level] || (st.avg != null && full > 0 ? LEVEL[autoLevel(100 * st.avg / full)] : '');
     box.innerHTML = (x?.learned ? `<p class="rp-extra"><b>오늘 배운 내용</b>${esc(x.learned)}</p>` : '') + (lv ? `<p class="rp-extra"><b>시험 난이도</b>${lv}${x?.level ? '' : ' (반 평균 기준)'}</p>` : '');
+  }, () => {});
+  /* 문제은행에서 만든 오답노트가 있으면 바로 가는 버튼 (DB 057이 없거나 노트가 없으면 안 보여요) */
+  sb.rpc('get_report_note', { t: REPORT_TOKEN }).then(({ data: tok }) => {
+    const box = document.getElementById('rp-note'); if (!box || !tok) return;
+    box.innerHTML = `<a class="btn solid" style="margin-top:14px;display:flex;justify-content:center" href="?n=${encodeURIComponent(tok)}">${d.absent || (d.correct ?? 0) >= n ? '심화 문제 풀러 가기' : '오답노트로 틀린 문제 다시 풀기'} ›</a>`;
   }, () => {});
   app.querySelector('.rp-shot').onclick = e => reportShotMenu(e.currentTarget, d);
   app.querySelector('.rp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
@@ -7704,10 +7735,10 @@ async function exportView(main, cid) {
       if(want('school')){try{const a=await fetchAll(()=>{let q=sb.from('school_exam_scores').select('*').gte('day',from).lte('day',to).order('day').order('id');return cls?q.eq('class_id',cls):q;});add('내신 성적',[['날짜','반','학생','과목','시험','원점수','만점'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.subject,x.title,Number(x.score),Number(x.max_score)])],[12,20,14,14,24,10,10]);}catch(e){skipped.push('내신 성적');}}
       if(want('monthly')){try{const a=await fetchAll(()=>{let q=sb.from('monthly_reports').select('*').gte('month',from.slice(0,7)+'-01').lte('month',to).order('month').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('월말 평가 리포트',[['달','반','학생','선생님 코멘트','리포트 링크','보낸 시각'],...a.map(x=>[x.month.slice(0,7),clsName(x.class_id),stu[x.student_id]?.name||'',x.comment||'',monthUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[9,20,12,50,40,20]);}catch(e){skipped.push('월말 평가 리포트');}}
       if(want('weekly')){try{const a=await fetchAll(()=>{let q=sb.from('weekly_reports').select('*').gte('day',from).lte('day',to).order('day').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('주차별 리포트',[['수업 날짜','반','주차','학생','리포트 링크','보낸 시각'],...a.map(x=>[x.day,clsName(x.class_id),weekOf(x.class_id,x.day)||'',stu[x.student_id]?.name||'',weekUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[11,20,6,12,50,20]);}catch(e){skipped.push('주차별 리포트');}}
-      if (want('notes')) { try { const a = await fetchAll(() => sb.from('bank_notes').select('student_id, round_id, title, items, created_at, opened_at, token').gte('created_at', from).lte('created_at', to + 'T23:59:59').order('created_at'));
+      if (want('notes')) { try { const a = await fetchAll(() => sb.from('bank_notes').select('*').gte('created_at', from).lte('created_at', to + 'T23:59:59').order('created_at'));
           const rs = a.length ? await fetchAll(() => sb.from('rounds').select('id, class_id').in('id', [...new Set(a.map(x => x.round_id).filter(Boolean))])) : []; const rc = Object.fromEntries(rs.map(r => [r.id, r.class_id]));
           const b = cls ? a.filter(x => rc[x.round_id] === cls) : a;
-          add('오답노트', [['만든 날', '지점', '반', '이름', '제목', '문제 수', '열어 본 시각', '링크'], ...b.map(x => [String(x.created_at).slice(0, 10), br(rc[x.round_id]), rc[x.round_id] ? cn(rc[x.round_id]) : '', stu[x.student_id]?.name || '', x.title, (x.items || []).length, x.opened_at ? String(x.opened_at).replace('T', ' ').slice(0, 16) : '', PUBLIC_BASE + '?n=' + x.token])], [11, 10, 16, 10, 24, 8, 17, 50]);
+          add('오답노트', [['만든 날', '지점', '반', '이름', '제목', '문제 수', '열어 본 시각', '푼 문제', '맞은 문제', '링크'], ...b.map(x => { const ck = Object.values(x.checks || {}); return [String(x.created_at).slice(0, 10), br(rc[x.round_id]), rc[x.round_id] ? cn(rc[x.round_id]) : '', stu[x.student_id]?.name || '', x.title, (x.items || []).length, x.opened_at ? String(x.opened_at).replace('T', ' ').slice(0, 16) : '', ck.length, ck.filter(c => c.ok).length, PUBLIC_BASE + '?n=' + x.token]; })], [11, 10, 16, 10, 24, 8, 17, 8, 8, 50]);
         } catch (x) { skipped.push('오답노트'); } }
       if (want('todo')) { try { const a = await fetchAll(() => { let q = sb.from('todos').select('*').gte('day', from).lte('day', to).order('day').order('class_id').order('sort'); return cls ? q.eq('class_id', cls) : q; });
         add('할 일', [['날짜', '지점', '반', '할 일', '자동 체크', '완료', '끝낸 사람', '끝낸 시각'], ...a.map(x => [x.day, br(x.class_id), cn(x.class_id), x.title, x.auto ? TODO_AUTO[x.auto] : '', x.done_at ? 'O' : '', x.done_by_name || '', x.done_at ? new Date(x.done_at).toLocaleString('ko-KR') : ''])], [11, 10, 16, 24, 10, 6, 10, 20]); } catch (e) { skipped.push('할 일'); } }
