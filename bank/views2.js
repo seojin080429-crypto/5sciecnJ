@@ -31,6 +31,7 @@ const rateTxt = id => { const s = RATE?.get(id); return s && s.n >= 3 ? `오답�
 /* ---------- 문제 찾기 ---------- */
 const SF = { q: '', cat: '', sk: '', subject: '', unit: '', diff: '', kind: '', status: 'done', year: '', school: '', page: 0 };
 let QMETA = null;
+const QSEL = new Set();   // 출처 한꺼번에 바꾸기용으로 고른 문제
 async function loadMeta(force) {
   if (QMETA && !force) return QMETA;
   QMETA = await fetchAll(() => sb.from('bank_questions').select(Q_COLS + ', body_text, memo').order('created_at', { ascending: false }));
@@ -62,7 +63,7 @@ VIEWS.search = async main => {
       <label class="f">학교<input name="school" value="${esc(SF.school)}"></label>
       <label class="f">출처 종류<select name="sk"><option value="">모두</option><option value="exam"${SF.sk === 'exam' ? ' selected' : ''}>시험지</option><option value="workbook"${SF.sk === 'workbook' ? ' selected' : ''}>내신 문제집</option></select></label>
     </div></form>
-    <div class="bar" style="margin:16px 0 8px"><b id="cnt"></b><span class="sp"></span><button class="btn sm" id="addall">이 쪽 모두 담기</button><a class="btn sm solid" href="#paper">시험지 만들기 (<span id="pc">${PAPER.items.length}</span>)</a></div>
+    <div class="bar" style="margin:16px 0 8px"><b id="cnt"></b><span class="sp"></span><button class="btn sm" id="selall">찾은 문제 모두 고르기</button><button class="btn sm" id="srcedit" disabled>고른 문제 출처 바꾸기 (<span id="selc">0</span>)</button><button class="btn sm" id="addall">이 쪽 모두 담기</button><a class="btn sm solid" href="#paper">시험지 만들기 (<span id="pc">${PAPER.items.length}</span>)</a></div>
     <div class="qlist" id="ql"></div><div class="bar" style="justify-content:center;margin-top:16px" id="pager"></div></div>`;
   const sf = $('#sf');
   sf.addEventListener('input', e => { const n = e.target.name; if (!n) return; SF[n] = e.target.value; if (n === 'subject') { SF.unit = ''; sf.unit.innerHTML = `<option value="">모두</option>${unitOptions(SF.subject)}`; } SF.page = 0; clearTimeout(sf._t); sf._t = setTimeout(draw, 200); });
@@ -73,17 +74,64 @@ VIEWS.search = async main => {
     const R = filterQs(L), pages = Math.ceil(R.length / PER), cur = R.slice(SF.page * PER, SF.page * PER + PER);
     $('#cnt').textContent = `${R.length}문제`;
     await loadImgs(cur.map(q => q.id)); if (!ok()) return;
-    $('#ql').innerHTML = cur.map(q => `<div class="qc${inPaper(q.id) ? ' on' : ''}" data-id="${q.id}"><div class="top"><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''}${q.kind === 'sa' ? '<span class="tag">서술형</span>' : ''}${q.source_kind === 'workbook' ? '<span class="tag">문제집</span>' : ''}</div>
+    $('#ql').innerHTML = cur.map(q => `<div class="qc${inPaper(q.id) ? ' on' : ''}" data-id="${q.id}"><div class="top"><label class="chk" title="출처 한꺼번에 바꾸기용으로 고르기"><input type="checkbox" data-sel${QSEL.has(q.id) ? ' checked' : ''} aria-label="${esc(q.code)} 고르기"></label><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''}${q.kind === 'sa' ? '<span class="tag">서술형</span>' : ''}${q.source_kind === 'workbook' ? '<span class="tag">문제집</span>' : ''}</div>
       <div class="body">${IMG_CACHE.get(q.id) ? `<img class="orig" src="${IMG_CACHE.get(q.id)}" alt="${esc(q.code)}" loading="lazy">` : `<p>${esc((q.body_text || '').slice(0, 200))}</p>`}</div>
       <div class="meta"><span>${esc(q.subject || '')}</span><span>${esc(unitsText(q))}</span>${q.difficulty ? `<span>난이도 ${DIFF_S[q.difficulty]}</span>` : ''}${rateTxt(q.id) ? `<span>${rateTxt(q.id)}</span>` : ''}${q.year ? `<span>${q.year}</span>` : ''}${q.school ? `<span>${esc(q.school)}</span>` : ''}${q.source_kind === 'workbook' && q.source ? `<span>${esc(q.source)}${q.book_page ? ' ' + esc(q.book_page) + '쪽' : ''}</span>` : ''}${q.feature ? `<span>${esc(q.feature)}</span>` : ''}</div>
       <div class="acts"><button class="btn sm ${inPaper(q.id) ? '' : 'solid'}" data-a="pick">${inPaper(q.id) ? '빼기' : '담기'}</button><a class="btn sm" href="#q/${q.id}">열기</a></div></div>`).join('') || '<p class="empty">찾는 문제가 없어요.</p>';
     $('#pager').innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<button class="btn sm ${i === SF.page ? 'solid' : ''}" data-p="${i}">${i + 1}</button>`).join('') : '';
+    selCount();
+    $('#selall').onclick = () => { const all = R.every(q => QSEL.has(q.id)); R.forEach(q => all ? QSEL.delete(q.id) : QSEL.add(q.id)); draw(); };
     $('#addall').onclick = () => { cur.forEach(q => { if (!inPaper(q.id)) PAPER.items.push(q.id); }); paperSave(); draw(); $('#pc').textContent = PAPER.items.length; };
   }
+  const selCount = () => { $('#selc').textContent = QSEL.size; $('#srcedit').disabled = !QSEL.size; $('#selall').textContent = filterQs(L).every(q => QSEL.has(q.id)) && QSEL.size ? '고른 것 모두 풀기' : '찾은 문제 모두 고르기'; };
+  $('#ql').addEventListener('change', e => { const c = e.target.closest('[data-sel]'); if (!c) return; const id = c.closest('.qc').dataset.id; c.checked ? QSEL.add(id) : QSEL.delete(id); selCount(); });
+  $('#srcedit').onclick = async () => { const n = await editSources(L.filter(q => QSEL.has(q.id))); if (n) { QSEL.clear(); VIEWS.search(main); } };
   $('#ql').addEventListener('click', e => { const b = e.target.closest('[data-a=pick]'); if (!b) return; paperToggle(b.closest('.qc').dataset.id); $('#pc').textContent = PAPER.items.length; draw(); });
   $('#pager').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { SF.page = +b.dataset.p; draw(); $('#main').scrollTop = 0; } });
   draw();
 };
+
+/* ---------- 출처 한꺼번에 바꾸기 (정서진 12-12) ----------
+   비운 칸은 그대로 둬요. 구분(자체↔사설)을 바꿔도 문제 코드는 그대로예요(오답노트·Drive 파일·시험지가 코드로 이어져 있어서).
+   확인 끝난 문제는 한글 파일을 다시 만들어 Drive에서도 새 구분 폴더로 옮겨요. 변형 문제의 구분은 바꾸지 않아요. */
+async function editSources(qs) {
+  if (!qs.length) return 0;
+  const vars = qs.filter(q => q.category === 'variant').length;
+  const f = await dialog({ title: `${qs.length}문제 출처 바꾸기`, ok: '바꾸기', html: `<p class="dim">비워 둔 칸은 그대로 둬요.</p><div class="grid g2" style="gap:10px;margin-top:10px">
+    <label class="f">출처 종류<select name="source_kind"><option value="">그대로</option><option value="exam">시험지</option><option value="workbook">내신 문제집</option></select></label>
+    <label class="f">구분<select name="category"><option value="">그대로</option><option value="own">${CAT.own}</option><option value="private">${CAT.private}</option></select></label>
+    <label class="f" style="grid-column:span 2">출처(시험지·문제집 이름)<input name="source" maxlength="120" autocomplete="off"></label>
+    <label class="f">쪽(문제집)<input name="book_page" maxlength="40" autocomplete="off"></label>
+    <label class="f">연도<input name="year" type="number" min="1990" max="2100"></label>
+    <label class="f" style="grid-column:span 2">학교<input name="school" maxlength="60" autocomplete="off"></label></div>
+    ${vars ? `<p class="dim" style="margin-top:8px">변형 문제 ${vars}개는 구분을 바꾸지 않아요(출처만 바꿔요).</p>` : ''}
+    <p class="dim" style="margin-top:8px">구분을 바꿔도 문제 코드는 그대로예요. 사설로 바꾼 문제는 오답노트처럼 학원 밖으로 나가는 자료에 안 들어가요.</p>` });
+  if (!f) return 0;
+  const v = k => String(f.get(k) || '').trim();
+  const up = {};
+  if (v('source_kind')) { up.source_kind = v('source_kind'); if (up.source_kind === 'exam') up.book_page = null; }
+  if (v('source')) up.source = v('source');
+  if (v('book_page')) up.book_page = v('book_page');
+  if (v('year')) up.year = +v('year') || null;
+  if (v('school')) up.school = v('school');
+  const cat = v('category');
+  if (!Object.keys(up).length && !cat) { toast('바꿀 칸이 없어요.'); return 0; }
+  let n = 0, bad = 0, redo = [];
+  const ids = qs.map(q => q.id);
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    if (Object.keys(up).length) { const r = await sb.from('bank_questions').update(up).in('id', part); if (r.error) { bad += part.length; continue; } }
+    if (cat) {
+      const move = qs.filter(q => part.includes(q.id) && q.category !== 'variant' && q.category !== cat);
+      if (move.length) { const r = await sb.from('bank_questions').update({ category: cat }).in('id', move.map(q => q.id)); if (r.error) bad += move.length; else redo.push(...move.filter(q => q.status === 'done').map(q => q.id)); }
+    }
+    n += part.length;
+  }
+  // 구분이 바뀐 '확인 끝' 문제: 한글 파일을 다시 만들면 Drive에 올릴 때 새 구분 폴더로 옮겨져요
+  for (const id of redo) { try { const r = await sb.from('bank_questions').select('*').eq('id', id).single(); if (r.data) await writeHwpx(r.data); } catch (e) { console.warn('한글 파일 다시 만들기 실패', e); } }
+  toast(bad ? `${n - bad}문제 바꿨고 ${bad}문제는 못 바꿨어요.` : `${n}문제 출처를 바꿨어요.`);
+  return n;
+}
 
 /* ---------- 시험지 만들기 ---------- */
 VIEWS.paper = async main => {
