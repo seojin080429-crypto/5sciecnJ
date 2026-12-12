@@ -108,7 +108,7 @@ input,select,button{font:inherit;color:inherit;letter-spacing:inherit}
 :root[data-theme=dark] .gnav{border-bottom:1px solid var(--line)}
 .gnav{position:sticky;top:0;z-index:60;height:var(--gnav-h);display:flex;align-items:center;gap:12px;padding:0 max(16px,env(safe-area-inset-left,0px));background:var(--gnav);color:var(--gnav-ink)}
 .gnav-brand{display:flex;align-items:center;gap:10px;color:var(--gnav-ink)}
-.gnav-brand img{height:26px;width:auto}
+.gnav-brand{flex:none;min-width:0}.gnav-brand img{height:26px;width:auto;max-width:none;flex:none;object-fit:contain}
 .gnav-brand b{font-size:14px;font-weight:600;letter-spacing:-.01em;padding-left:10px;border-left:1px solid rgba(255,255,255,.24)}
 .gnav-menu{display:none;width:36px;height:36px;border:0;background:none;color:var(--gnav-ink);cursor:pointer;place-items:center;border-radius:var(--r-sm)}
 .gnav-menu svg{width:20px;height:20px}
@@ -1183,6 +1183,9 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
   .modal-veil>.modal{max-height:calc(100dvh - 24px);overflow:auto}
 }
 @media (max-width:760px){.tbl td[data-ml]:not(:empty)::before{content:attr(data-ml);display:inline-block;min-width:64px;margin-right:8px;font-family:var(--mono);font-size:12px;color:var(--ink-3)}}
+.gnav>*{flex-shrink:0}
+@media (max-width:480px){.gnav{gap:6px}.gnav-brand b{display:none}.gnav-memo,.gnav-help~.gnav-me,.gnav-memo~.gnav-me{margin-left:6px}}
+@media (max-width:360px){.gnav{padding:0 8px}.gnav-menu{width:30px}.gnav-brand img{height:22px}.gnav-memo,.gnav-help~.gnav-me,.gnav-memo~.gnav-me{margin-left:4px}}
 </style>
 </head>
 <body>
