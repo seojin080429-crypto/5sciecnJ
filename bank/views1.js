@@ -42,9 +42,9 @@ async function rewriteAfterRecode(ids) {
 const drivePath = (kind, q, sub) => ['5CIENCE 문제은행', kind, ...(sub ? [sub] : []), CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
 /* 예전(0.2.6까지) '5CIENCE 문제은행/<구분>/<과목>'에 올린 파일을 새 폴더로 한 번 옮겨요 */
 const LAYOUT_KEY = '5cience-bank-drive-layout';
-/* 0.2.11: 이미 올린 문제도 문제 파일·해설 파일로 나눠 다시 만들어요(한글/문제, 한글/해설). 그림은 그림 폴더로 옮겨요. */
+/* 0.2.11: 이미 올린 문제도 문제 파일·해설 파일로 나눠 다시 만들어요(한글/문제, 한글/해설). 그림은 그림 폴더로 옮겨요. 0.2.24: 〈보기〉 테두리 상자 모양으로 한 번 더 다시 만들어요. */
 async function driveRelayout() {
-  if (localStorage.getItem(LAYOUT_KEY) === '3') return;
+  if (localStorage.getItem(LAYOUT_KEY) === '4') return;
   const L = await sb.from('bank_files').select('question_id, drive_file_id, sol_drive_file_id, img_file_id, sol_file_id').not('drive_file_id', 'is', null).limit(5000);
   if (L.error) return;
   let bad = 0;
@@ -58,7 +58,7 @@ async function driveRelayout() {
       await sb.from('bank_files').update({ drive_file_id: fid, sol_drive_file_id: sfid }).eq('question_id', q.id);
     } catch (e) { bad++; console.warn('Drive 다시 만들기 실패', q.code, e); }
   }
-  if (!bad) localStorage.setItem(LAYOUT_KEY, '3');
+  if (!bad) localStorage.setItem(LAYOUT_KEY, '4');
 }
 let SYNCING = false, SYNC_AGAIN = false;
 async function driveSyncQuiet() {

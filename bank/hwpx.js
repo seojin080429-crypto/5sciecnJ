@@ -69,6 +69,10 @@ const Hwpx = (() => {
     const pc = pm.replace('id="0"', 'id="20"').replace('horizontal="JUSTIFY"', 'horizontal="CENTER"');
     // 21: 보기용 내어쓰기(왼쪽 여백 2글자)
     const pi = pm.replace('id="0"', 'id="21"').replace(/<hc:left value="0"/g, '<hc:left value="1000"').replace(/<hc:intent value="0"/g, '<hc:intent value="-1000"');
+    // 테두리 3: 〈보기〉 상자(실선 0.12mm)
+    const bf = '<hh:borderFill id="3" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>'
+      + ['left', 'right', 'top', 'bottom'].map(k => `<hh:${k}Border type="SOLID" width="0.12 mm" color="#000000"/>`).join('') + '<hh:diagonal type="NONE" width="0.1 mm" color="#000000"/></hh:borderFill>';
+    h = h.replace(/<hh:borderFills itemCnt="(\d+)">([\s\S]*?)<\/hh:borderFills>/, (_, n, body) => `<hh:borderFills itemCnt="${+n + 1}">${body}${bf}</hh:borderFills>`);
     h = h.replace(/<hh:paraProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:paraProperties>/, (_, n, body) => `<hh:paraProperties itemCnt="${+n + 2}">${body}${pc}${pi}</hh:paraProperties>`);
     return h;
   }
@@ -85,8 +89,16 @@ const Hwpx = (() => {
       const w = Math.max(1, Math.round((r.w_mm || 40) * MM)), h = Math.max(1, Math.round((r.h_mm || 30) * MM)), id = nid();
       return `<hp:run charPrIDRef="0"><hp:pic id="${id}" zOrder="1" numberingType="PICTURE" textWrap="SQUARE" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${id}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="${w}" height="${h}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="${w >> 1}" centerY="${h >> 1}" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${w}" y="0"/><hc:pt2 x="${w}" y="${h}"/><hc:pt3 x="0" y="${h}"/></hp:imgRect><hp:imgClip left="0" right="${w}" top="0" bottom="${h}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${w}" dimheight="${h}"/><hc:img binaryItemIDRef="${im.id}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/><hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment/></hp:pic></hp:run>`;
     }
+    if (r.box) return boxXml(r.box, imgs);
     const cp = r.code ? 8 : r.title ? 9 : r.b ? 7 : 0;
     return `<hp:run charPrIDRef="${cp}"><hp:t>${esc(r.t || '')}</hp:t></hp:run>`;
+  }
+  // 〈보기〉 상자 = 1칸 표. box = {w(HWPUNIT), paras:[{runs, align}]}
+  function boxXml(box, imgs) {
+    const w = box.w, padX = 567, padY = 283, id = nid();
+    const h = padY * 2 + 1000;   // 작게 두면 한글·미리보기가 글에 맞춰 늘려요(크게 두면 빈칸이 남아요)
+    const inner = box.paras.map(p => `<hp:p id="${nid()}" paraPrIDRef="${PARA[p.align] || 0}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${(p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>'}</hp:p>`).join('');
+    return `<hp:run charPrIDRef="0"><hp:tbl id="${id}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="1" colCnt="1" cellSpacing="0" borderFillIDRef="3" noAdjust="0"><hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="283" bottom="283"/><hp:inMargin left="${padX}" right="${padX}" top="${padY}" bottom="${padY}"/><hp:tr><hp:tc name="" header="0" hasMargin="1" protect="0" editable="0" dirty="0" borderFillIDRef="3"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="${w}" height="${h}"/><hp:cellMargin left="${padX}" right="${padX}" top="${padY}" bottom="${padY}"/></hp:tc></hp:tr></hp:tbl></hp:run>`;
   }
   // doc = { cols:1|2, paras:[{runs:[{t,b,code,title}|{eq}|{img:key,w_mm,h_mm}], align:'CENTER'|'CHOICE', pageBreak, colBreak}], images:{key:{bytes,ext}} }
   function build(doc) {
@@ -98,14 +110,16 @@ const Hwpx = (() => {
     }
     const paras = doc.paras || [];
     let body = '', text = [];
+    const colW = doc.cols === 2 ? Math.floor((42520 - 2268) / 2) : 42520;   // A4 본문 너비(여백 30mm씩)
     paras.forEach((p, i) => {
+      if (p.box) p = { ...p, runs: [{ box: { w: colW - 200, paras: p.box } }] };
       const runs = (p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>';
       const pid = PARA[p.align] || 0;
       if (i === 0) {
         const col = doc.cols === 2 ? '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="2" sameSz="1" sameGap="2268"><hp:colLine type="SOLID" width="0.12 mm" color="#000000"/></hp:colPr></hp:ctrl>' : '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>';
         body += HWPX_SKEL.secHead.replace(/^[\s\S]*?(<hp:p )/, '$1').replace('paraPrIDRef="0"', `paraPrIDRef="${pid}"`) + col + '</hp:run>' + runs + '</hp:p>';
       } else body += `<hp:p id="${nid()}" paraPrIDRef="${pid}" styleIDRef="0" pageBreak="${p.pageBreak ? 1 : 0}" columnBreak="${p.colBreak ? 1 : 0}" merged="0">${runs}</hp:p>`;
-      text.push((p.runs || []).map(r => r.t || (r.eq != null ? r.eq : '')).join(''));
+      text.push(p.runs?.[0]?.box ? p.runs[0].box.paras.map(b => (b.runs || []).map(r => r.t || '').join('')).join('\n') : (p.runs || []).map(r => r.t || (r.eq != null ? r.eq : '')).join(''));
     });
     if (!paras.length) body += HWPX_SKEL.secHead.replace(/^[\s\S]*?(<hp:p )/, '$1') + '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run><hp:run charPrIDRef="0"><hp:t/></hp:run></hp:p>';
     const secOpen = HWPX_SKEL.secHead.match(/^[\s\S]*?<hs:sec[^>]*>/)[0];
@@ -146,13 +160,24 @@ const Hwpx = (() => {
     if (last < line.length) runs.push({ t: line.slice(last) });
     return runs;
   }
+  // 본문 줄을 나눠요: '<보기>' 줄 다음의 ㄱ. ㄴ. ㄷ. 줄(이어지는 줄 포함)을 상자 하나로
+  function bogiSplit(lines) {
+    const out = []; let box = null;
+    for (const ln of lines) {
+      if (/^\s*[<〈＜《]\s*보\s*기\s*[>〉＞》]\s*$/.test(ln)) { box = { box: true, items: [] }; out.push(box); continue; }
+      if (box && (/^\s*[ㄱ-ㅎ]\s*[.)]/.test(ln) || (box.items.length && ln.trim() && !/^\s*[①-⑩]/.test(ln) && !/[?？]\s*$/.test(ln)))) { box.items.push(ln); continue; }
+      box = null; out.push({ ln });
+    }
+    return out.map(x => x.box && !x.items.length ? { ln: '<보기>' } : x);
+  }
   const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
   // 문제 하나 → 문단들. opts: {num, code, withAnswer, figKey:(n)=>run|null}
   function questionParas(q, opts = {}) {
     const fk = opts.figKey || (() => null), out = [];
     const lines = String(q.stem || '').split('\n');
-    lines.forEach((ln, i) => {
-      const runs = lineRuns(ln, fk);
+    bogiSplit(lines).forEach((seg, i) => {
+      if (seg.box) { out.push({ box: [{ align: 'CENTER', runs: [{ t: '< 보 기 >' }] }, ...seg.items.map(ln => ({ align: 'CHOICE', runs: lineRuns(ln, fk) }))] }); return; }
+      const runs = lineRuns(seg.ln, fk);
       if (i === 0 && opts.num != null) runs.unshift({ t: opts.num + '. ', b: true });
       out.push({ runs });
     });
@@ -226,6 +251,6 @@ const Hwpx = (() => {
       return { num: q.num, stem, choices };
     });
   }
-  return { build, zip, unzip, questionParas, lineRuns, read, splitQuestions, MM };
+  return { build, zip, unzip, questionParas, lineRuns, read, splitQuestions, bogiSplit, MM };
 })();
 if (typeof module !== 'undefined') module.exports = Hwpx;

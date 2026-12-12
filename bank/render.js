@@ -22,7 +22,7 @@ const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
 function typedHtml(t, opt = {}) {
   if (!t) return '<p class="dim">타이핑한 내용이 없어요.</p>';
   const figs = t.figs || [];
-  let h = String(t.stem || '').split('\n').map((ln, i) => `<p>${i === 0 && opt.num ? `<b>${opt.num}.</b> ` : ''}${lineHtml(ln, figs)}</p>`).join('');
+  let h = Hwpx.bogiSplit(String(t.stem || '').split('\n')).map((sg, i) => sg.box ? `<div class="bogi"><p class="bt">&lt; 보 기 &gt;</p>${sg.items.map(ln => `<p>${lineHtml(ln, figs)}</p>`).join('')}</div>` : `<p>${i === 0 && opt.num ? `<b>${opt.num}.</b> ` : ''}${lineHtml(sg.ln, figs)}</p>`).join('');
   const ch = (t.choices || []);
   if (ch.length) { const long = ch.some(c => String(c).replace(/\$[^$]*\$/g, 'xx').length > 12); h += `<ol class="ch${long ? ' col' : ''}">${ch.map((c, i) => `<li>${CIRC[i] || i + 1} ${lineHtml(String(c), figs)}</li>`).join('')}</ol>`; }
   if (opt.answer) { h += `<p style="margin-top:10px"><b>정답</b> ${esc(t.answer || '')}</p>`; if (t.explain) h += String(t.explain).split('\n').map(ln => `<p class="dim">${lineHtml(ln, figs)}</p>`).join(''); }

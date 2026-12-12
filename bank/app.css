@@ -125,6 +125,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 /* 문제 미리보기(타이핑 결과) */
 .qv { font-size: var(--qb-text-body-md); line-height: 1.75; color: var(--qb-color-ink); white-space: normal; }
 .qv p { margin: 0 0 4px; }
+.qv .bogi { border: 1px solid var(--qb-color-ink-muted, #888); border-radius: 2px; padding: 6px 12px 4px; margin: 6px 0 8px; }
+.qv .bogi .bt { text-align: center; margin-bottom: 2px; }
 .qv .eq { font-family: 'Cambria Math', 'Times New Roman', serif; font-style: italic; background: var(--qb-color-primary-soft); border-radius: var(--qb-radius-xs); padding: 0 3px; }
 .qv .fig { display: inline-block; vertical-align: middle; max-width: 100%; background: #fff; border: 1px dashed var(--qb-color-hairline); border-radius: var(--qb-radius-sm); }
 .qv .fig.miss { padding: 8px 12px; font-size: var(--qb-text-caption); color: var(--qb-color-ink-muted); }
