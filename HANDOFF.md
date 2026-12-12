@@ -291,3 +291,4 @@
 - CSS '휴대폰' 블록: 833px 이하 .layout minmax(0,1fr)(넓은 시간표가 페이지를 밀던 문제), main 여백, 640px 이하 제목·모달 높이. 표 칸 이름: tableLabels() MutationObserver가 .tbl(mr-tbl 제외) 칸에 thead 이름을 data-ml로 붙이고 760px 이하에서만 보임.
 - 문제은행 메뉴: 휴대폰은 안내만.
 - 검증: rehearse.sh 로컬 Railway 구성 + Playwright iPhone 13(390px) 관리자 라이트·조교 다크로 홈·출결·숙제·반별 성적·회차 답 입력·학생 명부·학생 프로필·수업 관리·클리닉·리포트·공지·할 일·자료·문제은행·시험지·내보내기 — 페이지 가로 넘침 0. PC 1280 브라우저는 앱 안내 유지 확인. 실제 휴대폰·실제 저장 동작은 사용자 확인 필요.
+- 릴리스(12-12): Claude가 Actions 'Desktop release' #77을 직접 실행(workflow_dispatch API 통과). Windows·맥 둘 다 성공, releases/latest = v0.1.87(exe·dmg·서명·latest.json에 windows/darwin 항목). [릴리스](https://github.com/seojin080429-crypto/5sciecnJ/releases/tag/v0.1.87)
