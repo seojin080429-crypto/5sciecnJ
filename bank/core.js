@@ -138,9 +138,9 @@ async function boot(session) {
   if (!session) { ME = null; return showGate(); }
   if (ME && ME.id === session.user.id) return;
   const { data } = await sb.from('profiles').select('id, name, role, active, phone').eq('id', session.user.id).single();
-  if (!data || !data.active || !['admin', 'ta'].includes(data.role)) { await sb.auth.signOut(); return showGate(data ? '쓸 수 없는 계정이에요.' : '계정 정보를 찾지 못했어요.'); }
+  if (!data || !data.active || !['admin', 'ta'].includes(data.role)) { await sb.auth.signOut({ scope: 'local' }); return showGate(data ? '쓸 수 없는 계정이에요.' : '계정 정보를 찾지 못했어요.'); }
   const ch = await sb.rpc('must_change_initial_password');
-  if (!ch.error && ch.data === true) { await sb.auth.signOut(); return showGate('처음 로그인이에요. 운영실 앱에서 비밀번호를 먼저 바꿔 주세요.'); }
+  if (!ch.error && ch.data === true) { await sb.auth.signOut({ scope: 'local' }); return showGate('처음 로그인이에요. 운영실 앱에서 비밀번호를 먼저 바꿔 주세요.'); }
   ME = data;
   { const mt = await sb.rpc('is_materials_teacher'); ME.teacher = !mt.error && mt.data === true; }
   await curLoad();
@@ -171,7 +171,7 @@ function shell() {
       <div class="row"><button class="btn sm" id="theme">${PREF.theme === 'dark' ? '밝게' : '어둡게'}</button><button class="btn sm" id="logout">로그아웃</button></div>
       <button class="btn sm" id="report" title="지금 화면 사진과 오류 기록을 관리자에게 보내요">⚑ 문제 보내기</button></div>
   </nav><main class="main" id="main"></main></div>`;
-  $('#logout').onclick = () => sb.auth.signOut();
+  $('#logout').onclick = () => sb.auth.signOut({ scope: 'local' });
   // 문제 보내기(shared/problem-report.js, DB 052): 받은 문제는 운영실 '받은 문제'에서 관리자만 봐요
   window.ProblemReport?.setup({ app: 'bank', sb, toast, version: () => BANK_VERSION });
   $('#report').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요.');
