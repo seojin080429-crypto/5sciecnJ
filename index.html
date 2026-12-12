@@ -7589,7 +7589,7 @@ async function backupCard(el, ok) {
     const link = (info || [])[0], last = (runs || []).find(r => r.ok);
     const when = t => t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     el.innerHTML = `<h2 class="h2">매일 밤 자동 백업</h2>
-      <p class="sub" style="margin:0">매일 새벽 3시쯤 모든 기록(위 목록 전부, 기간 전체)을 엑셀 파일 하나로 만들어 Google Drive '5CIENCE 백업' 폴더에 달별로 쌓아요. 노션에는 반별·주차별 요약이 따로 올라가요.</p>
+      <p class="sub" style="margin:0">매일 새벽 5시쯤 모든 기록(위 목록 전부, 기간 전체)을 엑셀 파일 하나로 만들어 Google Drive '5CIENCE 백업' 폴더에 달별로 쌓아요. 노션에는 반별·주차별 요약이 따로 올라가요.</p>
       <p style="margin:0">${link ? `연결된 Drive: <b>${esc(link.email || '')}</b> <small class="sub">(${esc(link.linked_by_name || '')} · ${when(link.linked_at)})</small>` : '<b>아직 Drive가 연결되지 않았어요.</b> 자료실 Drive가 연결된 데스크톱 앱에서 아래 버튼을 눌러 주세요.'}</p>
       ${last ? `<p style="margin:0">마지막 백업: ${when(last.finished_at || last.started_at)} · 시트 ${last.sheets}개 · ${Number(last.row_count || 0).toLocaleString()}줄 ${last.file_link ? `<a href="${esc(last.file_link)}" target="_blank" rel="noopener">파일 열기</a>` : ''}</p>` : ''}
       ${(runs || []).length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>시각</th><th>방식</th><th>결과</th><th>내용</th></tr></thead><tbody>${runs.map(r => `<tr><td>${when(r.started_at)}</td><td>${r.trigger === 'manual' ? '직접' : '밤 자동'}</td><td>${r.ok ? '성공' : r.ok === false ? '실패' : '진행 중'}</td><td>${esc(r.ok ? r.file_name || '' : r.message || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}

@@ -4,7 +4,7 @@
 // - 올리는 곳: 연결한 Google 계정의 내 Drive '5CIENCE 백업/2026-12' 폴더, 파일 이름 '운영실_기록_전체_2026-12-12.xlsx'.
 // - Drive 연결: 선생님이 데스크톱 앱(이미 Drive 연결된 앱)의 '기록 내보내기 → 밤 백업' 카드에서 '이 앱의 Drive로 연결'을 누르면
 //   앱이 갱신 토큰을 이 서버로 한 번 보내요(POST /backup/drive-link). 토큰은 ops.backup_drive 에만 있고 화면·조교는 못 봐요.
-// - 언제: 매일 한국 시각 BACKUP_HOUR(기본 3)시 이후 첫 확인 때 하루 한 번. 서버가 다시 켜져도 그날 성공 기록이 있으면 건너뛰어요.
+// - 언제: 매일 한국 시각 BACKUP_HOUR(기본 5)시 이후 첫 확인 때 하루 한 번. 서버가 다시 켜져도 그날 성공 기록이 있으면 건너뛰어요.
 // - 결과는 public.backup_runs 에 남고(관리자만 봄), 앱 카드에 마지막 백업이 보여요.
 // 변수: DATABASE_URL(필수), BACKUP=0 이면 끔, BACKUP_HOUR(0~23)
 import { workbook } from './xlsx.mjs';
@@ -229,7 +229,7 @@ export function makeBackup({ db, google = googleApi(), log = console, now = () =
   }
 
   /** 오늘(한국 날짜) 밤 백업을 해야 하나: 정한 시각이 지났고, 오늘 성공한 밤 백업이 없으면. 실패했으면 1시간 뒤 다시. */
-  async function due(hour = 3) {
+  async function due(hour = 5) {
     const n = now(), k = kst(n);
     if (Number(k.slice(11, 13)) < hour) return false;
     if (!(await getLink())) return false; // Drive 연결 전에는 조용히 기다려요
@@ -251,7 +251,7 @@ export async function startBackup(env) {
   const pool = new pg.Pool({ connectionString: url, max: 2 });
   pool.on('error', e => console.warn('밤 백업 DB 연결 오류:', e.message));
   const bk = makeBackup({ db: pool });
-  const hour = Math.min(23, Math.max(0, Number(env('BACKUP_HOUR') || 3) || 0));
+  const hour = Math.min(23, Math.max(0, Number(env('BACKUP_HOUR') || 5) || 0));
   const check = async () => { try { if (await bk.due(hour)) await bk.run('nightly'); } catch (e) { console.warn('밤 백업 확인 실패:', e.message); } };
   setTimeout(check, 60000).unref?.();
   setInterval(check, 600000).unref?.();

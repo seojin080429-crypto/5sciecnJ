@@ -252,6 +252,6 @@
 ## 2026-12-12 매일 밤 자동 백업 (v0.1.81, DB 054)
 - 서버: railway/api/backup.mjs(시트 만들기·Drive 올리기·10분마다 '오늘 해야 하나' 확인), xlsx.mjs(의존성 없는 엑셀 작성기). server.mjs 에 POST /backup/run, POST·DELETE /backup/drive-link (관리자 JWT만).
 - 토큰: ops.backup_drive(한 줄, 화면 접근 불가). 앱 Rust drive_backup_link 가 자료실 선생님 PC 의 Drive 갱신 토큰·클라이언트 ID를 서버로 보냄. 앱에서 Drive '연결 해제'를 누르면 Google 허락이 통째로 끝나 밤 백업도 멈춤 → 카드에서 다시 연결.
-- 변수(선택): BACKUP=0 끄기, BACKUP_HOUR(기본 3, 한국 시각). 하루 실패 3번까지, 1시간 간격 재시도.
+- 변수(선택): BACKUP=0 끄기, BACKUP_HOUR(기본 5, 한국 시각 — 정서진 12-12 "매일 새벽 5시"). 하루 실패 3번까지, 1시간 간격 재시도.
 - 노션: notion-records.mjs '반' DB에 수업 수·마지막 수업·누적 출석률·숙제 완료율·시험 평균·최근 주차 요약 칸 추가(주간 요약 DB 는 원래 있음).
 - 시험: 로컬 PG16에 001~054 적용 + 리허설 seed 로 시트 16개 생성, openpyxl·LibreOffice로 열림 확인, 관리자 200/조교 403/비로그인 401, cargo test 17개 통과. 앱 화면 라이트/다크 실제 확인은 못 함.
