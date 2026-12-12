@@ -247,6 +247,19 @@ ${JSON.stringify({ stem: typed.stem, choices: typed.choices }, null, 1)}
 아래 JSON 하나만 답해. 정답은 번호 숫자(복수 정답 2|4), 서술형이면 답 글.
 {"answer":"3","why":"풀이 핵심 2~3문장(교과서 개념으로)"}`;
 }
+/* 답 조율: 다른 AI들의 답·풀이를 보고 다시 생각해요. 맞으면 그대로, 설득되면 바꿔요 */
+function debatePrompt(typed, me, others) {
+  return `너는 한국 고등학교 과학 선생님이야. img1.png 는 시험 문제야(아래 JSON은 그 문제를 옮겨 친 글).
+${SCOPE}
+문제(JSON):
+${JSON.stringify({ stem: typed.stem, choices: typed.choices }, null, 1)}
+네가 앞서 낸 답: ${me.answer} (풀이: ${me.why || '없음'})
+다른 선생님들의 답과 풀이:
+${others.map(o => `- 답 ${o.answer}: ${o.why || '풀이 없음'}`).join('\n')}
+다른 풀이를 꼼꼼히 따져 보고 다시 풀어. 상대가 맞으면 답을 바꾸고, 네가 맞으면 왜 상대가 틀렸는지 짚어. 고집하거나 무조건 따라가지 마.
+아래 JSON 하나만 답해. 정답은 번호 숫자(복수 정답 2|4), 서술형이면 답 글.
+{"answer":"3","why":"최종 판단 근거 2~3문장(상대 풀이의 어디가 맞고 틀렸는지)"}`;
+}
 async function answerCheck(rv, typed, images, onStep = () => {}) {
   const it = rv.items.find(x => /^answer$/i.test(String(x.where || '').trim()) && x.level === 'yellow');
   if (!it) return;
@@ -258,8 +271,32 @@ async function answerCheck(rv, typed, images, onStep = () => {}) {
     try { const j = aiJson(await aiRun(tool, solvePrompt(typed), qImg)); return { tool, answer: normAns(j.answer), why: String(j.why || '').slice(0, 400) }; }
     catch (e) { return { tool, error: String(e.message || e).slice(0, 200) }; }
   }));
-  const got = it.solves.filter(x => x.answer);
+  let got = it.solves.filter(x => x.answer);
   if (!got.length) return;
+  // 답이 서로 다르면: 서로의 답·풀이를 보여 주고 다시 생각하게 해서 맞춰 봐요(최대 2번)
+  const voices = [{ tool: it.by[0], answer: normAns(it.right), why: String(it.why || '').slice(0, 400) }, ...got].filter(x => x.tool && x.answer);
+  const split = () => new Set(voices.map(x => x.answer.split('|').sort().join('|'))).size > 1;
+  it.rounds = [];
+  for (let r = 1; r <= 2 && split() && voices.length >= 2; r++) {
+    onStep(`AI끼리 답 맞춰 보는 중 (${r}번째)`);
+    const next = await Promise.all(voices.map(async v => {
+      try {
+        const j = aiJson(await aiRun(v.tool, debatePrompt(typed, v, voices.filter(o => o !== v)), qImg));
+        return { tool: v.tool, answer: normAns(j.answer) || v.answer, why: String(j.why || v.why).slice(0, 400), changed: !sameAns(j.answer, v.answer) };
+      } catch (e) { return { ...v, changed: false, error: String(e.message || e).slice(0, 200) }; }
+    }));
+    it.rounds.push(next.map(({ tool, answer, why, changed, error }) => ({ tool, answer, why, changed, error })));
+    voices.splice(0, voices.length, ...next);
+  }
+  if (it.rounds.length) {
+    it.solves = voices.map(({ tool, answer, why }) => ({ tool, answer, why }));
+    it.settled = !split();
+    if (it.settled && sameAns(voices[0].answer, it.right)) { it.level = 'red'; it.agree = true; it.by = [...new Set(voices.map(x => x.tool))]; }
+    else if (it.settled && sameAns(voices[0].answer, typed.answer)) it.disputed = 'orig';
+    else it.disputed = 'mixed';
+    rv.level = rv.items.some(x => x.level === 'red') ? 'red' : rv.items.length ? 'yellow' : rv.level;
+    return;
+  }
   if (got.every(x => sameAns(x.answer, it.right))) { it.level = 'red'; it.agree = true; it.by.push(...got.map(x => x.tool)); }
   else if (got.every(x => sameAns(x.answer, typed.answer))) it.disputed = 'orig';
   else it.disputed = 'mixed';
@@ -273,6 +310,9 @@ function boxPrompt(wb, w, h) {
 - 문항 번호(${wb ? '001·002 같은 세 자리 큰 숫자' : '1. 2. 같은 번호'})부터 다음 문항 번호 바로 앞까지가 한 문제야. 2단이면 단마다 따로 봐.
 - 그림·표·<보기>·선택지·○× 소문항·${wb ? '파란 정답 표시·파란 해설' : '배점'}까지 넣고, 단 사이 세로줄·쪽 머리글·쪽 번호·${wb ? "소제목(예: 'A 해수의 화학적 성질', '염분')·'이 문제에서 볼 수 있는 보기는' 같은 띠" : '시험 제목'}은 빼.
 - 한 문제가 다음 단으로 이어지면 이어지는 부분도 같은 번호로 하나 더 적어.
+- 선택지 ①~⑤ 는 <보기> 상자 아래에 있어도 꼭 그 문제 칸 안에 넣어(선택지 끝까지).
+- '[010~011] 다음은 …' 처럼 여러 문제가 같이 쓰는 공통 지문·그림은 앞 문제 칸에 넣지 말고, 묶인 번호마다(010, 011 둘 다) 그 지문 영역을 같은 번호로 하나씩 더 적어.
+- 문제 사이에 있는 짧은 소제목 띠(예: '용존기체')는 어느 칸에도 넣지 말고 다음 문제의 section 으로 적어.
 - level: 번호 옆 하·중·상 표시(없으면 ""). section: 그 문제 위에 있는 가장 가까운 소제목(없으면 "").
 - 파일을 만들거나 쓰지 말고 답에 바로 써.
 아래 JSON 하나만 답해. bbox 는 [왼쪽, 위, 오른쪽, 아래], 0~1000 비율 좌표.

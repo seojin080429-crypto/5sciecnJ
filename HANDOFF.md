@@ -207,6 +207,7 @@
 - 미확인: 실제 CLI 출력 형식(agy -p --output-format json 그림 @첨부, Codex exec), 설치 스크립트가 숨김 창에서 끝까지 도는지, SVG 다시 그리기 품질, 실제 한글 프로그램에서 수식·그림 모양, 실제 HWP 변환, 운영 DB 권한.
 - 릴리스 완료(12-10): bank-v0.2.1 (설치 파일 5CIENCE-Bank_0.2.1_x64-setup.exe, prerelease), bank-latest/latest.json 갱신, 운영실 releases/latest는 그대로 v0.1.74. productName은 영어(5CIENCE-Bank)여야 해요: 한글 이름이면 GitHub가 파일 이름을 바꿔 latest.json이 안 올라가요(0.2.0이 그랬음, 0.2.0 릴리스는 쓰지 않음). DB 047·048 Railway 적용 확인(17:48 UTC).
 
+- 0.2.14(12-12): cut.js 문제집 모드 — `PASS` 정규식으로 '[a~b]' 공통 지문 줄을 찾아 앞 문제 칸을 그 위에서 자르고, 지문 칸을 a..b 각 번호에 `passage:true` 칸으로 붙임(같은 번호 칸은 위→아래로 이어 붙임). 위아래가 비어 있는 짧은 줄(2~20자, 문장 끝·선지·ㄱ 등 아님)은 소제목 띠로 보고 칸에서 빼고 다음 문제 section 으로. 선지(①~⑤, (1)) 마지막 줄보다 위에서 자르지 않음. 'A' 배지는 본문 글자 높이 중앙값×1.25 이상만. ai.js answerCheck 뒤 debatePrompt: 지적한 AI+직접 푼 AI의 답이 갈리면 서로 답·풀이를 주고 다시 풀게 함(최대 2번), it.rounds·it.settled 로 화면에 조율 과정 표시.
 ## 운영실 앱 맥 버전 (v0.1.75, 2026-12-11)
 - desktop-release.yml을 문제은행처럼 Windows → 맥(universal dmg, ad-hoc 서명) 차례 matrix로 바꿈. 같은 v<버전> 릴리스의 latest.json에 darwin 항목이 합쳐져 맥도 자동 업데이트.
 - 맥 키체인: Cargo.toml에 keyring apple-native, gtasks.rs도 Windows·맥 둘 다 keyring(drive.rs는 이미 둘 다). prepare.mjs가 맥 아이콘 icon.png(512)도 만듦. 끌어다 놓기·파일 고르기는 Tauri 공용이라 맥에서도 같은 코드.

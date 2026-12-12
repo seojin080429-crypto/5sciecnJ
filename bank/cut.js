@@ -78,7 +78,16 @@ function bankDetect(pages, kind, opts = {}) {
   const headText = (P, y0, y1, l, r) => P.items.filter(it => it.y >= y0 && it.y < y1 && it.x >= l - 4 && it.x < r).sort((a, b) => Math.abs(a.y - b.y) < 1.2 ? a.x - b.x : a.y - b.y)
     .filter(it => !/^\s*[A-Z]\s*$/.test(it.s)).reduce((acc, it, k, L) => { const pr = L[k - 1], t = it.s.trim().replace(/^[A-Z]\s+(?=\S)/, '');
       const join = pr && Math.abs(pr.y - it.y) < 1.2 && it.x - (pr.x + pr.w) < it.h * .15; return acc + (k && !join ? ' ' : '') + t; }, '').replace(/\s+/g, ' ').trim().slice(0, 80);
-  return best.map((c, i) => {
+  // 줄 묶기: 같은 높이 글자들을 한 줄로 {y, h, b(아래), x0, t}
+  const linesIn = (P, l, r, y0, y1) => { const L = [];
+    for (const it of P.items.filter(it => it.x >= l - 4 && it.x < r && it.y > y0 && it.y < y1).sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const ln = L.find(x => Math.abs(x.y - it.y) < 1.2); if (ln) { ln.t += (it.x - ln.r > it.h * .15 ? ' ' : '') + it.s.trim(); ln.r = Math.max(ln.r, it.x + it.w); ln.h = Math.max(ln.h, it.h); ln.x0 = Math.min(ln.x0, it.x); }
+      else L.push({ y: it.y, h: it.h, x0: it.x, r: it.x + it.w, t: it.s.trim() }); }
+    L.sort((a, b) => a.y - b.y); L.forEach(x => { x.b = x.y + x.h; }); return L; };
+  // 공통 지문 표시: [010~011], [10~11]
+  const PASS = /^\[\s*(\d{1,3})\s*[~∼\-–]\s*(\d{1,3})\s*\]/;
+  const passages = [];
+  const out = best.map((c, i) => {
     const P = pages[c.p], col = colOf(c), mid = twoCol ? midX(c.p) : P.wMm;
     const left = Math.max(0, c.x - 1.5);
     const nx = best.slice(i + 1).find(d => d.p === c.p && colOf(d) === col);
@@ -98,18 +107,38 @@ function bankDetect(pages, kind, opts = {}) {
     let bottom;
     // 문제집 소제목(A 해수의 화학적 성질 / 염분 같은 줄)이 다음 번호 위에 있으면 그 위에서 끊고, 소제목은 다음 문제 단원 힌트로 써요
     let headY = null;
-    if (opts.wb && nx) { const hs = P.items.filter(it => it.y > c.y + c.h + 4 && it.y < nx.y - 3 && it.x >= left - 4 && it.x < left + 12 && /^\s*[A-Z](\s|$)/.test(it.s) && it.h >= 3);
+    const bodyH = (() => { const hs = P.items.map(it => it.h).sort((a, b) => a - b); return hs[hs.length >> 1] || 4; })();
+    if (opts.wb && nx) { const hs = P.items.filter(it => it.y > c.y + c.h + 4 && it.y < nx.y - 3 && it.x >= left - 4 && it.x < left + 12 && /^\s*[A-Z](\s|$)/.test(it.s) && it.h >= Math.max(3, bodyH * 1.25));
       if (hs.length) { headY = Math.min(...hs.map(it => it.y)); secOf.set(nx, headText(P, headY - 1, nx.y - 1, left, right)); } }
     if (opts.wb && !secOf.has(c) && !best.slice(0, i).some(d => d.p === c.p && colOf(d) === col)) {   // 단 맨 위 문제: 위쪽 소제목
-      const hs = P.items.filter(it => it.y < c.y - 3 && it.y > 8 && it.x >= left - 4 && it.x < left + 12 && /^\s*[A-Z](\s|$)/.test(it.s) && it.h >= 3);
+      const hs = P.items.filter(it => it.y < c.y - 3 && it.y > 8 && it.x >= left - 4 && it.x < left + 12 && /^\s*[A-Z](\s|$)/.test(it.s) && it.h >= Math.max(3, bodyH * 1.25));
       if (hs.length) secOf.set(c, headText(P, Math.min(...hs.map(it => it.y)) - 1, c.y - 1, left, right)); }
+    // 문제 뒤 공통 지문([010~011])·소단원 제목 띠(용존기체 같은 따로 떨어진 짧은 줄)는 이 문제 칸에서 빼요
+    { const endY = nx ? nx.y - 1 : P.hMm - 14, L = linesIn(P, left, right, c.y + c.h + 3, endY);
+      let cut = null;
+      const pm = L.find(x => PASS.test(x.t));
+      if (pm) { const m = x => x.t.match(PASS), [, a, b] = m(pm);
+        cut = pm.y; passages.push({ p: c.p, a: +a, b: +b, x: left, y: pm.y - 2, w: right - left, bottom: nx ? nx.y - 2.5 : P.hMm - 3, open: !nx }); }
+      if (opts.wb) L.forEach((x, k) => { if (cut != null && x.y >= cut) return;
+        const up = k ? x.y - L[k - 1].b : 99, dn = (L[k + 1]?.y ?? endY) - x.b;
+        if (x.t.length >= 2 && x.t.length <= 20 && !/[.?!)\]다]$/.test(x.t) && !/^[\d(①-⑩ㄱ-ㅎ<〈]/.test(x.t) && up >= x.h * 1.8 && dn >= x.h * 1.2) {
+          cut = Math.min(cut ?? x.y, x.y - 1); if (nx && !secOf.has(nx)) secOf.set(nx, x.t.slice(0, 80)); } });
+      if (cut != null) headY = Math.min(headY ?? cut, cut);
+      // 선지(①~⑤)·○× 소문항 줄보다 위에서는 절대 끊지 않아요(문제 칸에 선지까지)
+      const lastCh = [...L].reverse().find(x => /^[①-⑤]|^\(\s*\d\s*\)/.test(x.t) && (pm ? x.y < pm.y : true));
+      if (headY != null && lastCh && headY < lastCh.b + 1) headY = pm && pm.y > lastCh.b ? pm.y : null; }
     if (nx) bottom = (headY ?? nx.y) - 2.5;
+    else if (headY != null) bottom = headY - 2.5;
     else if (guessed) bottom = P.hMm - 3;   // 단 끝까지 잡고, 자를 때 아래 빈칸·쪽 번호를 그림으로 보고 잘라요
     else { const inCol = P.items.filter(it => it.y >= c.y && it.x >= left - 1 && it.x < right && !(it.y > P.hMm - 18 && it.s.trim().length <= 8));
       bottom = Math.min(P.hMm - 2, Math.max(c.y + c.h, ...inCol.map(it => it.y + it.h)) + 2); }
     const top = Math.max(0, c.y - 2);
-    return { p: c.p, n: c.n, kind, open: !nx && guessed, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h }, ...(c.level ? { level: c.level } : {}), ...(secOf.get(c) ? { section: secOf.get(c) } : {}) };
+    return { p: c.p, n: c.n, kind, open: !nx && guessed && headY == null, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h }, ...(c.level ? { level: c.level } : {}), ...(secOf.get(c) ? { section: secOf.get(c) } : {}) };
   });
+  // 공통 지문 칸을 묶인 문제마다 하나씩 붙여요(같은 번호 칸은 위에서부터 이어 붙여 한 문제 그림이 돼요)
+  const nums = new Set(out.map(b => b.n));
+  for (const g of passages) for (let n = g.a; n <= g.b && n - g.a < 10; n++) if (nums.has(n)) out.push({ p: g.p, n, kind, x: g.x, y: g.y, w: g.w, h: Math.max(6, g.bottom - g.y), passage: true, open: g.open });
+  return out;
 }
 /* 손으로 그린 칸: 왼쪽 위에 번호 글자가 있으면 그 자리를 기억 */
 function bankNumIn(P, b) {
