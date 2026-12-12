@@ -40,7 +40,7 @@ await t('로그인', async () => {
   assert.ifError(error);
 });
 await t('학생 40명 보임', async () => {
-  const { count, error } = await admin.from('students').select('*', { count: 'exact', head: true });
+  const { count, error } = await admin.from('students').select('*', { count: 'exact', head: true }).not('name', 'like', '%(연습)');   // 연습 학생(055) 빼고
   assert.ifError(error); assert.equal(count, 40);
 });
 await t('성적·출결 조인 조회', async () => {

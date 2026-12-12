@@ -276,3 +276,9 @@
 - 문제은행 views2.js: pickFor 다 맞은 학생 'challenge'(opt.chal), 다시 만들기 = update(체크 초기화) + 새 학생만 insert(예전 delete→insert는 토큰 섞인 insert가 null 토큰 오류 + 기존 노트 삭제 버그였음). 각 줄 푼 문제·맞음 표시.
 - 운영실 index.html: notePage 답 고르기(객관식 ①~, 단답 입력)·요약, reportPage #rp-note 버튼, 내보내기 오답노트 시트 푼/맞은 칸.
 - 검증: 로컬 Railway 구성 + Playwright(휴대폰 라이트·다크): 심화 3문제, 틀림→맞음 기록·새로고침 유지, 성적표 버튼 두 종류, 다시 만들기 토큰 유지, 문제은행 표 체크 표시. 서술형 답 입력은 화면만 확인(실제 서술형 문항 없음).
+
+## 운영실 전체 점검 (v0.1.86, DB 059, Claude 2026-12-12)
+- 방법: `railway/rehearsal/rehearse.sh`(docker)로 Railway와 같은 구성(Postgres·GoTrue·PostgREST·api)을 띄우면 001~최신 마이그레이션과 연습 반 데이터(055)가 들어가요. 화면은 index.html의 SUPABASE_URL만 localhost:18080으로 바꿔 서빙하고, Playwright에 가짜 `window.__TAURI__`를 넣어 로그인(관리자 01000000001). 바깥 주소(발송 서버 등)는 전부 막고 했어요. compose의 비밀번호가 24자 검사에 걸려 길게 바꿨어요.
+- 운영 API 오류 기록(Railway http 로그, 4xx 경로별)도 같이 봤어요: staff_payroll 404(12-11, 맥에서 11번), results HEAD 400(시험지 삭제 경고의 개수 세기 — results에 id 칸이 없음), 나머지는 옛 기록(must_change 404는 037 전, clinic_vote_links 400은 032 전).
+- 고친 것: 059 staff_payroll(012 그대로, 여러 번 실행 안전), 시험지 삭제 경고 개수(select round_id), 이름 동그라미 글자 괄호 빼기(initial), 미리보기 예시 링크 '…' 인코딩(linkTok), 주차 리포트 ?w '사진으로 다운로드'(weekShotCard, ?r·?m과 같은 shotFrame), 사진 그래프 첫 점 여백.
+- 써 보고 문제없던 것: 수업 관리 저장, 출결·숙제 저장, 반별 성적·회차 답 입력 화면, 학생 프로필, 리포트(반별·개별), ?w·?r·?m 화면과 사진 저장, 클리닉 목록, 메모 자동 저장, 할 일 창, 문제 보내기(받은 문제 저장), 튜토리얼 영상 카드 8개, 조교 계정 메뉴·내 급여 기록. 실제 문자·알림톡 발송, 설치 앱(Windows·맥), 실제 휴대폰 사진 저장은 안 했어요.

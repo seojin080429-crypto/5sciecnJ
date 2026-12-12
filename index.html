@@ -1356,7 +1356,7 @@ function showInitialPasswordGate(phone) {
   });
 }
 /* ===== 화면 틀 ===== */
-const initial = u => (u.name || '').trim().slice(-2) || '나';
+const initial = u => (u.name || '').replace(/\s*[(（][^)）]*[)）]\s*/g, '').trim().slice(-2) || '나';   // '강도윤(연습)' → '도윤'
 function shell() {
   app.innerHTML = `<header class="gnav"><button type="button" class="gnav-menu" id="nav-btn" aria-label="메뉴 열기">${ico('menu')}</button>
       <a class="gnav-brand" href="#home">${logoImg('5CIENCE 오준석T')}<b>운영실</b></a>
@@ -3197,7 +3197,7 @@ async function studentProfileView(main, sid) {
       return `<tr><td>${day(n.day)}</td><td>${clsTag(n.class_id)}</td><td class="sp-txt">${E(l?.learned || '') || '<span class="dim">-</span>'}</td><td class="sp-txt">${E(n.feedback) || '<span class="dim">-</span>'}</td><td class="sp-txt">${E(n.goal) || '<span class="dim">-</span>'}</td><td>${E(lessonGoalLabels[n.goal_status] || '')}</td><td><a class="btn sm" href="#lessons/${encodeURIComponent(n.class_id)}/${n.day}">수업</a></td></tr>`; });
 
     main.innerHTML = head + `<div class="stack sp">
-      <section class="card sp-top"><div class="sp-id"><div class="sp-av" aria-hidden="true">${E(s.name.slice(-2))}</div><div>
+      <section class="card sp-top"><div class="sp-id"><div class="sp-av" aria-hidden="true">${E(initial(s))}</div><div>
           <b class="sp-nm">${E(s.name)}${stPill(s)}</b>
           <div class="sp-meta"><span>${E(s.school || '학교 미등록')}</span><span>${E(s.grade || '학년 미등록')}</span><span>등록 <span class="num">${E(fmtDay(stDay(s)))}</span></span>${stMeta}</div>
           ${contact}${s.memo ? `<p class="help st-note" style="margin-top:6px"><b>특이사항</b> ${E(s.memo)}</p>` : ''}
@@ -3635,7 +3635,7 @@ async function testsView(main, editId, extra) {
       if (n) {
         const rr = await sb.from('rounds').select('id, round_no, held_on, class_id, classes(name)').eq('test_id', x.id).order('held_on');
         const rs = rr.data || [], ids = rs.map(y => y.id);
-        const cnt = ids.length ? await sb.from('results').select('id', { head: true, count: 'exact' }).in('round_id', ids) : { count: 0 };
+        const cnt = ids.length ? await sb.from('results').select('round_id', { head: true, count: 'exact' }).in('round_id', ids) : { count: 0 };
         const list = rs.map(y => `${y.classes?.name || y.class_id} ${y.round_no}회차${y.held_on ? ' (' + fmtDay(y.held_on) + ')' : ''}`).join(', ');
         text = `'${x.title}'로 본 회차 ${rs.length || n}개${list ? ' (' + list + ')' : ''}와 학생 답안·점수 ${cnt.count || 0}건이 같이 지워져요. 보낸 성적표 링크도 더 이상 열리지 않아요. 되돌릴 수 없어요. 지울까요?`;
       }
@@ -4810,12 +4810,13 @@ async function homeDashboard(el) {
 const REPORT_TOKEN = (new URLSearchParams(location.search).get('r') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
 /* 학부모에게 보내는 링크 주소: Railway 리포트 서버 (깃허브 주소가 보이지 않게) */
 const PUBLIC_BASE = 'https://5cience-report.up.railway.app/';
-const reportUrl = tok => PUBLIC_BASE + '?r=' + encodeURIComponent(tok);
+const linkTok = tok => tok === '…' ? tok : encodeURIComponent(tok);   // 미리보기 예시 '…'는 그대로 (%E2%80%A6로 보이지 않게)
+const reportUrl = tok => PUBLIC_BASE + '?r=' + linkTok(tok);
 const MONTH_TOKEN = (new URLSearchParams(location.search).get('m') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
-const monthUrl = tok => PUBLIC_BASE + '?m=' + encodeURIComponent(tok);
+const monthUrl = tok => PUBLIC_BASE + '?m=' + linkTok(tok);
 /* 주차별(수업별) 리포트 ?w=<token> (DB 056): 수업 종합 리포트·수업 리포트 버튼에 들어가요 */
 const WEEK_TOKEN = (new URLSearchParams(location.search).get('w') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
-const weekUrl = tok => PUBLIC_BASE + '?w=' + encodeURIComponent(tok);
+const weekUrl = tok => PUBLIC_BASE + '?w=' + linkTok(tok);
 const nextMonth = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 const prevMonth = ym => { let [y, m] = ym.split('-').map(Number); m--; if (m < 1) { m = 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; };
 /* 여러 줄 입력 창 (코멘트 등) */
@@ -5085,6 +5086,7 @@ async function weeklyPage(tok = WEEK_TOKEN, root = null) {
 
   app.innerHTML = `<div class="rp"><div class="rp-in">
     <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
+    <div class="rp-shot-bar"><button type="button" class="btn solid sm rp-shot">${ico('save')}사진으로 다운로드</button></div>
     <section class="card rp-hero">
       <p class="eyebrow">${esc(d.class || '')} · ${y}년 ${mo}월 ${dd}일(${wdOf(d.day)})</p>
       <h1 class="rp-title">${esc(d.student || '')}</h1>
@@ -5112,6 +5114,8 @@ async function weeklyPage(tok = WEEK_TOKEN, root = null) {
     ${card('클리닉', '지난 1주', clinic.length ? tbl(['날짜', '내용', '상태'], clinic.map(c => `<tr><td class="num">${md(c.day)} ${esc(c.time || '')}</td><td>${esc(c.title || '클리닉')}</td><td>${CL[c.status] || ''}</td></tr>`)) : '<p class="empty">지난 1주 클리닉 기록이 없어요.</p>')}
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
   </div></div>`;
+  /* 사진으로 다운로드 (카드형 한 장, ?r·?m과 같은 모양) */
+  app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => [weekShotCard({ d, wk, last, hwSum, norm, cNorm, md }), shotFile('weekly', d.day)]);
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
 }
 const REPORT_DEFAULT = { academy: '오준석 과학연구소', teacher: '오준석', contact: '', sms: '[{학원}] {이름} 학생의 {반} {회차}회차 성적표가 나왔어요.\n점수 {점수}점 (반 평균 {평균}점)\n자세히 보기: {링크}' };
@@ -5290,7 +5294,7 @@ function shotChart(pts, { max = 100 } = {}) {
   if (!vals.length) return '';
   let lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = Math.min(max, Math.ceil((Math.max(...vals) + 5) / 10) * 10);
   if (hi - lo < 20) { lo = Math.max(0, hi - 20); }
-  const xs = i => L + (W - L - R) * (n === 1 ? .5 : i / (n - 1)), ys = v => H - B - (H - T - B) * ((v - lo) / Math.max(1, hi - lo));
+  const P0 = 22, xs = i => L + P0 + (W - L - R - P0) * (n === 1 ? .5 : i / (n - 1)), ys = v => H - B - (H - T - B) * ((v - lo) / Math.max(1, hi - lo));
   const F = 'font-family="Pretendard Variable, Pretendard, sans-serif"';
   const line = (k, attr) => { const s = pts.map((p, i) => p[k] != null ? `${xs(i)},${ys(p[k])}` : null).filter(Boolean); return s.length > 1 ? `<polyline fill="none" points="${s.join(' ')}" ${attr}/>` : ''; };
   const mid = Math.round((lo + hi) / 2);
@@ -5502,6 +5506,32 @@ function reportShotMenu(btn, d) {
   });
   document.body.appendChild(v);
 }
+/* 주차 리포트 링크(?w) 사진: 그날 수업·출결·숙제·테스트·선생님 피드백 */
+function weekShotCard({ d, wk, last, hwSum, norm, cNorm, md }) {
+  const l = d.lesson || {}, note = d.note || {}, prev = d.prev_note, hw = d.homework || [], tests = d.tests || [], clinic = d.clinic || [];
+  const kpis = [['출결', d.attendance ? attLabel(d.attendance) : null, ''],
+    ['복습 TEST', !last ? null : last.absent ? '결시' : last.score == null ? null : fmtScore(+last.score), last && !last.absent && last.score != null ? `/${fmtScore(+last.full)}` : ''],
+    ['숙제 이행', hwSum, ''], ['반 석차', last?.rank || null, last?.rank ? `/${last.n}명` : '']];
+  const lessonRows = [['배운 내용', l.learned], ['다음 과제', l.next_task], ['공지', l.notice]].filter(([, v]) => String(v || '').trim());
+  const today = shotCard('오늘 수업', wk, lessonRows.length ? `<div class="shot-rows">${lessonRows.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(String(b).trim())}</span></div>`).join('')}</div>` : '<p class="shot-p">수업 기록이 아직 없어요.</p>');
+  const pts = tests.filter(t => norm(t) != null);
+  const trend = shotCard('최근 테스트 흐름', '100점 환산', pts.length >= 2 ? shotChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) }))) + shotLegend(last && last.avg != null ? `반 평균 ${last.avg}` : '')
+    : tests.length ? `<div class="shot-rows">${tests.slice().reverse().map(t => `<div><b>${md(t.held_on)}</b><span>${esc(t.title || '복습 테스트')} · ${t.absent ? '결시' : t.score == null ? '-' : fmtScore(+t.score) + '/' + fmtScore(+t.full) + '점'}</span></div>`).join('')}</div>` : '<p class="shot-p">아직 본 테스트가 없어요.</p>');
+  const GS = { done: ['완료', 'done', ''], partial: ['일부 완료', 'part', 'part'], pending: ['확인 전', '', 'no'] };
+  const fb = String(note.feedback || '').trim(), teacher = (d.academy || {}).teacher || '오준석';
+  const prevGoals = prev ? shotLines(prev.goal) : [], goals = shotLines(note.goal);   // 다음 과제는 '오늘 수업' 카드에 이미 있어요
+  const fbCard = fb || prevGoals.length || goals.length ? shotCard('선생님 피드백', '', `${fb ? `<p class="shot-p">${esc(fb)}</p>` : ''}
+    ${prevGoals.length ? `<p class="shot-dim" style="margin-top:${fb ? 12 : 0}px">지난 목표 (${md(prev.day)})</p><ul class="shot-chk">${prevGoals.slice(0, 4).map(g => { const s = GS[prev.goal_status] || GS.pending; return `<li class="${s[1]}"><span>${esc(g)}<span class="shot-pill ${s[2]}">${s[0]}</span></span></li>`; }).join('')}</ul>` : ''}
+    ${goals.length ? `<p class="shot-dim" style="margin-top:12px">다음 수업까지</p><ul class="shot-chk">${goals.slice(0, 5).map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+    ${fb ? `<div class="shot-sign"><span></span><b>${esc(teacher)}T</b></div>` : ''}`) : '';
+  const HWL = { good: '양호', poor: '미흡', missing: '미제출' };
+  const hwCard = hw.length ? shotCard('숙제 이행도', '', `<div class="shot-rows">${hw.map(h => `<div><b>${esc(HWL[hwSt(h)] || '-')}</b><span>${esc(h.title || '숙제')}</span></div>`).join('')}</div>`) : '';
+  const CL = { booked: '예약', attended: '참석', absent: '불참' };
+  const clCard = clinic.length ? shotCard('클리닉', '지난 1주', `<div class="shot-rows">${clinic.map(c => `<div><b>${md(c.day)}</b><span>${esc(c.title || '클리닉')} · ${CL[c.status] || ''}</span></div>`).join('')}</div>`) : '';
+  return shotFrame({ ac: d.academy, title: `${wk} 수업 리포트`, en: 'WEEKLY LESSON REPORT', date: shotDate(d.day), student: d.student,
+    sub: [d.grade, d.school, d.class].filter(Boolean).join(' · '), badge: wk, kpis,
+    body: `<div class="shot-grid"><div class="shot-col">${today}${trend}</div><div class="shot-col">${fbCard || shotCard('선생님 피드백', '', '<p class="shot-p">이번 수업 피드백은 아직 없어요.</p>')}${hwCard}${clCard}</div></div>` });
+}
 /* 월간 리포트 링크(?m) 사진 */
 function monthShotCard(m) {
   const { d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra } = m;
@@ -5574,7 +5604,7 @@ const NOTICE_TPL = [
     sections: v => [['결과 요약', v.summary], ['안내 사항', v.note], ['성적표 자세히 보기', v.링크], ['오답노트 (틀린 문제 다시 풀기)', v.오답노트]] },
 ];
 /* 문제은행에서 만든 오답노트 링크 (bank_notes, DB 048) */
-const noteUrl = tok => PUBLIC_BASE + '?n=' + encodeURIComponent(tok);
+const noteUrl = tok => PUBLIC_BASE + '?n=' + linkTok(tok);
 const _d = x => String(x ?? '').trim() || '-', _day = x => x ? fmtDay(x) : '-', _head = (v, t) => `[${v.지점}] [${v.수업명}] ${t}`;
 const comboScore = v => (!v.시험 ? '없음' : v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '없음') + (v.시험 && v.난이도 ? ` · 난이도 ${v.난이도}` : '');
 /* 복습 테스트 난이도: 선생님이 고른 값, 없으면 반 평균(100점 환산)으로 자동 판정 */

@@ -36,8 +36,8 @@ services:
     environment: &apienv
       PORT: "8080"
       DATABASE_URL: postgres://postgres:dstpw@dst-db:5432/railway
-      AUTHENTICATOR_PASSWORD: authpw
-      AUTH_DB_PASSWORD: gotruepw
+      AUTHENTICATOR_PASSWORD: rehearsal-authenticator-pw-0123456789
+      AUTH_DB_PASSWORD: rehearsal-gotrue-pw-0123456789
       MIGRATIONS_BASELINE: "018"
       JWT_SECRET: *jwt
       AUTH_URL: http://dst-auth:9999
@@ -59,7 +59,7 @@ services:
       PORT: "9999"
       API_EXTERNAL_URL: http://localhost:18080/auth/v1
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:gotruepw@dst-db:5432/railway?search_path=auth
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:rehearsal-gotrue-pw-0123456789@dst-db:5432/railway?search_path=auth
       GOTRUE_SITE_URL: http://localhost
       GOTRUE_JWT_SECRET: *jwt
       GOTRUE_JWT_EXP: "3600"
@@ -73,7 +73,7 @@ services:
   dst-rest:
     image: postgrest/postgrest:v14.1
     environment:
-      PGRST_DB_URI: postgres://authenticator:authpw@dst-db:5432/railway
+      PGRST_DB_URI: postgres://authenticator:rehearsal-authenticator-pw-0123456789@dst-db:5432/railway
       PGRST_DB_SCHEMAS: public
       PGRST_DB_ANON_ROLE: anon
       PGRST_JWT_SECRET: *jwt
