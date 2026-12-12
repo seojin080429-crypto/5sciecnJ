@@ -417,6 +417,8 @@ VIEWS.settings = async main => {
         <div class="f"><span>검수 담당 (둘 다 지적 = 빨강)</span><div class="bar">${['codex', 'claude', 'gemini'].map(id => `<label class="chk"><input type="checkbox" data-rev="${id}"${PREF.reviewers.includes(id) ? ' checked' : ''}> ${AI_NAME[id]}</label>`).join('')}</div></div>
         <label class="f">그림 다시 그리기 담당<select id="drawer">${['gemini', 'claude', 'codex'].map(id => `<option value="${id}"${PREF.drawer === id ? ' selected' : ''}>${AI_NAME[id]}</option>`).join('')}</select></label>
         <label class="chk" style="align-self:end"><input type="checkbox" id="redraw"${PREF.redraw ? ' checked' : ''}> 타이핑할 때 그림도 자동으로 다시 그리기</label></div>
+      <label class="chk" style="margin-top:12px"><input type="checkbox" id="lid"${PREF.lid !== false ? ' checked' : ''}> 타이핑하는 동안 노트북 덮개를 닫아도 계속하기</label>
+      <p class="cap dim">타이핑 중에는 PC가 잠들지 않아요(화면은 꺼져도 돼요). 이 칸을 켜면 덮개를 닫아도 계속해요. 윈도는 전원을 연결했을 때만, 맥은 작업을 시작할 때 암호를 한 번 물어요. 다 끝나면 원래 설정으로 돌아가요. 가방 안처럼 막힌 곳에 넣으면 뜨거워질 수 있어요. 컴퓨터를 아예 끄거나 프로그램을 닫으면 멈추고, 다음에 켜면 남은 문제를 이어서 해요.</p>
       <p class="cap dim" style="margin-top:8px">그림은 AI가 보고 선·글자로 다시 그려요(로고·워터마크 빼고). 사진 같은 그림은 원본을 그대로 쓰고, 문제마다 원본과 다시 그린 그림 중 고를 수 있어요. API 키는 필요 없어요.</p>
       <div class="bar" style="margin-top:12px"><button class="btn" id="redetect">다시 찾기</button><button class="btn" id="test">시험 실행</button><span class="msg" id="tm"></span></div>` : '<p class="dim">설치형 프로그램에서만 쓸 수 있어요.</p>'}</div>
     ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제를 내 Drive에 올려요. 문제 한글 파일은 '5CIENCE 문제은행/한글/문제/구분/과목', 해설 한글 파일(<코드>_해설.hwpx)은 '…/한글/해설/구분/과목', 문제·해설 그림(JPG)은 '5CIENCE 문제은행/그림/구분/과목'에 나눠 둬요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
@@ -427,7 +429,7 @@ VIEWS.settings = async main => {
     if (m != null) { let v = e.target.value; if (v === '__custom') { v = await dialog({ title: `${AI_NAME[m]} 모델 이름`, text: '목록에 없는 모델 이름을 적어요. 비우면 기본 모델을 써요.', input: { label: '모델 이름', value: PREF.models[m] || '' }, ok: '저장' }); if (v == null) { route(); return; } }
       PREF.models[m] = String(v).trim(); savePref(); if (e.target.value === '__custom') route(); }
     if (e.target.dataset.rev) { PREF.reviewers = $$('[data-rev]').filter(c => c.checked).map(c => c.dataset.rev); savePref(); }
-    if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'drawer') { PREF.drawer = e.target.value; savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } });
+    if (e.target.id === 'typist') { PREF.typist = e.target.value; savePref(); } if (e.target.id === 'drawer') { PREF.drawer = e.target.value; savePref(); } if (e.target.id === 'redraw') { PREF.redraw = e.target.checked; savePref(); } if (e.target.id === 'lid') { PREF.lid = e.target.checked; savePref(); } });
   $('#th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; PREF.theme = b.dataset.t; savePref(); applyTheme(); $$('#th button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#redetect')?.addEventListener('click', () => { aiLoginReset(); for (const k of Object.keys(AI_QUOTA)) delete AI_QUOTA[k]; localStorage.removeItem(QUOTA_KEY); route(); });
   $('#test')?.addEventListener('click', async () => { const tm = $('#tm'); tm.className = 'msg'; const out = [];

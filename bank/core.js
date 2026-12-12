@@ -20,7 +20,7 @@ const b64 = {
 const dataUrlParts = u => { const m = /^data:([^;]+);base64,(.*)$/.exec(u || ''); return m ? { mime: m[1], data: m[2] } : null; };
 const fmtDate = s => { if (!s) return ''; const d = new Date(s); return `${d.getFullYear() % 100}.${d.getMonth() + 1}.${d.getDate()}`; };
 const PREF_KEY = '5cience-bank-pref';
-const PREF = Object.assign({ theme: 'auto', typist: 'gemini', reviewers: ['codex', 'claude'], models: {}, drawer: 'gemini', redraw: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
+const PREF = Object.assign({ theme: 'auto', typist: 'gemini', reviewers: ['codex', 'claude'], models: {}, drawer: 'gemini', redraw: true, lid: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
 const savePref = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF)); } catch {} };
 function applyTheme() {
   const dark = PREF.theme === 'dark' || (PREF.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -176,7 +176,7 @@ function shell() {
   window.ProblemReport?.setup({ app: 'bank', sb, toast, version: () => BANK_VERSION });
   $('#report').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요.');
   $('#theme').onclick = e => { PREF.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; savePref(); applyTheme(); e.target.textContent = PREF.theme === 'dark' ? '밝게' : '어둡게'; };
-  route(); checkUpdate(); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
+  route(); checkUpdate(); setTimeout(() => resumeTyping().catch(e => console.warn('이어하기 실패', e)), 3000); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
 }
 function drawNav(k) {
   let g = null, h = '';

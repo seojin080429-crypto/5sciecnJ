@@ -11,6 +11,7 @@ mod drive;
 #[path = "../../../desktop/src-tauri/src/extract.rs"]
 mod extract;
 mod ai;
+mod awake;
 
 use drive::{Drive, DriveError, DriveStatus, Endpoints, GoogleClient};
 use serde::Serialize;
@@ -198,7 +199,10 @@ fn main() {
             ai_models,
             app_update_check,
             app_update_install,
-            app_version
+            app_version,
+            awake::keep_awake,
+            awake::lid_restore,
+            awake::lid_saved
         ])
         .run(tauri::generate_context!())
         .expect("error while running 5CIENCE 문제은행");

@@ -2,7 +2,7 @@
 'use strict';
 const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by';
 const catTag = c => `<span class="tag ${esc(c)}">${esc(CAT[c] || c)}</span>`;
-const revTag = r => !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
+const revTag = r => r?.pending ? `<span class="tag" title="${esc(r.pending.error || '')}">${(r.pending.tries || 0) >= 3 ? '타이핑 실패 · 다시 타이핑' : '타이핑 기다림'}</span>` : !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
 
 /* ---------- 저장 공통 ---------- */
 /* 문제 저장: 새 문제면 insert(코드는 서버가 붙임), done이면 한글 파일도 만들어 저장 */
@@ -339,31 +339,116 @@ function drawJob() {
   const card = el.closest('.card'); if (card) card.hidden = !JOBS.length;
   el.innerHTML = JOBS.map((j, i) => { const done = jobDone(j), err = j.items.filter(x => x.st === 'err').length, open = JOB_OPEN.has(j.id);
     return `<div class="job"><div class="bar" data-job="${j.id}"><span class="dot ${j.running ? '' : err ? 'off' : 'on'}"></span><b>${i + 1}. ${esc(j.title)}</b><span class="dim cap">${done}/${j.items.length}${err ? ` · 실패 ${err}` : ''} · ${j.running ? '진행 중' : '끝'}</span><span class="sp"></span><button type="button" class="btn sm">${open ? '접기' : '보기'}</button></div>
-      ${open ? `<div class="steps">${j.items.map(x => `<div class="s"><span class="dot ${x.st === 'done' ? 'on' : x.st === 'err' ? 'off' : ''}"></span><b>${x.n}번</b> <span class="dim">${esc(x.msg || '')}</span>${x.id ? ` <a href="#q/${x.id}">열기</a>` : ''}</div>`).join('')}</div>` : ''}</div>`; }).join('');
+      ${open ? `<div class="steps">${j.items.map(x => `<div class="s"><span class="dot ${x.st === 'done' ? 'on' : x.st === 'err' ? 'off' : ''}"></span><b>${x.n}번</b> <span class="dim">${esc(x.msg || '')}</span>${x.id && x.st !== 'wait' ? ` <a href="#q/${x.id}">열기</a>` : ''}</div>`).join('')}</div>` : ''}</div>`; }).join('');
+}
+/* ---------- 타이핑 중 잠자기 막기 (정서진 12-13: 걸어 두고 노트북 닫기) ---------- */
+/* 작업이 하나라도 돌면 PC가 잠들지 않게 하고(화면은 꺼져도 돼요), 설정 '덮개 닫아도 계속'이면 덮개를 닫아도 돌아요.
+   다 끝나면 원래대로 돌려요. 윈도 덮개 설정 원래 값은 저장해 두었다가, 프로그램이 갑자기 꺼졌으면 다음에 켤 때 되돌려요. */
+const AWAKE = { n: 0 }, LID_KEY = '5cience-bank-lid-old';
+async function awakeHold() {
+  if (!DESK) return () => {};
+  if (AWAKE.n++ === 0) {
+    try { const note = await invoke('keep_awake', { on: true, lid: PREF.lid !== false }); if (note) toast(note, 7000);
+      const old = await invoke('lid_saved'); if (old != null) localStorage.setItem(LID_KEY, String(old)); } catch (e) { console.warn('잠자기 막기 실패', e); }
+  }
+  let done = false;
+  return async () => { if (done) return; done = true;
+    if (--AWAKE.n === 0) { try { const note = await invoke('keep_awake', { on: false, lid: false }); if (note) toast(note, 7000); else localStorage.removeItem(LID_KEY); } catch (e) { console.warn(e); } } };
+}
+async function lidRestoreOnBoot() {
+  const v = localStorage.getItem(LID_KEY); if (!DESK || v == null || AWAKE.n) return;
+  try { await invoke('lid_restore', { old: +v }); localStorage.removeItem(LID_KEY); } catch (e) { console.warn('덮개 설정 되돌리기 실패', e); }
+}
+
+/* ---------- 끊겨도 이어서 타이핑 ---------- */
+/* 타이핑을 시작하면 먼저 모든 문제를 '확인 전'으로 저장해 두고(review.pending), 한 문제씩 타이핑해 채워요.
+   PC가 꺼지거나 프로그램이 닫혀 중간에 멈추면, 다음에 이 PC에서 켤 때 남은 문제를 저장된 그림으로 이어서 타이핑해요.
+   (같은 계정을 두 PC에서 쓰면 서로 겹치지 않게, 시작한 PC에서만 이어서 해요.) */
+const PC_KEY = '5cience-bank-pc';
+const PC_ID = (() => { let v = localStorage.getItem(PC_KEY); if (!v) { v = Math.random().toString(36).slice(2, 10); try { localStorage.setItem(PC_KEY, v); } catch {} } return v; })();
+const TRY_MAX = 3;
+function newJob(title, list) {
+  const job = { id: ++JOB_SEQ, title, running: true, items: list.map(n => ({ n, st: 'wait', msg: '기다리는 중' })) };
+  JOBS.push(job); JOB_OPEN.clear(); JOB_OPEN.add(job.id); drawJob(); return job;
+}
+const doneMsg = (q, r) => `${q.code} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
+async function pendFail(id, pend, e) {
+  const p = { ...pend, tries: (pend.tries || 0) + 1, error: String(e.message || e).slice(0, 200) };
+  await sb.from('bank_questions').update({ review: { level: 'none', pending: p } }).eq('id', id);
+  return p.tries < TRY_MAX ? ' (다음에 켜면 다시 해요)' : '';
 }
 async function runTyping(m) {
-  const job = { id: ++JOB_SEQ, title: m.source + (m.page ? ` ${m.page}쪽` : ''), running: true, items: m.list.map(it => ({ n: it.n, st: 'wait', msg: '기다리는 중' })) };
-  JOBS.push(job); JOB_OPEN.clear(); JOB_OPEN.add(job.id);
-  drawJob();
-  const one = async (it, j) => {
-    const row = job.items[j];
-    await slotTake();
-    try {
-      row.st = 'run'; row.msg = '문제 그림 만드는 중'; drawJob();
-      const { im, sim, blue } = await itemImages(m, it), hint = boxHint(it);
-      const r = await aiTypeOne({ qCanvas: im.canvas, sCanvas: sim?.canvas || null, pxmm: im.canvas.width / im.w, subject: m.subject, wb: m.sk === 'workbook', blue, hint, onStep: t => { row.msg = t; drawJob(); } });
-      row.msg = '저장 중'; drawJob();
-      const q = await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null,
-        body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' });
-      row.st = 'done'; row.id = q.id; row.msg = `${q.code} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
-    } catch (e) { row.st = 'err'; row.msg = '실패: ' + (e.message || e); }
-    finally { slotGive(); }
-    drawJob(); refreshBadge();
-  };
-  // 모든 작업을 합쳐 동시에 2문제씩 (AI 프로그램이 너무 많이 돌지 않게)
-  await Promise.all(m.list.map((it, j) => one(it, j)));
-  job.running = false; drawJob();
+  const job = newJob(m.source + (m.page ? ` ${m.page}쪽` : ''), m.list.map(it => it.n));
+  const release = await awakeHold();
+  try {
+    // 1단계: 모든 문제를 먼저 저장(이어하기 준비). 그림은 그때그때 만들고 버려요(메모리 아끼기)
+    for (let j = 0; j < m.list.length; j++) { const it = m.list[j], row = job.items[j];
+      row.msg = '저장 중(이어하기 준비)'; drawJob();
+      try { const { im, sim, blue } = await itemImages(m, it), hint = boxHint(it);
+        const q = await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null,
+          body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', kind: 'mc', ...(hint.level ? { difficulty: hint.level } : {}),
+          review: { level: 'none', pending: { pc: PC_ID, wb: m.sk === 'workbook', blue, hint, tries: 0, at: new Date().toISOString() } } });
+        row.id = q.id; row.code = q.code; row.msg = '기다리는 중';
+      } catch (e) { row.st = 'err'; row.msg = '저장 실패: ' + (e.message || e); }
+      drawJob();
+    }
+    refreshBadge();
+    // 2단계: 타이핑. 모든 작업을 합쳐 동시에 2문제씩 (AI 프로그램이 너무 많이 돌지 않게)
+    const one = async (it, j) => {
+      const row = job.items[j]; if (!row.id) return;
+      await slotTake();
+      const pend = { pc: PC_ID, wb: m.sk === 'workbook', tries: 0 };
+      try {
+        row.st = 'run'; row.msg = '문제 그림 만드는 중'; drawJob();
+        const { im, sim, blue } = await itemImages(m, it), hint = boxHint(it); Object.assign(pend, { blue, hint });
+        const r = await aiTypeOne({ qCanvas: im.canvas, sCanvas: sim?.canvas || null, pxmm: im.canvas.width / im.w, subject: m.subject, wb: pend.wb, blue, hint, onStep: t => { row.msg = t; drawJob(); } });
+        row.msg = '저장 중'; drawJob();
+        const q = await saveQuestion({ typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' }, { id: row.id });
+        row.st = 'done'; row.msg = doneMsg(q, r);
+      } catch (e) { row.st = 'err'; let more = ''; try { more = await pendFail(row.id, pend, e); } catch {} row.msg = '실패: ' + (e.message || e) + more; }
+      finally { slotGive(); }
+      drawJob(); refreshBadge();
+    };
+    await Promise.all(m.list.map((it, j) => one(it, j)));
+  } finally { job.running = false; drawJob(); release(); }
   toast(`${JOBS.indexOf(job) + 1}번 작업(${job.title}) 타이핑 끝: ${jobDone(job)}/${job.items.length}문제. '확인 기다리는 문제'에서 확인해 주세요.`, 6000);
+}
+/* 프로그램을 켤 때 한 번: 이 PC에서 하다 멈춘 타이핑을 이어서 해요 */
+let RESUMED = false;
+async function resumeTyping() {
+  if (RESUMED || !DESK || !ME) return; RESUMED = true;
+  await lidRestoreOnBoot();
+  const r = await sb.from('bank_questions').select('id, code, subject, source, book_page, source_q, img, sol_img, w_mm, review').eq('status', 'draft').eq('created_by', ME.id).is('typed', null).order('created_at').limit(2000);
+  if (r.error) { console.warn('이어하기 확인 실패', r.error); return; }
+  const L = (r.data || []).filter(q => q.review?.pending?.pc === PC_ID && (q.review.pending.tries || 0) < TRY_MAX && q.img);
+  if (!L.length) return;
+  await aiDetect(true);
+  if (!['gemini', 'codex', 'claude'].some(aiHas)) return toast(`멈춘 타이핑 ${L.length}문제가 있지만 AI 프로그램을 찾지 못했어요. 설정을 확인해 주세요.`, 8000);
+  // 출처(+쪽)별로 작업을 나눠 '작업 목록'에 보여요
+  const groups = new Map(); for (const q of L) { const k = (q.source || '출처 없음') + (q.book_page ? ` ${q.book_page}쪽` : ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(q); }
+  toast(`멈췄던 타이핑 ${L.length}문제를 이어서 해요. 'PDF로 문제 올리기'의 작업 목록에서 볼 수 있어요.`, 8000);
+  for (const [title, qs] of groups) resumeJob('이어서 · ' + title, qs);
+}
+async function resumeJob(title, qs) {
+  const job = newJob(title, qs.map(q => q.source_q || q.code));
+  const release = await awakeHold();
+  try {
+    await Promise.all(qs.map(async (q, j) => {
+      const row = job.items[j]; row.id = q.id; const pend = q.review.pending;
+      await slotTake();
+      try {
+        row.st = 'run'; row.msg = '저장된 그림 여는 중'; drawJob();
+        const qc = await urlToCanvas(q.img), sc = q.sol_img ? await urlToCanvas(q.sol_img) : null;
+        const r = await aiTypeOne({ qCanvas: qc, sCanvas: sc, pxmm: qc.width / (q.w_mm || 100), subject: q.subject, wb: !!pend.wb, blue: !!pend.blue, hint: pend.hint || null, onStep: t => { row.msg = t; drawJob(); } });
+        row.msg = '저장 중'; drawJob();
+        const nq = await saveQuestion({ typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' }, { id: q.id });
+        row.st = 'done'; row.msg = doneMsg(nq, r);
+      } catch (e) { row.st = 'err'; let more = ''; try { more = await pendFail(q.id, pend, e); } catch {} row.msg = '실패: ' + (e.message || e) + more; }
+      finally { slotGive(); }
+      drawJob(); refreshBadge();
+    }));
+  } finally { job.running = false; drawJob(); release(); }
+  toast(`이어서 한 타이핑(${title.replace('이어서 · ', '')}) 끝: ${jobDone(job)}/${job.items.length}문제.`, 6000);
 }
 
 /* ---------- 확인 기다리는 문제 ---------- */
