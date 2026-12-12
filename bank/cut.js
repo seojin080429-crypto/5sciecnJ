@@ -80,12 +80,16 @@ function bankDetect(pages, kind, opts = {}) {
       const join = pr && Math.abs(pr.y - it.y) < 1.2 && it.x - (pr.x + pr.w) < it.h * .15; return acc + (k && !join ? ' ' : '') + t; }, '').replace(/\s+/g, ' ').trim().slice(0, 80);
   // 줄 묶기: 같은 높이 글자들을 한 줄로 {y, h, b(아래), x0, t}
   const linesIn = (P, l, r, y0, y1) => { const L = [];
-    for (const it of P.items.filter(it => it.x >= l - 4 && it.x < r && it.y > y0 && it.y < y1).sort((a, b) => a.y - b.y || a.x - b.x)) {
-      const ln = L.find(x => Math.abs(x.y - it.y) < 1.2); if (ln) { ln.t += (it.x - ln.r > it.h * .15 ? ' ' : '') + it.s.trim(); ln.r = Math.max(ln.r, it.x + it.w); ln.h = Math.max(ln.h, it.h); ln.x0 = Math.min(ln.x0, it.x); }
-      else L.push({ y: it.y, h: it.h, x0: it.x, r: it.x + it.w, t: it.s.trim() }); }
+    for (const it of P.items.filter(it => it.x >= l - 4 && it.x < r && it.y > y0 && it.y < y1 && it.s.trim()).sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const ln = L.find(x => Math.abs(x.y - it.y) < 1.2); if (ln) { ln.its.push(it); ln.h = Math.max(ln.h, it.h); ln.y = Math.min(ln.y, it.y); }
+      else L.push({ y: it.y, h: it.h, its: [it] }); }
+    // 글은 왼쪽부터 이어 붙여요(같은 줄 오른쪽 그래프 눈금 글자가 앞에 끼지 않게)
+    L.forEach(ln => { ln.its.sort((a, b) => a.x - b.x); ln.x0 = ln.its[0].x; ln.t = ''; ln.r = ln.x0;
+      for (const it of ln.its) { ln.t += (ln.t && it.x - ln.r > it.h * .15 ? ' ' : '') + it.s.trim(); ln.r = Math.max(ln.r, it.x + it.w); } });
     L.sort((a, b) => a.y - b.y); L.forEach(x => { x.b = x.y + x.h; }); return L; };
   // 공통 지문 표시: [010~011], [10~11]
-  const PASS = /^\[\s*(\d{1,3})\s*[~∼\-–]\s*(\d{1,3})\s*\]/;
+  const PASS = /^[\[［【(]?\s*(\d{1,3})\s*[~∼～〜\-–—−]\s*(\d{1,3})\s*[\]］】)]/;
+  const passOf = t => { const m = String(t).replace(/\s+/g, '').match(PASS); return m && +m[2] > +m[1] && +m[2] - +m[1] < 10 ? [+m[1], +m[2]] : null; };
   const passages = [];
   const out = best.map((c, i) => {
     const P = pages[c.p], col = colOf(c), mid = twoCol ? midX(c.p) : P.wMm;
@@ -116,13 +120,16 @@ function bankDetect(pages, kind, opts = {}) {
     // 문제 뒤 공통 지문([010~011])·소단원 제목 띠(용존기체 같은 따로 떨어진 짧은 줄)는 이 문제 칸에서 빼요
     { const endY = nx ? nx.y - 1 : P.hMm - 14, L = linesIn(P, left, right, c.y + c.h + 3, endY);
       let cut = null;
-      const pm = L.find(x => PASS.test(x.t));
-      if (pm) { const m = x => x.t.match(PASS), [, a, b] = m(pm);
-        cut = pm.y; passages.push({ p: c.p, a: +a, b: +b, x: left, y: pm.y - 2, w: right - left, bottom: nx ? nx.y - 2.5 : P.hMm - 3, open: !nx }); }
+      const pm = L.find(x => passOf(x.t));
+      if (pm) { const [a, b] = passOf(pm.t);
+        cut = pm.y; passages.push({ p: c.p, a, b, x: left, y: pm.y - 2, w: right - left, bottom: nx ? nx.y - 2.5 : P.hMm - 3, open: !nx }); }
       if (opts.wb) L.forEach((x, k) => { if (cut != null && x.y >= cut) return;
         const up = k ? x.y - L[k - 1].b : 99, dn = (L[k + 1]?.y ?? endY) - x.b;
         if (x.t.length >= 2 && x.t.length <= 20 && !/[.?!)\]다]$/.test(x.t) && !/^[\d(①-⑩ㄱ-ㅎ<〈]/.test(x.t) && up >= x.h * 1.8 && dn >= x.h * 1.2) {
           cut = Math.min(cut ?? x.y, x.y - 1); if (nx && !secOf.has(nx)) secOf.set(nx, x.t.slice(0, 80)); } });
+      // 소제목 띠 아래에 다음 문제 번호 전까지 글·그림이 있는데 [010~011] 표시를 못 읽었으면: 다음 문제의 지문으로 붙여요
+      if (opts.wb && !pm && cut != null && nx && nx.p === c.p) { const hl = L.find(x => x.y - 1 === cut), rest = hl ? L.filter(x => x.y > hl.b + .5) : [];
+        if (rest.length) passages.push({ p: c.p, a: nx.n, b: nx.n, x: left, y: rest[0].y - 2, w: right - left, bottom: nx.y - 2.5, open: false }); }
       if (cut != null) headY = Math.min(headY ?? cut, cut);
       // 선지(①~⑤)·○× 소문항 줄보다 위에서는 절대 끊지 않아요(문제 칸에 선지까지)
       const lastCh = [...L].reverse().find(x => /^[①-⑤]|^\(\s*\d\s*\)/.test(x.t) && (pm ? x.y < pm.y : true));
@@ -137,7 +144,7 @@ function bankDetect(pages, kind, opts = {}) {
   });
   // 공통 지문 칸을 묶인 문제마다 하나씩 붙여요(같은 번호 칸은 위에서부터 이어 붙여 한 문제 그림이 돼요)
   const nums = new Set(out.map(b => b.n));
-  for (const g of passages) for (let n = g.a; n <= g.b && n - g.a < 10; n++) if (nums.has(n)) out.push({ p: g.p, n, kind, x: g.x, y: g.y, w: g.w, h: Math.max(6, g.bottom - g.y), passage: true, open: g.open });
+  for (const g of passages) for (let n = g.a; n <= g.b && n - g.a < 10; n++) if (nums.has(n)) out.push({ p: g.p, n, kind, x: g.x, y: g.y, w: g.w, h: Math.max(6, g.bottom - g.y), passage: true, pa: g.a, pb: g.b, first: n === g.a || !nums.has(n - 1), open: g.open });
   return out;
 }
 /* 손으로 그린 칸: 왼쪽 위에 번호 글자가 있으면 그 자리를 기억 */
@@ -228,7 +235,7 @@ function cutter(el, onChange) {
   }
   function drawBoxes(p) {
     const P = S.pages[p], ov = el.querySelector(`[data-p="${p}"] .ov`); if (!ov) return;
-    ov.innerHTML = S.boxes.filter(b => b.p === p).map(b => `<div class="bx ${b.kind}${b.id === S.sel ? ' on' : ''}" data-id="${b.id}" style="left:${pct(b.x, P.wMm)};top:${pct(b.y, P.hMm)};width:${pct(b.w, P.wMm)};height:${pct(b.h, P.hMm)}"><span class="lb">${b.kind === 's' ? '해설 ' : ''}${b.n}</span>${b.id === S.sel ? ['nw', 'ne', 'sw', 'se'].map(h => `<i class="${h}" data-h="${h}"></i>`).join('') : ''}</div>`).join('');
+    ov.innerHTML = S.boxes.filter(b => b.p === p).map(b => `<div class="bx ${b.kind}${b.passage ? ' pass' : ''}${b.id === S.sel ? ' on' : ''}" data-id="${b.id}" style="left:${pct(b.x, P.wMm)};top:${pct(b.y, P.hMm)};width:${pct(b.w, P.wMm)};height:${pct(b.h, P.hMm)}"><span class="lb"${b.passage && !b.first ? ' hidden' : ''}>${b.kind === 's' ? '해설 ' : ''}${b.passage ? `공통 지문 → ${b.pa === b.pb ? b.n : `${b.pa}~${b.pb}`}번에 붙여요` : b.n}</span>${b.id === S.sel ? ['nw', 'ne', 'sw', 'se'].map(h => `<i class="${h}" data-h="${h}"></i>`).join('') : ''}</div>`).join('');
   }
   const drawAll = () => { S.pages.forEach((_, p) => drawBoxes(p)); onChange && onChange(); };
   el.addEventListener('pointerdown', e => {

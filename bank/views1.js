@@ -145,7 +145,7 @@ VIEWS.add = async main => {
       <div class="bar"><div class="seg" id="mode"><button data-m="q" class="on">문제 칸</button><button data-m="s">해설 칸</button></div><span class="sp"></span><button class="btn sm" id="pick2">다른 파일</button></div>
       <p class="cap dim" id="wbtip" style="margin:8px 0" hidden>문제집은 001·002 같은 번호로 칸을 잡아요. 해설판의 파란 글씨(정답 ✓·○×·해설)는 문제 그림에서 지우고 정답·해설로 옮겨요. 소제목은 단원, 하·중·상은 난이도로 넣어요.</p>
       <p class="cap dim" style="margin:8px 0">빈 곳을 끌면 새 칸, 칸을 끌면 옮기기, 모서리로 크기 조절, Delete로 지우기. 해설 칸은 같은 번호 문제에 붙어요.</p>
-      <div class="bar"><button class="btn sm" id="auto">번호로 칸 다시 찾기</button><button class="btn sm" id="clr">칸 모두 지우기</button><button class="btn sm" id="aibox" title="칸을 고르면 그 쪽만, 아니면 모든 쪽">AI로 칸 찾기</button></div>
+      <div class="bar"><button class="btn sm" id="auto">번호로 칸 다시 찾기</button><button class="btn sm" id="clr">칸 모두 지우기</button><button class="btn sm" id="aibox" title="칸을 고르면 그 쪽만, 아니면 모든 쪽">AI로 칸 찾기</button><button class="btn sm danger" id="aistop" hidden>취소</button></div>
     </div>
     <form class="card" style="padding:16px" id="meta" novalidate><div class="grid" style="gap:10px">
       <div class="f"><span>구분</span><div class="seg" id="cat"><button type="button" data-c="private" class="on">사설</button><button type="button" data-c="own">선생님 자체</button></div></div>
@@ -197,21 +197,25 @@ VIEWS.add = async main => {
     if (!DESK) return toast('설치형 프로그램에서만 돼요.');
     await aiDetect(); if (!aiBoxTool()) return alertBox('AI 프로그램이 없어요', '설정에서 Gemini·Claude·Codex 중 하나를 설치하고 로그인해 주세요.');
     const selB = C.S.boxes.find(b => b.id === C.S.sel), pages = selB ? [selB.p] : C.S.pages.map((_, i) => i);
-    const b = $('#aibox'); b.disabled = true; let k = 0, got = 0;
+    const b = $('#aibox'), st = $('#aistop'); b.disabled = true; let k = 0, got = 0, stopped = false, stopIt;
+    // 취소: 지금 쪽을 기다리지 않고 바로 멈춰요. 이미 찾은 쪽의 칸은 그대로 남겨요
+    const stopP = new Promise(r => { stopIt = r; });
+    st.hidden = false; st.disabled = false; st.onclick = () => { stopped = true; st.disabled = true; stopIt(null); };
     try {
-      for (const p of pages) { b.textContent = `AI가 칸 찾는 중… ${++k}/${pages.length}쪽`;
-        const found = await aiFindBoxes(C.S.pages[p], p, sk === 'workbook');
+      for (const p of pages) { if (stopped) break; b.textContent = `AI가 칸 찾는 중… ${++k}/${pages.length}쪽`;
+        const found = await Promise.race([aiFindBoxes(C.S.pages[p], p, sk === 'workbook').catch(e => { if (stopped) return null; throw e; }), stopP]);
+        if (stopped || !found) break;
         if (!found.length) continue;
         C.S.boxes = C.S.boxes.filter(x => !(x.p === p && x.kind === 'q')).concat(found.map(x => ({ ...x, kind: 'q', id: ++C.S.seq }))); got += found.length; C.redraw(); }
-      msg.className = 'msg'; msg.textContent = got ? `AI가 칸 ${got}개를 잡았어요. 맞는지 확인해 주세요.` : 'AI가 칸을 찾지 못했어요. 칸을 직접 그려 주세요.';
+      msg.className = 'msg'; msg.textContent = stopped ? `취소했어요. ${k - 1}쪽까지 찾은 칸 ${got}개는 남겨 뒀어요.` : got ? `AI가 칸 ${got}개를 잡았어요. 맞는지 확인해 주세요.` : 'AI가 칸을 찾지 못했어요. 칸을 직접 그려 주세요.';
     } catch (e) { toast(String(e.message || e), 6000); }
-    b.disabled = false; b.textContent = 'AI로 칸 찾기';
+    b.disabled = false; b.textContent = 'AI로 칸 찾기'; st.hidden = true;
   };
   $('#clr').onclick = () => C.clear();
   function drawRows() {
     const qg = C.groups('q'), sg = C.groups('s');
     $('#cnt').textContent = qg.size ? `문제 ${qg.size}개${sg.size ? ` · 해설 ${sg.size}개` : ''}` : '';
-    $('#rows').innerHTML = [...C.S.boxes].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'q' ? -1 : 1) || a.n - b.n).map(b => `<div class="r${b.id === C.S.sel ? ' on' : ''}" data-id="${b.id}"><span class="tag ${b.kind === 's' ? 'variant' : 'private'}">${b.kind === 's' ? '해설' : '문제'}</span><input type="number" min="1" max="200" value="${b.n}" aria-label="번호"> 번 ${b.kind === 'q' && sg.has(b.n) ? '<small class="dim">해설 있음</small>' : ''}<button class="x" aria-label="지우기">×</button></div>`).join('') || '<p class="dim cap">파일을 열면 칸 목록이 나와요.</p>';
+    $('#rows').innerHTML = [...C.S.boxes].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'q' ? -1 : 1) || a.n - b.n).map(b => `<div class="r${b.id === C.S.sel ? ' on' : ''}" data-id="${b.id}"><span class="tag ${b.kind === 's' ? 'variant' : 'private'}">${b.kind === 's' ? '해설' : '문제'}</span><input type="number" min="1" max="200" value="${b.n}" aria-label="번호"> 번 ${b.passage ? '<small class="dim">공통 지문</small> ' : ''}${b.kind === 'q' && sg.has(b.n) ? '<small class="dim">해설 있음</small>' : ''}<button class="x" aria-label="지우기">×</button></div>`).join('') || '<p class="dim cap">파일을 열면 칸 목록이 나와요.</p>';
   }
   $('#rows').addEventListener('click', e => { const r = e.target.closest('.r'); if (!r) return; const id = +r.dataset.id; if (e.target.closest('.x')) return C.remove(id); if (e.target.tagName !== 'INPUT') C.select(id); });
   $('#rows').addEventListener('change', e => { const r = e.target.closest('.r'); if (!r) return; const b = C.S.boxes.find(x => x.id === +r.dataset.id); const n = Math.max(1, Math.round(+e.target.value) || 1); if (b.nb && n !== b.n) b.nb = null; b.n = n; C.redraw(); });

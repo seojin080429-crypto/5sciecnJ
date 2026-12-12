@@ -162,6 +162,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .bx.on { box-shadow: 0 0 0 3px rgba(0, 117, 222, .35); }
 .bx .lb { position: absolute; left: -2px; top: -22px; background: var(--qb-color-primary); color: #fff; font-size: var(--qb-text-eyebrow); padding: 1px 6px; border-radius: 3px 3px 0 0; }
 .bx.s .lb { background: var(--qb-color-accent-orange); }
+.bx.pass { border-style: dashed; border-color: #7c3aed; background: rgba(124, 58, 237, .06); }
+.bx.pass .lb { background: #7c3aed; }
 .bx i { position: absolute; width: 10px; height: 10px; background: #fff; border: 2px solid var(--qb-color-primary); border-radius: 2px; }
 .bx i.nw { left: -6px; top: -6px; cursor: nwse-resize; } .bx i.ne { right: -6px; top: -6px; cursor: nesw-resize; }
 .bx i.sw { left: -6px; bottom: -6px; cursor: nesw-resize; } .bx i.se { right: -6px; bottom: -6px; cursor: nwse-resize; }
