@@ -138,8 +138,41 @@ const JOB_OPEN = new Set();
 const SLOT = { n: 0, q: [] };
 async function slotTake() { if (SLOT.n < 2) { SLOT.n++; return; } await new Promise(r => SLOT.q.push(r)); }
 function slotGive() { const r = SLOT.q.shift(); if (r) r(); else SLOT.n--; }
+/* 작업 창(탭): 크롬 탭처럼 여러 작업을 열어 두고 오가요(정서진 12-12). 다른 메뉴에 갔다 와도 그대로예요.
+   프로그램을 껐다 켜면 작업 창은 살리지 않아요(정서진: '안 살림'). */
+const WORKS = []; let WORK_ON = null, WORK_SEQ = 0;
 VIEWS.add = async main => {
+  if (!WORKS.length) newWork();
   main.innerHTML = `<div class="wrap wide">${head('문제 넣기', 'PDF로 문제 올리기', '시험지·내신 문제집 PDF(또는 사진)를 열면 문항 번호로 문제 칸을 자동으로 잡아요. 해설 PDF도 같이 열면 정답·해설까지 타이핑해요.')}
+    <div class="wtabs" id="wtabs" role="tablist" aria-label="작업 창"></div><div id="wkhost"></div></div>`;
+  showWork(WORK_ON);
+  $('#wtabs').addEventListener('click', async e => {
+    if (e.target.closest('#wadd')) { showWork(newWork().id); return; }
+    const t = e.target.closest('[data-w]'); if (!t) return; const w = WORKS.find(x => x.id === +t.dataset.w); if (!w) return;
+    if (e.target.closest('.x')) {
+      if (w.busy() && !await dialog({ title: '작업 창을 닫을까요?', text: `열어 둔 파일과 칸이 사라져요.${w.jobIds.some(id => JOBS.find(j => j.id === id)?.running) ? ' 이미 시작한 타이핑은 뒤에서 계속돼요.' : ''}`, ok: '닫기', danger: true })) return;
+      w.close(); WORKS.splice(WORKS.indexOf(w), 1); if (!WORKS.length) newWork();
+      showWork(WORK_ON === w.id ? WORKS[Math.max(0, WORKS.length - 1)].id : WORK_ON); return; }
+    showWork(w.id);
+  });
+};
+function newWork() { const w = makeWork(++WORK_SEQ); WORKS.push(w); WORK_ON = w.id; return w; }
+function showWork(id) {
+  const host = $('#wkhost'); if (!host) return; WORK_ON = id;
+  const w = WORKS.find(x => x.id === id); host.replaceChildren(w.el); drawTabs(); drawJob();
+}
+function drawTabs() {
+  const el = $('#wtabs'); if (!el) return;
+  el.innerHTML = WORKS.map((w, i) => { const st = w.status();
+    return `<div class="wtab${w.id === WORK_ON ? ' on' : ''}" data-w="${w.id}" role="tab" aria-selected="${w.id === WORK_ON}" tabindex="0"><span class="t">작업 ${i + 1} · ${esc(w.title())}</span>${st ? `<span class="st${st.run ? ' run' : ''}">${esc(st.t)}</span>` : ''}<button type="button" class="x" aria-label="작업 ${i + 1} 닫기" title="작업 창 닫기">×</button></div>`; }).join('')
+    + `<button type="button" class="wadd" id="wadd" title="새 작업 창 열기" aria-label="새 작업 창 열기">+</button>`;
+}
+function makeWork(wid) {
+  const root = document.createElement('div'); root.className = 'work';
+  // 이 작업 창 안에서만 찾아요(다른 작업 창·화면의 같은 id와 섞이지 않게)
+  const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
+  const work = { id: wid, el: root, jobIds: [] };
+  root.innerHTML = `
     <div class="cut"><div class="pages" id="pages"><div class="drop"><h3>시험지·해설 파일을 고르세요</h3><p class="dim">PDF·사진 여러 개 가능 · 한글(HWP) 문제는 '기존 한글 문제 옮기기'에서</p><button class="btn solid" id="pick">PC에서 파일 고르기</button></div></div>
     <div class="side"><div class="card" style="padding:16px">
       <div class="bar"><div class="seg" id="mode"><button data-m="q" class="on">문제 칸</button><button data-m="s">해설 칸</button></div><span class="sp"></span><button class="btn sm" id="pick2">다른 파일</button></div>
@@ -159,7 +192,7 @@ VIEWS.add = async main => {
       <div class="bar" style="margin-top:12px"><button class="btn solid" id="go">AI로 타이핑 시작</button><button class="btn" id="noai" title="AI 없이 문제 그림만 저장">그림만 저장</button></div>
       <p class="msg" id="msg"></p></div>
     <div class="card" style="padding:16px" hidden><h3>작업 목록 <small class="dim cap">뒤에서 계속돼요</small></h3><div class="jobs" id="jobs"></div></div>
-    </div></div></div>`;
+    </div></div>`;
   const pagesEl = $('#pages'), msg = $('#msg'), meta = $('#meta');
   let cat = 'private', sk = 'exam';
   $('#sk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; sk = b.dataset.k; $$('#sk button').forEach(x => x.classList.toggle('on', x === b));
@@ -197,7 +230,7 @@ VIEWS.add = async main => {
     if (!DESK) return toast('설치형 프로그램에서만 돼요.');
     await aiDetect(); if (!aiBoxTool()) return alertBox('AI 프로그램이 없어요', '설정에서 Gemini·Claude·Codex 중 하나를 설치하고 로그인해 주세요.');
     const selB = C.S.boxes.find(b => b.id === C.S.sel), pages = selB ? [selB.p] : C.S.pages.map((_, i) => i);
-    const b = $('#aibox'), st = $('#aistop'); b.disabled = true; let k = 0, got = 0, stopped = false, stopIt;
+    const b = $('#aibox'), st = $('#aistop'); b.disabled = true; work._ai(true); let k = 0, got = 0, stopped = false, stopIt;
     // 취소: 지금 쪽을 기다리지 않고 바로 멈춰요. 이미 찾은 쪽의 칸은 그대로 남겨요
     const stopP = new Promise(r => { stopIt = r; });
     st.hidden = false; st.disabled = false; st.onclick = () => { stopped = true; st.disabled = true; stopIt(null); };
@@ -209,10 +242,11 @@ VIEWS.add = async main => {
         C.S.boxes = C.S.boxes.filter(x => !(x.p === p && x.kind === 'q')).concat(found.map(x => ({ ...x, kind: 'q', id: ++C.S.seq }))); got += found.length; C.redraw(); }
       msg.className = 'msg'; msg.textContent = stopped ? `취소했어요. ${k - 1}쪽까지 찾은 칸 ${got}개는 남겨 뒀어요.` : got ? `AI가 칸 ${got}개를 잡았어요. 맞는지 확인해 주세요.` : 'AI가 칸을 찾지 못했어요. 칸을 직접 그려 주세요.';
     } catch (e) { toast(String(e.message || e), 6000); }
-    b.disabled = false; b.textContent = 'AI로 칸 찾기'; st.hidden = true;
+    b.disabled = false; b.textContent = 'AI로 칸 찾기'; st.hidden = true; work._ai(false);
   };
   $('#clr').onclick = () => C.clear();
   function drawRows() {
+    drawTabs();
     const qg = C.groups('q'), sg = C.groups('s');
     $('#cnt').textContent = qg.size ? `문제 ${qg.size}개${sg.size ? ` · 해설 ${sg.size}개` : ''}` : '';
     $('#rows').innerHTML = [...C.S.boxes].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'q' ? -1 : 1) || a.n - b.n).map(b => `<div class="r${b.id === C.S.sel ? ' on' : ''}" data-id="${b.id}"><span class="tag ${b.kind === 's' ? 'variant' : 'private'}">${b.kind === 's' ? '해설' : '문제'}</span><input type="number" min="1" max="200" value="${b.n}" aria-label="번호"> 번 ${b.passage ? '<small class="dim">공통 지문</small> ' : ''}${b.kind === 'q' && sg.has(b.n) ? '<small class="dim">해설 있음</small>' : ''}<button class="x" aria-label="지우기">×</button></div>`).join('') || '<p class="dim cap">파일을 열면 칸 목록이 나와요.</p>';
@@ -251,7 +285,7 @@ VIEWS.add = async main => {
     const run = JOBS.map((j, i) => ({ j, i })).filter(x => x.j.running);
     const m = await collect(); if (!m) return;
     if (run.length && !await dialog({ title: '작업이 진행 중이에요', text: `${run.map(x => `${x.i + 1}번(${x.j.title})`).join(', ')} 작업은 뒤에서 계속하고, ${JOBS.length + 1}번 작업(${m.source})을 이어서 시작할까요?`, ok: `${JOBS.length + 1}번 시작` })) return;
-    runTyping(m);
+    runTyping(m); work.jobIds.push(JOB_SEQ);
     // 다음 PDF를 바로 열 수 있게 화면을 비워요(작업은 아래 목록에서 계속 볼 수 있어요)
     C.S.pages = []; C.S.boxes = []; C.S.sel = null; meta.source.value = ''; meta.book_page.value = '';
     pagesEl.innerHTML = `<div class="drop"><h3>${JOBS.length}번 작업을 시작했어요</h3><p class="dim">작업은 오른쪽 '작업 목록'에서 볼 수 있어요. 다른 화면으로 가도 뒤에서 계속돼요. 다음 PDF를 열어도 돼요.</p><button class="btn solid" id="pick3">다음 파일 고르기</button></div>`;
@@ -259,8 +293,20 @@ VIEWS.add = async main => {
     drawRows(); msg.className = 'msg good'; msg.textContent = `${JOBS.length}번 작업(${m.source})을 시작했어요.`;
   };
   $('#jobs').addEventListener('click', e => { const h = e.target.closest('[data-job]'); if (!h || e.target.closest('a')) return; const id = +h.dataset.job; JOB_OPEN.has(id) ? JOB_OPEN.delete(id) : JOB_OPEN.add(id); drawJob(); });
-  drawJob();
-};
+  meta.addEventListener('input', () => drawTabs());
+  let aiBusy = false;
+  work.title = () => meta.source.value.trim() || (work.jobIds.length ? JOBS.find(j => j.id === work.jobIds.at(-1))?.title : '') || '새 작업';
+  work.status = () => {
+    if (aiBusy) return { t: 'AI 칸 찾는 중', run: true };
+    const j = JOBS.find(j => j.id === work.jobIds.at(-1));
+    if (j && (j.running || !C.S.pages.length)) return { t: `타이핑 ${jobDone(j)}/${j.items.length}${j.running ? '' : ' 끝'}`, run: j.running };
+    const n = C.groups('q').size; return n ? { t: `칸 ${n}개` } : null;
+  };
+  work.busy = () => C.S.pages.length > 0 || aiBusy;
+  work.close = () => { $('#aistop')?.click(); root.remove(); };
+  work._ai = v => { aiBusy = v; drawTabs(); };
+  return work;
+}
 /* 문제 그림(+해설 그림) 만들기. 문제집 해설판은 파란 글씨를 지운 그림 = 문제, 원래 그림 = 해설(정답·해설이 파랗게 있음) */
 async function itemImages(m, it) {
   const im = await bankStitch(m.pages, it.q); let sim = it.s ? await bankStitch(m.pages, it.s) : null;
@@ -272,6 +318,7 @@ async function itemImages(m, it) {
 }
 const boxHint = it => ({ level: it.q.find(b => b.level)?.level || null, section: it.q.find(b => b.section)?.section || null });
 function drawJob() {
+  drawTabs();
   const el = $('#jobs'); if (!el) return;
   const card = el.closest('.card'); if (card) card.hidden = !JOBS.length;
   el.innerHTML = JOBS.map((j, i) => { const done = jobDone(j), err = j.items.filter(x => x.st === 'err').length, open = JOB_OPEN.has(j.id);

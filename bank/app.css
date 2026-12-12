@@ -207,3 +207,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .jobs .job { border-top: 1px solid var(--qb-color-hairline); padding: 8px 0; }
 .jobs .job:first-child { border-top: 0; }
 .jobs .job > .bar { cursor: pointer; }
+/* 작업 창 탭 (PDF로 문제 올리기) */
+.wtabs { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--qb-color-hairline); margin: 0 0 14px; padding-top: 4px; overflow-x: auto; }
+.wtab { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border: 1px solid var(--qb-color-hairline); border-bottom: none; border-radius: 10px 10px 0 0; background: var(--qb-color-canvas-soft); font-size: var(--qb-text-caption); color: var(--qb-color-ink-secondary); max-width: 280px; cursor: pointer; flex: none; }
+.wtab.on { background: var(--qb-color-surface); color: var(--qb-color-ink); font-weight: 600; margin-bottom: -1px; padding-bottom: 9px; }
+.wtab .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wtab .st { white-space: nowrap; flex: none; font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--qb-color-primary-soft); color: var(--qb-color-primary); font-weight: 500; }
+.wtab .st.run { background: var(--qb-color-yellow-soft); color: var(--qb-color-accent-orange-deep); }
+.wtab .x { border: 0; background: none; color: inherit; font-size: 15px; cursor: pointer; opacity: .6; padding: 0 4px; }
+.wtab .x:hover { opacity: 1; }
+.wadd { margin: 0 0 4px 4px; width: 30px; height: 30px; flex: none; border-radius: 8px; border: 1px solid var(--qb-color-hairline); background: var(--qb-color-surface); color: var(--qb-color-ink); font-size: 18px; cursor: pointer; }

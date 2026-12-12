@@ -264,7 +264,7 @@ function cutter(el, onChange) {
   const onKey = e => { if (!S.sel || !el.isConnected || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); S.boxes = S.boxes.filter(b => b.id !== S.sel); S.sel = null; drawAll(); } };
   document.addEventListener('keydown', onKey);
-  window.addEventListener('hashchange', () => document.removeEventListener('keydown', onKey), { once: true });
+  // 작업 창은 다른 화면에 갔다 와도 남아 있어서 지우지 않아요(onKey가 화면에 붙어 있을 때만 움직여요)
   return {
     S,
     async open(files) { const pages = []; for (const f of files) pages.push(...await bankPagesFrom(f)); if (!pages.length) throw new Error('쪽이 없어요'); S.pages = pages; S.boxes = []; S.sel = null; drawPages(); return pages; },
