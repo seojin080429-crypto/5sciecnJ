@@ -86,6 +86,8 @@ async function driveSyncQuiet() {
           up[fcol] = await invoke('drive_put', { jwt: await jwt(), path: ipath, name: `${q.code}_${label}.${ext}`, mime, data, fileId: f[fcol] || null });
           if (p.mime === 'image/png') { try { qUp[col] = (await urlToCanvas(url)).toDataURL('image/webp', 0.85); } catch (e) { console.warn('미리보기 줄이기 실패', e); } }
         }
+        // 구분·과목이 바뀐 문제는 이미 올린 파일도 지금 폴더로 옮겨요(같은 폴더면 그대로)
+        for (const [id, pth] of [[f.drive_file_id, path], [f.sol_drive_file_id, spath], [f.img_file_id, ipath], [f.sol_file_id, ipath]]) if (id) await invoke('drive_move', { jwt: await jwt(), path: pth, fileId: id }).catch(e => console.warn('Drive 옮기기 실패', e));
         if (Object.keys(qUp).length) await sb.from('bank_questions').update(qUp).eq('id', q.id);
         // Drive에 올라가면 서버 한글 사본(hwpx)은 지워요: 문제 파일은 Drive에만 둬요.
         await sb.from('bank_files').update({ drive_file_id: fid, sol_drive_file_id: sfid, drive_synced_at: new Date().toISOString(), hwpx: null, ...up }).eq('question_id', q.id).eq('updated_at', one.data.updated_at);
