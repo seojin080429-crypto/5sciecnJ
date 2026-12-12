@@ -26,6 +26,8 @@
 - [x] 매일 밤 자동 백업 (v0.1.81, DB 054, railway/api/backup.mjs): 새벽 3시 KST 이후 전체 기록 엑셀(#export와 같은 시트 16개, 기간 전체) → 연결한 Google Drive '5CIENCE 백업/YYYY-MM'. 앱 '기록 내보내기' 카드에서 Drive 연결(drive_backup_link)·지금 백업·결과(backup_runs). 노션 '반' DB에 반별 누적 요약.
 - [ ] 054 Railway 적용 로그 확인, 선생님 앱(0.1.81)에서 '이 앱의 Drive로 연결' → '지금 백업하기'로 실제 Drive 파일 확인. Google OAuth 동의 화면이 '테스트'면 7일마다 끊기므로 '프로덕션'으로 게시.
 - [ ] Railway Postgres 볼륨 자동 백업 일정(DAILY·WEEKLY) 켜기(사용자 확인 창 필요).
+- [x] 수업 종합 리포트·수업 리포트 버튼을 월간 리포트 대신 주차별 리포트(?w=, DB 056 weekly_reports·get_weekly_report)로 (v0.1.82).
+- [ ] 056 Railway 적용 로그 확인, 연습 반에서 수업 종합 리포트 미리보기 링크를 열어 주차 리포트 확인. 솔라피 '주간 피드백 2' 본문의 '■ 월간 리포트 보기' 문구는 승인 본문이라 그대로(바꾸려면 재검수).
 ## 이후
 - [ ] 매 수업 개인 리포트 및 반 전체 PDF/인쇄.
 - [ ] 월간 리포트 및 목표 달성 통계.

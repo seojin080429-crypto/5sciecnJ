@@ -4571,6 +4571,9 @@ const PUBLIC_BASE = 'https://5cience-report.up.railway.app/';
 const reportUrl = tok => PUBLIC_BASE + '?r=' + encodeURIComponent(tok);
 const MONTH_TOKEN = (new URLSearchParams(location.search).get('m') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
 const monthUrl = tok => PUBLIC_BASE + '?m=' + encodeURIComponent(tok);
+/* 주차별(수업별) 리포트 ?w=<token> (DB 056): 수업 종합 리포트·수업 리포트 버튼에 들어가요 */
+const WEEK_TOKEN = (new URLSearchParams(location.search).get('w') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
+const weekUrl = tok => PUBLIC_BASE + '?w=' + encodeURIComponent(tok);
 const nextMonth = ym => { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
 const prevMonth = ym => { let [y, m] = ym.split('-').map(Number); m--; if (m < 1) { m = 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; };
 /* 여러 줄 입력 창 (코멘트 등) */
@@ -4775,6 +4778,69 @@ async function monthlyPage() {
     return [monthShotCard({ d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra }), shotFile('monthly', d.month)];
   });
   /* 휴대폰에서 표가 세로로 접힐 때 칸 이름을 앞에 붙여요 */
+  app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
+}
+/* 학부모용 주차별(수업별) 리포트: ?w=<token> (DB 056). 수업 종합 리포트·수업 리포트 버튼에 들어가요.
+   시험이 없는 주에도 배운 내용·출결·숙제·선생님 피드백·클리닉·최근 테스트 흐름이 보여요. */
+async function weeklyPage() {
+  document.title = '주차 리포트 · 오준석T';
+  app.innerHTML = '<div class="boot">리포트를 불러오는 중…</div>';
+  const { data, error } = await sb.rpc('get_weekly_report', { t: WEEK_TOKEN });
+  if (error || !data) {
+    app.innerHTML = `<div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<div class="lock" style="margin-top:24px">${ico('lock')}<b>리포트를 찾지 못했어요</b><p>링크가 잘못됐거나 기록이 지워졌어요. 학원에 문의해 주세요.</p></div></div></div>`;
+    return;
+  }
+  const d = data, ac = d.academy || {}, l = d.lesson || {}, note = d.note || {}, prev = d.prev_note, hw = d.homework || [], tests = d.tests || [], clinic = d.clinic || [];
+  const [y, mo, dd] = String(d.day).split('-').map(Number);
+  const md = s => { const [, m, x] = String(s).split('-'); return `${+m}/${+x}`; };
+  const wk = d.week ? `${d.week}주차` : '이번 주';
+  const norm = t => !t.absent && t.score != null && +t.full > 0 ? 100 * t.score / t.full : null;
+  const cNorm = t => t.avg != null && +t.full > 0 ? 100 * t.avg / t.full : null;
+  const today = tests.filter(t => t.today), last = today[today.length - 1];
+  const lvl = t => LEVEL[t.level] || LEVEL[autoLevel(cNorm(t))] || '-';
+  const hwN = k => hw.filter(h => hwSt(h) === k).length;
+  const ATT_C = { present: 'var(--ok)', late: '#e0912b', early: '#e0912b', absent: 'var(--danger)', excused: 'var(--ink-3)' };
+  const CL = { booked: '예약', attended: '참석', absent: '불참' };
+  const tbl = (h, rows) => `<div class="tbl-wrap"><table class="tbl mr-tbl"><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  const card = (title, small, body) => `<section class="card rp-card"><h2 class="h2">${title}${small ? ` <small>${small}</small>` : ''}</h2>${body}</section>`;
+  const txt = v => String(v || '').trim();
+  const info = [['이름', d.student], ['학년', d.grade], ['학교', d.school], ['학원', [ac.academy, d.branch].filter(Boolean).join(' ')], ['수업', d.class_name || d.class]].filter(x => x[1]);
+  const hwSum = hw.length ? (hw.length === 1 ? (HW_ST[hwSt(hw[0])] || ['-'])[0] : ['good', 'poor', 'missing'].filter(k => hwN(k)).map(k => `${HW_ST[k][0]} ${hwN(k)}`).join(' · ')) : null;
+  const attK = d.attendance;
+  const pts = tests.filter(t => norm(t) != null);
+  const chart = pts.length >= 2 ? lineChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) })), { label: v => fmtScore(v) }) : '';
+  const testRow = t => `<tr><td class="num">${md(t.held_on)}</td><td>${esc(t.title || '')}${t.today ? ' <span class="tag">오늘</span>' : ''}</td><td>${lvl(t)}</td><td class="num">${t.absent ? '결시' : t.score == null ? '-' : `<b>${fmtScore(+t.score)}</b> / ${fmtScore(+t.full)}`}</td><td class="num">${t.avg ?? '-'}</td><td class="num">${t.rank ? `${t.rank} / ${t.n}` : '-'}</td></tr>`;
+  const goalLines = s => txt(s).split(/\n+/).map(x => x.trim()).filter(Boolean);
+
+  app.innerHTML = `<div class="rp"><div class="rp-in">
+    <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
+    <section class="card rp-hero">
+      <p class="eyebrow">${esc(d.class || '')} · ${y}년 ${mo}월 ${dd}일(${wdOf(d.day)})</p>
+      <h1 class="rp-title">${esc(d.student || '')}</h1>
+      <p class="rp-test">${wk} 수업 리포트</p>
+      <dl class="mr-info">${info.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      <div class="rp-score">
+        <div><span>출결</span><b style="color:${ATT_C[attK] || 'inherit'}">${attK ? esc(attLabel(attK)) : '-'}</b></div>
+        <div><span>복습 테스트</span>${last ? (last.absent ? '<b>결시</b>' : last.score == null ? '<b>-</b>' : `<b class="num">${fmtScore(+last.score)}<small>/${fmtScore(+last.full)}</small></b><em class="mr-note">반 평균 ${last.avg ?? '-'}</em>`) : '<b>-</b><em class="mr-note">이번 수업은 시험이 없었어요</em>'}</div>
+        <div><span>숙제 이행도</span><b>${hwSum ? esc(hwSum) : '-'}</b></div>
+        <div><span>반 석차</span>${last?.rank ? `<b class="num">${last.rank}<small>/${last.n}</small></b>` : '<b>-</b>'}</div>
+      </div>
+      <p class="help" style="margin-top:12px">기록이 없는 항목은 '-'로 나와요.</p>
+    </section>
+    ${card('오늘 수업', wk, txt(l.learned) || txt(l.next_task) || txt(l.notice) ? `<div class="stack">
+      ${txt(l.learned) ? `<div><b>배운 내용</b><p class="mr-cmt">${esc(l.learned)}</p></div>` : ''}
+      ${txt(l.next_task) ? `<div><b>다음 과제</b><p class="mr-cmt">${esc(l.next_task)}</p></div>` : ''}
+      ${txt(l.notice) ? `<div><b>공지</b><p class="mr-cmt">${esc(l.notice)}</p></div>` : ''}</div>` : '<p class="empty">수업 기록이 아직 없어요.</p>')}
+    ${txt(note.feedback) || txt(note.goal) || (prev && txt(prev.goal)) ? card('선생님 피드백', ac.teacher ? esc(ac.teacher) + ' 선생님' : '', `<div class="stack">
+      ${txt(note.feedback) ? `<p class="mr-cmt">${esc(note.feedback)}</p>` : ''}
+      ${prev && txt(prev.goal) ? `<div><b>지난 목표</b> <small class="help">${md(prev.day)} · ${esc(lessonGoalLabels[prev.goal_status] || '')}</small><ul>${goalLines(prev.goal).map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
+      ${txt(note.goal) ? `<div><b>다음 목표</b><ul>${goalLines(note.goal).map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}</div>`) : ''}
+    ${card('복습 테스트', today.length ? `오늘 ${today.length}회` : '오늘은 시험 없음', today.length ? tbl(['날짜', '시험', '난이도', '점수', '반 평균', '석차'], today.map(testRow)) + today.filter(t => t.token).map(t => `<p style="margin:10px 0 0"><a class="btn sm" style="white-space:normal;max-width:100%;height:auto" href="${esc(reportUrl(t.token))}">${today.length > 1 ? esc(t.title || '시험') + ' ' : ''}자세한 성적표 보기 ›</a></p>`).join('') : '<p class="empty">이번 수업에는 복습 테스트가 없었어요.</p>')}
+    ${card('숙제 이행도', hw.length ? `양호 ${hwN('good')} · 미흡 ${hwN('poor')} · 미제출 ${hwN('missing')}` : '', hw.length ? tbl(['숙제', '이행도'], hw.map(h => { const [lb, c] = HW_ST[hwSt(h)] || ['-', 'var(--ink-3)']; return `<tr><td>${esc(h.title || '')}</td><td><span style="color:${c}">${lb}</span></td></tr>`; })) : '<p class="empty">이번 수업 숙제 기록이 없어요.</p>')}
+    ${card('최근 테스트 흐름', '최근 4회 · 파란 선 = 내 점수, 점선 = 반 평균 (100점 환산)', tests.length ? (chart || '') + tbl(['날짜', '시험', '난이도', '점수', '반 평균', '석차'], tests.slice().reverse().map(testRow)) : '<p class="empty">아직 본 테스트가 없어요.</p>')}
+    ${card('클리닉', '지난 1주', clinic.length ? tbl(['날짜', '내용', '상태'], clinic.map(c => `<tr><td class="num">${md(c.day)} ${esc(c.time || '')}</td><td>${esc(c.title || '클리닉')}</td><td>${CL[c.status] || ''}</td></tr>`)) : '<p class="empty">지난 1주 클리닉 기록이 없어요.</p>')}
+    <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
+  </div></div>`;
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
 }
 const REPORT_DEFAULT = { academy: '오준석 과학연구소', teacher: '오준석', contact: '', sms: '[{학원}] {이름} 학생의 {반} {회차}회차 성적표가 나왔어요.\n점수 {점수}점 (반 평균 {평균}점)\n자세히 보기: {링크}' };
@@ -5194,13 +5260,13 @@ const NOTICE_TPL = [
   { id: 'combo', icon: 'book', name: '수업 종합 리포트', desc: '주차별 공지·출결·복습 테스트·숙제·개별 특이사항을 한 번에 보내요',
     fields: [['day', '수업 날짜', 'date'], ['cround', '복습 테스트 (선택)', 'round0'], ['level', '복습 테스트 난이도', 'level'], ['course', '과정명', 'text', '예: 통합과학 개념 완성'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['notice', '주차별 공지', 'area', '예: 이번 주 배운 내용, 다음 주 숙제·준비물, 일정 안내']],
     title: v => `${v.이름} 학생 ${v.주차 ? v.주차 + '주차 ' : ''}피드백`,
-    /* 새 형식(정서진 2026-12-09): [지점] [수업 이름] 과정명 n주차 피드백 → 학생 → 주차별 공지 → 출결·복습 테스트·숙제 이행도 → 개별 특이사항 → 월간 리포트 */
+    /* 새 형식(정서진 2026-12-09): [지점] [수업 이름] 과정명 n주차 피드백 → 학생 → 주차별 공지 → 출결·복습 테스트·숙제 이행도 → 개별 특이사항 → n주차 리포트 링크(2026-12-12, 월간 대신) */
     body: v => [`[${v.지점}] [${v.수업명}] ${v.course || ''} ${v.주차 ? v.주차 + '주차 ' : ''}피드백`.replace(/\s+/g, ' '), '',
       `${v.이름} 학생의 ${v.주차 ? v.주차 + '주차 ' : ''}학습 결과를 안내드립니다.`, '',
       '■ 오늘 배운 내용', _d(v.content), '', '■ 주차별 공지', _d(v.notice), '',
       `■ 출결: ${v.출결 || '기록 없음'}`, `■ 복습 테스트: ${comboScore(v)}`, `■ 숙제 이행도: ${v.과제이행 || '기록 없음'}`, '',
       '■ 개별 특이사항', String(v.memo || '').trim() || '없음', '',
-      '■ 월간 리포트 보기', `성적표 확인하기: ${v.월간링크 || ''}`],
+      `■ ${v.주차 ? v.주차 + '주차' : '이번 주'} 리포트 보기`, `리포트 확인하기: ${v.주간링크 || ''}`],
     blocks: () => [], sections: () => [] },
   { id: 'notice', icon: 'chat', name: '공지사항', desc: '제목과 내용을 반 학생·학부모에게 알려요 (준비물·일정 안내 등)',
     fields: [['subject', '제목', 'text', '예: 다음 주 준비물 안내'], ['text', '내용', 'area', '예: 다음 수업에 계산기와 주기율표를 챙겨 와 주세요. {이름}은 학생 이름으로 바뀌어요.', 6]],
@@ -5216,7 +5282,7 @@ const NOTICE_TPL = [
   { id: 'lesson', icon: 'book', name: '수업 리포트', desc: '오늘 수업 내용과 과제를 알려요',
     fields: [['day', '수업 날짜', 'date'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['hw', '과제', 'area', '예: 워크북 p.32~35'], ['note', '전달 사항', 'area']],
     title: v => `${v.이름} 학생 수업 리포트`, blocks: () => [], sections: () => [],
-    body: v => [_head(v, '수업 리포트'), '', `${v.이름} 학생의 ${_day(v.day)} 수업 내용을 안내드립니다.`, '', '■ 오늘 배운 내용', _d(v.content), '', '■ 과제', _d(v.hw), '', '■ 전달 사항', _d(v.note), '', `성적표 확인하기: ${v.월간링크 || ''}`] },
+    body: v => [_head(v, '수업 리포트'), '', `${v.이름} 학생의 ${_day(v.day)} 수업 내용을 안내드립니다.`, '', '■ 오늘 배운 내용', _d(v.content), '', '■ 과제', _d(v.hw), '', '■ 전달 사항', _d(v.note), '', `리포트 확인하기: ${v.주간링크 || ''}`] },
   { id: 'hw', icon: 'note', name: '과제 안내', desc: '과제와 제출 기한을 알려요',
     fields: [['hw', '과제 내용', 'area', '예: 워크북 p.32~35, 오답 노트'], ['due', '제출 기한', 'date'], ['note', '참고', 'area']],
     title: v => `${v.이름} 학생 과제 안내`, blocks: () => [], sections: () => [],
@@ -5264,22 +5330,22 @@ const MSG_SERVER = 'https://sms-production-5a4a6c4a.up.railway.app';
 const ALIM_TPL = {
   /* 아래 6개는 2026-12-09 검수 신청안(/mnt/project-files/alimtalk/알림톡_전체_검수신청.md). 솔라피 템플릿 이름이 똑같아야 자동 연결돼요 */
   '월말 종합 평가': { app: 'monthly', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 평가월: '월이름', 출석률: '출석률', 과제율: '과제율', 테스트평균: '테스트평균', 전달사항: 'note', 리포트링크: '링크' } },
-  '수업 리포트': { app: 'lesson', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 수업날짜: 'day', 배운내용: 'content', 과제: 'hw', 전달사항: 'note', 리포트링크: '월간링크' } },
+  '수업 리포트': { app: 'lesson', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 수업날짜: 'day', 배운내용: 'content', 과제: 'hw', 전달사항: 'note', 리포트링크: '주간링크' } },
   '과제 안내': { app: 'hw', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 과제: 'hw', 기한: 'due', 참고: 'note' } },
   '클리닉 보강 안내': { app: 'clinic', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 일시: 'when', 장소: 'where', 내용: 'content', 참고: 'note' } },
   '시험 결과 안내': { app: 'test', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 시험명: '시험', 점수: '점수표기', 반평균: '평균표기', 결과요약: 'summary', 안내사항: 'note', 리포트링크: '링크' } },
   '클리닉 참여 투표': { app: 'clinicvote', map: { 지점: '지점', 수업명: '수업명', 학생명: '학생명', 클리닉날짜: '클리닉날짜', 시간대: '시간대', 투표링크: '투표링크' } },   // 클리닉 화면 '학생 참여 투표'에서 써요
   '공지사항': { app: 'notice', map: { 지점: '지점', 수업명: '수업명', 반: '반', 학생명: '이름', 제목: 'subject', 공지내용: 'noticeText' } },
-  '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '월간링크' } },
-  '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '월간코드', 리포트링크: '월간링크' } },
+  '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '주간링크' } },
+  '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '주간코드', 리포트링크: '주간링크' } },
 };
 /* 확인 코드는 개인 리포트 링크에만 있어야 해요. 승인 본문에 코드 칸이 있는 옛 템플릿은 그 칸에 ALIM_CODE_HIDDEN 안내를 넣어 써요.
    버튼 주소에만 쓰이는 코드 변수는 허용해요. 승인 본문을 임의로 수정하면 검수 내용과 달라지므로 문자로 대체해요. */
 function alimExposesReportCode(mt) {
   const content = String(mt?.content || '');
-  return /(?:확인|리포트|성적표|월간)\s*코드\s*[:：]/.test(content)
-    || tplVars(content).some(n => /^(?:리포트코드|월간코드|확인코드|코드)$/.test(String(mt?.map?.[n] || n).replace(/\s+/g, ''))
-      || /^(?:리포트코드|월간코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, '')));
+  return /(?:확인|리포트|성적표|월간|주간)\s*코드\s*[:：]/.test(content)
+    || tplVars(content).some(n => /^(?:리포트코드|월간코드|주간코드|확인코드|코드)$/.test(String(mt?.map?.[n] || n).replace(/\s+/g, ''))
+      || /^(?:리포트코드|월간코드|주간코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, '')));
 }
 /* 승인 템플릿 목록으로 앱 템플릿별 알림톡 설정을 만들어요. 목록을 못 받으면 저장된 설정(mcfg.tpl)을 써요 */
 function alimFromApproved(list, saved = {}) {
@@ -5323,7 +5389,8 @@ function msgSources(t) {
     monthly: [['월이름', '평가 달 (예: 12월)'], ['출석률', '출석률'], ['과제율', '과제 이행률'], ['테스트평균', '테스트 평균'], ['링크', '월말 리포트 링크']] };
   (more[t.id] || []).forEach(x => L.push(x));
   if (['test', 'combo', 'monthly'].includes(t.id)) L.push(['리포트코드', '리포트 확인 코드 (링크 끝 코드)']);
-  if (t.id === 'combo') L.push(['지점', '지점 (부천 러셀)'], ['수업명', '수업 이름'], ['과정', '과정명 (없으면 윈터스쿨·정규반)'], ['점수안내', '복습 테스트 점수 (반 평균 포함)'], ['memo', '개별 특이사항'], ['월간링크', '이번 달 월간 리포트 링크'], ['월간코드', '월간 리포트 확인 코드']);
+  if (t.id === 'combo') L.push(['지점', '지점 (부천 러셀)'], ['수업명', '수업 이름'], ['과정', '과정명 (없으면 윈터스쿨·정규반)'], ['점수안내', '복습 테스트 점수 (반 평균 포함)'], ['memo', '개별 특이사항'], ['주간링크', '이번 주차(그날 수업) 리포트 링크'], ['주간코드', '주차 리포트 확인 코드'], ['월간링크', '이번 달 월간 리포트 링크'], ['월간코드', '월간 리포트 확인 코드']);
+  if (t.id === 'lesson') L.push(['주간링크', '이번 주차(그날 수업) 리포트 링크']);
   L.push(['안내문', '앱이 만든 안내문 전체']);
   return L;
 }
@@ -5332,7 +5399,7 @@ const MSG_ALIAS = { 오답노트링크: '오답노트', 오답: '오답노트', 
   링크: '링크', url: '링크', 주소: '링크', 성적표: '링크', 성적표링크: '링크', 리포트: '링크', 리포트링크: '링크', 점수: '점수', 평균: '평균', 반평균: '평균', 시험: '시험', 시험명: '시험', 회차: '시험', 맞은개수: '맞은수',
   날짜: 'day', 수업날짜: 'day', 수업일: 'day', 과제: 'hw', 숙제: 'hw', 과제내용: 'hw', 기한: 'due', 제출기한: 'due', 과제기한: 'due', 마감: 'due', 준비물: 'items', 내용: 'content', 배운내용: 'content', 수업내용: 'content', 오늘배운내용: 'content',
   전달사항: 'note', 참고: 'note', 안내사항: 'note', 공지: 'note', 일시: 'when', 시간: 'when', 장소: 'where', 출결: '출결', 출석: '출결', 주차: '주차', 월: '월이름', 평가월: '월이름', 출석률: '출석률', 과제율: '과제율', 과제이행률: '과제율', 테스트평균: '테스트평균', 평균점수: '테스트평균',
-  결과요약: 'summary', 요약: 'summary', 안내문: '안내문', 제목: '제목', 과제이행: '과제이행', 리포트코드: '리포트코드', 확인코드: '리포트코드', 코드: '리포트코드', 월간리포트: '링크', 월간리포트링크: '링크' };
+  결과요약: 'summary', 요약: 'summary', 안내문: '안내문', 제목: '제목', 과제이행: '과제이행', 리포트코드: '리포트코드', 확인코드: '리포트코드', 코드: '리포트코드', 월간리포트: '링크', 월간리포트링크: '링크', 주간리포트: '주간링크', 주간리포트링크: '주간링크', 주차리포트: '주간링크', 주차리포트링크: '주간링크' };
 function msgAutoKey(name, t) {
   const n = String(name).replace(/\s+/g, ''), keys = msgSources(t).map(x => x[0]);
   if (keys.includes(n)) return n;
@@ -5344,7 +5411,8 @@ function msgValue(key, t, v, cfg) {
   let out;
   if (key === '학원') out = cfg.academy; else if (key === '선생님') out = cfg.teacher; else if (key === '문의') out = fmtPhone(digits(cfg.contact || ''));
   else if (key === '제목') out = t.title(v); else if (key === '안내문') out = buildNotice(t, v, cfg);
-  else if (key === '리포트코드') out = (/[?&][rm]=([^&#]+)/.exec(v.링크 || '') || [])[1] || '';
+  else if (key === '리포트코드') out = (/[?&][rmw]=([^&#]+)/.exec(v.링크 || '') || [])[1] || '';
+  else if (key === '주간코드') out = (/[?&]w=([^&#]+)/.exec(v.주간링크 || '') || [])[1] || '';
   else if (key === '월간코드') out = (/[?&]m=([^&#]+)/.exec(v.월간링크 || '') || [])[1] || '';
   else if (key === '점수안내') out = comboScore(v);
   else if (key === '점수표기') out = v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점` : '';
@@ -5363,7 +5431,7 @@ const ALIM_CODE_HIDDEN = '아래 버튼을 눌러 확인해 주세요';
 /* 알림톡 설정(mt)으로 학생 한 명의 알림톡 본문·변수를 만들어요 */
 function fillAlim(mt, t, v, cfg) {
   const variables = {};
-  const isCode = n => /^(?:리포트코드|월간코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, ''));
+  const isCode = n => /^(?:리포트코드|월간코드|주간코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, ''));
   mtVars(mt).forEach(n => {
     const key = mt.map?.[n] || msgAutoKey(n, t);
     variables[n] = mt.hideCode && tplVars(mt.content).includes(n) && (isCode(n) || isCode(key)) ? ALIM_CODE_HIDDEN : msgValue(key, t, v, cfg);
@@ -5459,7 +5527,7 @@ async function smsView(main, rid) {
   if (!ok()) return;
   const t0 = today(), defMonth = +t0.slice(8) >= 20 ? t0.slice(0, 7) : prevMonth(t0.slice(0, 7));
   const st = { tpl: preRound ? 'test' : 'combo', cls: preRound?.class_id || '', target: 'parent', v: { round: preRound?.id || '', cround: '', day: t0, month: defMonth }, studs: [], contact: {}, rounds: [], res: {}, test: null, pick: new Set(), sent: new Set(),
-    day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false, cmr: {}, memo: {}, chan: 'ata', out: {}, groups: [], health: { state: 'check' }, busy: false };
+    day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false, cmr: {}, cwr: {}, memo: {}, chan: 'ata', out: {}, groups: [], health: { state: 'check' }, busy: false };
   main.innerHTML = head + `<div class="nt">
     <div class="stack nt-main">
       <section class="card"><h2 class="h2"><span class="step num">1</span>템플릿 고르기</h2><div class="tpls" id="tpls"></div></section>
@@ -5491,13 +5559,13 @@ async function smsView(main, rid) {
   const rd = () => st.rounds.find(r => r.id === curRound());
   const hwText = l => !l?.length ? '' : l.length === 1 ? `${HW_ST[hwSt(l[0])][0]} (${l[0].title})` : ['good', 'poor', 'missing'].map(k => [k, l.filter(x => hwSt(x) === k).length]).filter(x => x[1]).map(([k, n]) => `${HW_ST[k][0]} ${n}`).join(' · ');
   const extraVals = s => {
-    if (st.tpl === 'lesson') return { 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
+    if (st.tpl === 'lesson') return { 주간링크: s && st.cwr[s.id] ? weekUrl(st.cwr[s.id].token) : weekUrl('…'), 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
     if (st.tpl === 'combo') return { 주차: st.cls && st.v.day ? weekOf(st.cls, st.v.day) : null,
       출결: s ? attLabel(st.day.att[s.id]) : '출석', 과제이행: s ? hwText(st.day.hw[s.id]) : '완료 (워크북 p.20~25)',
       지점: branchTag(st.cls), 수업명: CLASSES.find(c => c.id === st.cls)?.name || '', 과정: st.v.course || (st.cls ? termOf(st.cls) : ''),
       난이도: LEVEL[st.v.level] || (() => { const f = st.test ? testPoints(st.test).reduce((a, b) => a + b, 0) : 0, sc = Object.values(st.res).filter(x => !x.absent && x.score != null).map(x => +x.score);
         return f > 0 && sc.length ? LEVEL[autoLevel(100 * sc.reduce((a, b) => a + b, 0) / sc.length / f)] : ''; })(),
-      memo: s ? st.memo[s.id] || '' : '수업 태도가 좋아요. 오답 정리를 꼼꼼히 해 주세요.', 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
+      memo: s ? st.memo[s.id] || '' : '수업 태도가 좋아요. 오답 정리를 꼼꼼히 해 주세요.', 주간링크: s && st.cwr[s.id] ? weekUrl(st.cwr[s.id].token) : weekUrl('…'), 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
     if (st.tpl === 'monthly') { const m = s ? st.mon[s.id] || {} : { 출석률: '100%', 과제율: '90%', 테스트평균: '85점' }, r = s && st.mr[s.id];
       return { 월이름: /^\d{4}-\d{2}$/.test(st.v.month || '') ? `${+st.v.month.slice(5)}월` : '이번 달', ...m, 링크: r ? monthUrl(r.token) : monthUrl('…') }; }
     return {};
@@ -5591,7 +5659,7 @@ async function smsView(main, rid) {
     (a.data || []).forEach(x => st.day.att[x.student_id] = x.status);
     (h.data || []).forEach(x => (st.day.hw[x.student_id] ||= []).push(x));
   }
-  /* 주간 피드백 알림톡의 '월간 리포트' 버튼: 수업 날짜가 속한 달의 월말 리포트 링크 (없으면 행을 만들어요) */
+  /* 수업 리포트의 월간 링크(예전 버튼, 지금은 '월간링크' 변수로만): 수업 날짜가 속한 달의 월말 리포트 (없으면 행을 만들어요) */
   async function loadComboMonth() {
     st.cmr = {};
     if (!st.cls || !/^\d{4}-\d{2}/.test(st.v.day || '')) return;
@@ -5602,6 +5670,18 @@ async function smsView(main, rid) {
     if (miss.length) { const r = await sb.from('monthly_reports').upsert(miss.map(id => ({ class_id: st.cls, student_id: id, month: s0 })), { onConflict: 'class_id,student_id,month', ignoreDuplicates: true }).select('id, student_id, token');
       if (!r.error) data = data.concat(r.data || []); }
     data.forEach(x => st.cmr[x.student_id] = x);
+  }
+  /* 수업 종합 리포트·수업 리포트의 '리포트 확인하기' 버튼: 그 수업 날짜의 주차별 리포트 링크 (DB 056, 없으면 행을 만들어요) */
+  async function loadComboWeek() {
+    st.cwr = {};
+    if (!st.cls || !/^\d{4}-\d{2}-\d{2}$/.test(st.v.day || '')) return;
+    const ids = st.studs.filter(x => st.pick.has(x.id)).map(x => x.id);
+    let { data, error } = await sb.from('weekly_reports').select('id, student_id, token').eq('class_id', st.cls).eq('day', st.v.day);
+    if (error) { console.warn('weekly_reports', error.message); return; } data = data || [];
+    const miss = ids.filter(id => !data.some(x => x.student_id === id));
+    if (miss.length) { const r = await sb.from('weekly_reports').upsert(miss.map(id => ({ class_id: st.cls, student_id: id, day: st.v.day })), { onConflict: 'class_id,student_id,day', ignoreDuplicates: true }).select('id, student_id, token');
+      if (!r.error) data = data.concat(r.data || []); }
+    data.forEach(x => st.cwr[x.student_id] = x);
   }
   async function loadMonth() {
     st.mr = {}; st.mon = {}; st.monErr = '';
@@ -5637,8 +5717,8 @@ async function smsView(main, rid) {
         (res || []).forEach(x => st.res[x.student_id] = x); st.test = t;
         if (st.tpl === 'test' && (t?.bank_items || []).length) { const { data: nt } = await sb.from('bank_notes').select('student_id, token').eq('round_id', r.id); (nt || []).forEach(x => st.notes[x.student_id] = x.token); }
       }
-      if (st.tpl === 'combo') await Promise.all([loadDay(), loadComboMonth()]);
-      if (st.tpl === 'lesson') await loadComboMonth();
+      if (st.tpl === 'combo') await Promise.all([loadDay(), loadComboMonth(), loadComboWeek()]);
+      if (st.tpl === 'lesson') await Promise.all([loadComboMonth(), loadComboWeek()]);
       if (st.tpl === 'monthly') await loadMonth();
     } catch (e) { toast(e.message || '기록을 불러오지 못했어요', 4000); }
     if (!ok()) return;
@@ -5680,6 +5760,10 @@ async function smsView(main, rid) {
     if(st.tpl==='monthly'){
       const at=new Date().toISOString(),rids=[...new Set(valid.map(x=>st.mr[x.s.id]?.id).filter(Boolean))];
       if(rids.length){const r=await sb.from('monthly_reports').update({sent_at:at}).in('id',rids);if(r.error)toast(r.error.message,4000);}
+    }
+    if(st.tpl==='combo'||st.tpl==='lesson'){
+      const at=new Date().toISOString(),wids=[...new Set(valid.map(x=>st.cwr[x.s.id]?.id).filter(Boolean))];
+      if(wids.length){const r=await sb.from('weekly_reports').update({sent_at:at}).in('id',wids);if(r.error)console.warn(r.error.message);}
     }
     if((st.tpl==='test'||st.tpl==='combo')&&st.test&&rd()){
       const at=new Date().toISOString(),ids=[...new Set(valid.map(x=>x.s.id))].filter(id=>st.res[id]);
@@ -7528,7 +7612,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0], ['notes', '오답노트', '학생별 오답노트 링크·문제 수·열어 본 시각', 0], ['consult', '상담 기록', '학생별 상담 날짜·내용 (관리자)', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '기간과 상관없이 현재 명부 전체', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['weekly', '주차별 리포트', '수업별 학부모 리포트 링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0], ['notes', '오답노트', '학생별 오답노트 링크·문제 수·열어 본 시각', 0], ['consult', '상담 기록', '학생별 상담 날짜·내용 (관리자)', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>
     <section class="card stack narrow" id="bk" style="max-width:720px;margin-top:16px"><p class="empty">밤 백업 상태를 불러오는 중…</p></section>`;
   backupCard(document.getElementById('bk'), ok);
@@ -7619,6 +7703,7 @@ async function exportView(main, cid) {
       if(want('hw')){try{const a=await fetchAll(()=>{let q=sb.from('homework_records').select('*').gte('day',from).lte('day',to).order('day').order('student_id').order('title');return cls?q.eq('class_id',cls):q;});add('숙제 이행 기록',[['날짜','반','학생','숙제','이행도'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.title,HW_ST[hwSt(x)][0]])],[12,20,14,32,12]);}catch(e){skipped.push('숙제 이행 기록');}}
       if(want('school')){try{const a=await fetchAll(()=>{let q=sb.from('school_exam_scores').select('*').gte('day',from).lte('day',to).order('day').order('id');return cls?q.eq('class_id',cls):q;});add('내신 성적',[['날짜','반','학생','과목','시험','원점수','만점'],...a.map(x=>[x.day,clsName(x.class_id),stu[x.student_id]?.name||'',x.subject,x.title,Number(x.score),Number(x.max_score)])],[12,20,14,14,24,10,10]);}catch(e){skipped.push('내신 성적');}}
       if(want('monthly')){try{const a=await fetchAll(()=>{let q=sb.from('monthly_reports').select('*').gte('month',from.slice(0,7)+'-01').lte('month',to).order('month').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('월말 평가 리포트',[['달','반','학생','선생님 코멘트','리포트 링크','보낸 시각'],...a.map(x=>[x.month.slice(0,7),clsName(x.class_id),stu[x.student_id]?.name||'',x.comment||'',monthUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[9,20,12,50,40,20]);}catch(e){skipped.push('월말 평가 리포트');}}
+      if(want('weekly')){try{const a=await fetchAll(()=>{let q=sb.from('weekly_reports').select('*').gte('day',from).lte('day',to).order('day').order('class_id').order('student_id');return cls?q.eq('class_id',cls):q;});add('주차별 리포트',[['수업 날짜','반','주차','학생','리포트 링크','보낸 시각'],...a.map(x=>[x.day,clsName(x.class_id),weekOf(x.class_id,x.day)||'',stu[x.student_id]?.name||'',weekUrl(x.token),x.sent_at?new Date(x.sent_at).toLocaleString('ko-KR'):''])],[11,20,6,12,50,20]);}catch(e){skipped.push('주차별 리포트');}}
       if (want('notes')) { try { const a = await fetchAll(() => sb.from('bank_notes').select('student_id, round_id, title, items, created_at, opened_at, token').gte('created_at', from).lte('created_at', to + 'T23:59:59').order('created_at'));
           const rs = a.length ? await fetchAll(() => sb.from('rounds').select('id, class_id').in('id', [...new Set(a.map(x => x.round_id).filter(Boolean))])) : []; const rc = Object.fromEntries(rs.map(r => [r.id, r.class_id]));
           const b = cls ? a.filter(x => rc[x.round_id] === cls) : a;
@@ -7711,7 +7796,7 @@ async function showAppVersion() {
   document.body.appendChild(el);
   document.documentElement.style.setProperty('--ver-w', (el.offsetWidth + 12) + 'px');
 }
-if (DESK && !REPORT_TOKEN && !MONTH_TOKEN && !CLINIC_VOTE_TOKEN && !NOTE_TOKEN) {
+if (DESK && !REPORT_TOKEN && !MONTH_TOKEN && !WEEK_TOKEN && !CLINIC_VOTE_TOKEN && !NOTE_TOKEN) {
   showAppVersion();
   setTimeout(() => { showWhatsNew(); checkUpdate(); }, 1500);
   setInterval(checkUpdate, 5 * 60 * 1000);   // 켜 둔 동안 5분마다
@@ -7721,6 +7806,7 @@ if (DESK && !REPORT_TOKEN && !MONTH_TOKEN && !CLINIC_VOTE_TOKEN && !NOTE_TOKEN) 
 if (REPORT_TOKEN) reportPage();   // 학부모용 성적표 링크: 로그인 없이
 else if (CLINIC_VOTE_TOKEN) clinicVotePage();
 else if (MONTH_TOKEN) monthlyPage();   // 학부모용 월말 종합 평가 링크
+else if (WEEK_TOKEN) weeklyPage();   // 학부모용 주차별(수업별) 리포트 링크
 else if (NOTE_TOKEN) notePage();   // 학생용 오답노트 링크 (문제은행)
 else if (!DESK && !STAFF_WEB_LOGIN) appOnlyPage();
 else sb.auth.onAuthStateChange((ev, session) => {

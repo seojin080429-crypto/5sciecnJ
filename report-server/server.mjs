@@ -1,5 +1,5 @@
 // 학부모용 리포트 주소 서버 (Railway 서비스 report → https://5cience-report.up.railway.app)
-// 저장소 루트의 index.html 을 그대로 보여 줘요. 화면은 ?r(수업 리포트)·?m(월간 리포트)·?clinic(클리닉 투표) 토큰으로 서버(api)에서 내용을 읽어요.
+// 저장소 루트의 index.html 을 그대로 보여 줘요. 화면은 ?r(수업 리포트)·?m(월간 리포트)·?w(주차 리포트)·?clinic(클리닉 투표) 토큰으로 서버(api)에서 내용을 읽어요.
 // 깃허브 주소(github.io) 대신 이 주소로 링크를 보내려고 만든 서비스예요.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
