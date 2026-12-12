@@ -512,6 +512,41 @@ b,strong{font-weight:500}
 .nt-tip b{font-family:var(--mono);font-weight:400;font-size:12px;color:var(--ink)}
 .nt-tip p{margin:4px 0 0}
 .nlist{display:grid}
+/* 공지사항 발송: 한 문장 요약·묶음 템플릿·성적표 링크·학부모 화면 미리보기 */
+.nt-flow{margin:0 0 16px;padding:14px 18px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);font-size:16px;line-height:1.9;color:var(--ink-2)}
+.nt-flow a{color:var(--accent);font-weight:600;text-decoration:none;border-bottom:1.5px dashed currentColor;margin:0 2px}
+.nt-flow a.empty{color:var(--danger)}
+.nt-flow span{margin-left:4px}
+.nt-flow.sm{margin:0;padding:0;border:0;background:none;font-size:15px;flex:1;min-width:240px}
+.nt-check{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.tpl-g+.tpl-g{margin-top:16px}
+.tpl-gh{margin:0 0 8px;font-weight:600;font-size:14px}.tpl-gh small{font-weight:400;font-family:var(--mono);font-size:12px;color:var(--ink-3);margin-left:6px}
+#nlink{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.nl-opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.nl-opt{position:relative;display:grid;gap:3px;padding:12px 14px 12px 40px;border:1px solid var(--line);border-radius:var(--r-md);cursor:pointer}
+.nl-opt input{position:absolute;left:14px;top:14px;accent-color:var(--accent)}
+.nl-opt b{font-weight:600;font-size:15px}.nl-opt small{font-size:12px;color:var(--ink-3);line-height:1.45}
+.nl-opt.on{border-color:var(--accent);background:var(--sel)}.nl-opt.on b{color:var(--accent)}
+.nl-none{margin:0}
+.nt-tgt{margin-top:14px;max-width:360px}
+.nf-adv summary{cursor:pointer}
+.nt-one{margin:12px 0 6px}.nt-one summary{cursor:pointer}
+.phone.kakao .phone-msg{background:#fff;color:#191919;border:1px solid #e5e5e5;border-radius:4px 16px 16px 16px}
+.phone.kakao .phone-top{color:#3c1e1e}
+.phone.kakao{background:#bacee0;border-color:#a9bfd4}
+:root[data-theme=dark] .phone.kakao{background:#2b3a4a;border-color:#3a4b5d}
+.phone-btn{display:block;width:100%;margin-top:6px;padding:10px;border-radius:8px;border:1px solid #e5e5e5;background:#f4f4f4;color:#191919;font:inherit;font-size:14px;text-align:center;cursor:pointer}
+.modal.pp{width:min(1180px,100%);height:calc(100vh - 32px);padding:20px 22px;display:flex;flex-direction:column;gap:8px}
+.pp-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.pp-h h3{flex:1;min-width:160px}
+.pp-nav{display:flex;gap:6px;align-items:center}.pp-nav select{min-width:180px;max-width:56vw;font:inherit;font-size:14px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--ink)}
+.pp-sub{margin:0}
+.pp-b{flex:1;min-height:0;display:grid;grid-template-columns:340px minmax(0,1fr);gap:18px}
+.pp-msg{overflow:auto;display:grid;align-content:start;gap:8px}
+.pp-cap{margin:0 0 6px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pp-cap small{font-weight:400;font-size:12px;color:var(--ink-3);font-family:var(--mono)}
+.pp-rep{display:flex;flex-direction:column;min-height:0}
+.pp-frame{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg)}
+.pp-frame .rp{min-height:0;padding:20px 12px 32px}.pp-frame .rp-shot,.pp-frame .rp-shot-bar{display:none}
+@media (max-width:820px){.modal.pp{height:auto;max-height:calc(100vh - 16px);overflow:auto;padding:16px 14px}.pp-b{grid-template-columns:1fr;flex:none}.pp-msg{overflow:visible}.pp-h h3{min-width:100%}.pp-frame{max-height:none;overflow:visible}}
 .sendbox{border:1px solid var(--line);border-radius:var(--r-md);padding:14px;display:grid;gap:10px}
 .sb-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sb-seg{grid-template-columns:repeat(2,1fr);min-width:260px;flex:1 1 260px;max-width:360px}
@@ -4717,8 +4752,10 @@ async function clinicVotePage() {
   };
 }
 
-async function monthlyPage() {
-  document.title = '월간 리포트 · 오준석T';
+/* tok·root를 주면 운영실 '학부모 화면 미리보기' 창 안에 같은 화면을 그려요 */
+async function monthlyPage(tok = MONTH_TOKEN, root = null) {
+  const app = root || document.getElementById('app'), MONTH_TOKEN = tok;
+  if (!root) document.title = '월간 리포트 · 오준석T';
   app.innerHTML = '<div class="boot">리포트를 불러오는 중…</div>';
   const { data, error } = await sb.rpc('get_monthly_report', { t: MONTH_TOKEN });
   if (error || !data) {
@@ -4808,8 +4845,9 @@ async function monthlyPage() {
 }
 /* 학부모용 주차별(수업별) 리포트: ?w=<token> (DB 056). 수업 종합 리포트·수업 리포트 버튼에 들어가요.
    시험이 없는 주에도 배운 내용·출결·숙제·선생님 피드백·클리닉·최근 테스트 흐름이 보여요. */
-async function weeklyPage() {
-  document.title = '주차 리포트 · 오준석T';
+async function weeklyPage(tok = WEEK_TOKEN, root = null) {
+  const app = root || document.getElementById('app'), WEEK_TOKEN = tok;
+  if (!root) document.title = '주차 리포트 · 오준석T';
   app.innerHTML = '<div class="boot">리포트를 불러오는 중…</div>';
   const { data, error } = await sb.rpc('get_weekly_report', { t: WEEK_TOKEN });
   if (error || !data) {
@@ -4871,8 +4909,9 @@ async function weeklyPage() {
 }
 const REPORT_DEFAULT = { academy: '오준석 과학연구소', teacher: '오준석', contact: '', sms: '[{학원}] {이름} 학생의 {반} {회차}회차 성적표가 나왔어요.\n점수 {점수}점 (반 평균 {평균}점)\n자세히 보기: {링크}' };
 
-async function reportPage() {
-  document.title = '성적표 · 오준석T';
+async function reportPage(tok = REPORT_TOKEN, root = null) {
+  const app = root || document.getElementById('app'), REPORT_TOKEN = tok;
+  if (!root) document.title = '성적표 · 오준석T';
   app.innerHTML = '<div class="boot">성적표를 불러오는 중…</div>';
   const { data, error } = await sb.rpc('get_report', { t: REPORT_TOKEN });
   if (error || !data) {
@@ -5297,7 +5336,7 @@ const NOTICE_TPL = [
       '■ 오늘 배운 내용', _d(v.content), '', '■ 주차별 공지', _d(v.notice), '',
       `■ 출결: ${v.출결 || '기록 없음'}`, `■ 복습 테스트: ${comboScore(v)}`, `■ 숙제 이행도: ${v.과제이행 || '기록 없음'}`, '',
       '■ 개별 특이사항', String(v.memo || '').trim() || '없음', '',
-      `■ ${v.주차 ? v.주차 + '주차' : '이번 주'} 리포트 보기`, `리포트 확인하기: ${v.주간링크 || ''}`],
+      `■ ${v.링크이름 || (v.주차 ? v.주차 + '주차 리포트' : '이번 주 리포트')} 보기`, `리포트 확인하기: ${v.보낼링크 || v.주간링크 || ''}`],
     blocks: () => [], sections: () => [] },
   { id: 'notice', icon: 'chat', name: '공지사항', desc: '제목과 내용을 반 학생·학부모에게 알려요 (준비물·일정 안내 등)',
     fields: [['subject', '제목', 'text', '예: 다음 주 준비물 안내'], ['text', '내용', 'area', '예: 다음 수업에 계산기와 주기율표를 챙겨 와 주세요. {이름}은 학생 이름으로 바뀌어요.', 6]],
@@ -5313,7 +5352,7 @@ const NOTICE_TPL = [
   { id: 'lesson', icon: 'book', name: '수업 리포트', desc: '오늘 수업 내용과 과제를 알려요',
     fields: [['day', '수업 날짜', 'date'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['hw', '과제', 'area', '예: 워크북 p.32~35'], ['note', '전달 사항', 'area']],
     title: v => `${v.이름} 학생 수업 리포트`, blocks: () => [], sections: () => [],
-    body: v => [_head(v, '수업 리포트'), '', `${v.이름} 학생의 ${_day(v.day)} 수업 내용을 안내드립니다.`, '', '■ 오늘 배운 내용', _d(v.content), '', '■ 과제', _d(v.hw), '', '■ 전달 사항', _d(v.note), '', `리포트 확인하기: ${v.주간링크 || ''}`] },
+    body: v => [_head(v, '수업 리포트'), '', `${v.이름} 학생의 ${_day(v.day)} 수업 내용을 안내드립니다.`, '', '■ 오늘 배운 내용', _d(v.content), '', '■ 과제', _d(v.hw), '', '■ 전달 사항', _d(v.note), '', `${v.링크이름 || '리포트'} 확인하기: ${v.보낼링크 || v.주간링크 || ''}`] },
   { id: 'hw', icon: 'note', name: '과제 안내', desc: '과제와 제출 기한을 알려요',
     fields: [['hw', '과제 내용', 'area', '예: 워크북 p.32~35, 오답 노트'], ['due', '제출 기한', 'date'], ['note', '참고', 'area']],
     title: v => `${v.이름} 학생 과제 안내`, blocks: () => [], sections: () => [],
@@ -5361,22 +5400,22 @@ const MSG_SERVER = 'https://sms-production-5a4a6c4a.up.railway.app';
 const ALIM_TPL = {
   /* 아래 6개는 2026-12-09 검수 신청안(/mnt/project-files/alimtalk/알림톡_전체_검수신청.md). 솔라피 템플릿 이름이 똑같아야 자동 연결돼요 */
   '월말 종합 평가': { app: 'monthly', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 평가월: '월이름', 출석률: '출석률', 과제율: '과제율', 테스트평균: '테스트평균', 전달사항: 'note', 리포트링크: '링크' } },
-  '수업 리포트': { app: 'lesson', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 수업날짜: 'day', 배운내용: 'content', 과제: 'hw', 전달사항: 'note', 리포트링크: '주간링크' } },
+  '수업 리포트': { app: 'lesson', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 수업날짜: 'day', 배운내용: 'content', 과제: 'hw', 전달사항: 'note', 리포트링크: '보낼링크' } },
   '과제 안내': { app: 'hw', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 과제: 'hw', 기한: 'due', 참고: 'note' } },
   '클리닉 보강 안내': { app: 'clinic', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 일시: 'when', 장소: 'where', 내용: 'content', 참고: 'note' } },
   '시험 결과 안내': { app: 'test', map: { 지점: '지점', 수업명: '수업명', 학생명: '이름', 시험명: '시험', 점수: '점수표기', 반평균: '평균표기', 결과요약: 'summary', 안내사항: 'note', 리포트링크: '링크' } },
   '클리닉 참여 투표': { app: 'clinicvote', map: { 지점: '지점', 수업명: '수업명', 학생명: '학생명', 클리닉날짜: '클리닉날짜', 시간대: '시간대', 투표링크: '투표링크' } },   // 클리닉 화면 '학생 참여 투표'에서 써요
   '공지사항': { app: 'notice', map: { 지점: '지점', 수업명: '수업명', 반: '반', 학생명: '이름', 제목: 'subject', 공지내용: 'noticeText' } },
-  '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '주간링크' } },
-  '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '주간코드', 리포트링크: '주간링크' } },
+  '주간 피드백 2': { app: 'combo', rank: 2, map: { 지점: '지점', 수업명: '수업명', 과정명: 'course', 주차: '주차', 학생명: '이름', 배운내용: 'content', 주차공지: 'notice', 출결: '출결', 복습테스트: '점수안내', 숙제이행도: '과제이행', 특이사항: 'memo', 리포트링크: '보낼링크' } },
+  '주간 피드백': { app: 'combo', rank: 1, map: { 과목명: '수업명', 과정: '과정', 주차: '주차', 학생명: '이름', 출결: '출결', 점수: '점수안내', 숙제이행도: '과제이행', 이번주숙제: 'notice', 특이사항: 'memo', 리포트코드: '보낼코드', 리포트링크: '보낼링크' } },
 };
 /* 확인 코드는 개인 리포트 링크에만 있어야 해요. 승인 본문에 코드 칸이 있는 옛 템플릿은 그 칸에 ALIM_CODE_HIDDEN 안내를 넣어 써요.
    버튼 주소에만 쓰이는 코드 변수는 허용해요. 승인 본문을 임의로 수정하면 검수 내용과 달라지므로 문자로 대체해요. */
 function alimExposesReportCode(mt) {
   const content = String(mt?.content || '');
   return /(?:확인|리포트|성적표|월간|주간)\s*코드\s*[:：]/.test(content)
-    || tplVars(content).some(n => /^(?:리포트코드|월간코드|주간코드|확인코드|코드)$/.test(String(mt?.map?.[n] || n).replace(/\s+/g, ''))
-      || /^(?:리포트코드|월간코드|주간코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, '')));
+    || tplVars(content).some(n => /^(?:리포트코드|월간코드|주간코드|보낼코드|확인코드|코드)$/.test(String(mt?.map?.[n] || n).replace(/\s+/g, ''))
+      || /^(?:리포트코드|월간코드|주간코드|보낼코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, '')));
 }
 /* 승인 템플릿 목록으로 앱 템플릿별 알림톡 설정을 만들어요. 목록을 못 받으면 저장된 설정(mcfg.tpl)을 써요 */
 function alimFromApproved(list, saved = {}) {
@@ -5421,7 +5460,8 @@ function msgSources(t) {
   (more[t.id] || []).forEach(x => L.push(x));
   if (['test', 'combo', 'monthly'].includes(t.id)) L.push(['리포트코드', '리포트 확인 코드 (링크 끝 코드)']);
   if (t.id === 'combo') L.push(['지점', '지점 (부천 러셀)'], ['수업명', '수업 이름'], ['과정', '과정명 (없으면 윈터스쿨·정규반)'], ['점수안내', '복습 테스트 점수 (반 평균 포함)'], ['memo', '개별 특이사항'], ['주간링크', '이번 주차(그날 수업) 리포트 링크'], ['주간코드', '주차 리포트 확인 코드'], ['월간링크', '이번 달 월간 리포트 링크'], ['월간코드', '월간 리포트 확인 코드']);
-  if (t.id === 'lesson') L.push(['주간링크', '이번 주차(그날 수업) 리포트 링크']);
+  if (t.id === 'lesson') L.push(['주간링크', '이번 주차(그날 수업) 리포트 링크'], ['월간링크', '이번 달 월간 리포트 링크']);
+  if (t.id === 'combo' || t.id === 'lesson') L.push(['보낼링크', '보낼 때 고른 성적표 링크 (주차·월간·시험)'], ['보낼코드', '고른 성적표 링크의 확인 코드']);
   L.push(['안내문', '앱이 만든 안내문 전체']);
   return L;
 }
@@ -5444,6 +5484,7 @@ function msgValue(key, t, v, cfg) {
   else if (key === '제목') out = t.title(v); else if (key === '안내문') out = buildNotice(t, v, cfg);
   else if (key === '리포트코드') out = (/[?&][rmw]=([^&#]+)/.exec(v.링크 || '') || [])[1] || '';
   else if (key === '주간코드') out = (/[?&]w=([^&#]+)/.exec(v.주간링크 || '') || [])[1] || '';
+  else if (key === '보낼코드') out = (/[?&][rmw]=([^&#]+)/.exec(v.보낼링크 || '') || [])[1] || '';
   else if (key === '월간코드') out = (/[?&]m=([^&#]+)/.exec(v.월간링크 || '') || [])[1] || '';
   else if (key === '점수안내') out = comboScore(v);
   else if (key === '점수표기') out = v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점` : '';
@@ -5462,7 +5503,7 @@ const ALIM_CODE_HIDDEN = '아래 버튼을 눌러 확인해 주세요';
 /* 알림톡 설정(mt)으로 학생 한 명의 알림톡 본문·변수를 만들어요 */
 function fillAlim(mt, t, v, cfg) {
   const variables = {};
-  const isCode = n => /^(?:리포트코드|월간코드|주간코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, ''));
+  const isCode = n => /^(?:리포트코드|월간코드|주간코드|보낼코드|확인코드|코드)$/.test(String(n).replace(/\s+/g, ''));
   mtVars(mt).forEach(n => {
     const key = mt.map?.[n] || msgAutoKey(n, t);
     variables[n] = mt.hideCode && tplVars(mt.content).includes(n) && (isCode(n) || isCode(key)) ? ALIM_CODE_HIDDEN : msgValue(key, t, v, cfg);
@@ -5550,7 +5591,7 @@ function msgSettingsDialog(mcfg, startTpl) {
 
 async function smsView(main, rid) {
   const ok = live();
-  const head = chapHead('학생 관리', '', '공지사항 발송', '템플릿을 고르고 내용을 채우면 학생마다 문자가 만들어져요.');
+  const head = chapHead('학생 관리', '', '공지사항 발송', '무엇을 · 누구에게 보낼지 고르고 내용을 채운 뒤, 학부모가 받을 화면을 미리 보고 보내요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   const [cfg, , mcfg0] = await Promise.all([loadReportSettings(), loadClasses(), loadMsgSettings().catch(() => ({ server: '', tpl: {} })), curLoad()]);
   let mcfg = mcfg0, preRound = null;
@@ -5558,31 +5599,34 @@ async function smsView(main, rid) {
   if (!ok()) return;
   const t0 = today(), defMonth = +t0.slice(8) >= 20 ? t0.slice(0, 7) : prevMonth(t0.slice(0, 7));
   const st = { tpl: preRound ? 'test' : 'combo', cls: preRound?.class_id || '', target: 'parent', v: { round: preRound?.id || '', cround: '', day: t0, month: defMonth }, studs: [], contact: {}, rounds: [], res: {}, test: null, pick: new Set(), sent: new Set(),
-    day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false, cmr: {}, cwr: {}, memo: {}, chan: 'ata', out: {}, groups: [], health: { state: 'check' }, busy: false };
-  main.innerHTML = head + `<div class="nt">
+    day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false, cmr: {}, cwr: {}, memo: {}, chan: 'ata', out: {}, groups: [], health: { state: 'check' }, busy: false, link: (() => { try { return JSON.parse(localStorage.getItem('5c-sms-link') || '{}') || {}; } catch { return {}; } })(), adv: false };
+  const mobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  main.innerHTML = head + `<p class="nt-flow" id="ntflow"></p><div class="nt">
     <div class="stack nt-main">
-      <section class="card"><h2 class="h2"><span class="step num">1</span>템플릿 고르기</h2><div class="tpls" id="tpls"></div></section>
-      <section class="card"><h2 class="h2"><span class="step num">2</span>받는 학생</h2>
-        <div class="pk-row"><div id="pksum" class="pk-sum"></div><button type="button" class="btn" id="pkbtn">학생 선택</button>
-          <label class="f pk-tgt">받는 사람<select id="ntgt"><option value="parent">학부모</option><option value="student">학생</option><option value="both">학생·학부모 둘 다</option></select></label></div></section>
-      <section class="card"><h2 class="h2"><span class="step num">3</span>내용 채우기</h2><div id="nfields" class="nfields"></div></section>
-      <section class="card"><h2 class="h2"><span class="step num">4</span>보내기 <small id="nsum"></small></h2>
+      <section class="card" id="nstep1"><h2 class="h2"><span class="step num">1</span>무엇을 보낼까요?</h2><div id="tpls"></div><div id="nlink"></div></section>
+      <section class="card" id="nstep2"><h2 class="h2"><span class="step num">2</span>누구에게 보낼까요?</h2>
+        <div class="pk-row"><div id="pksum" class="pk-sum"></div><button type="button" class="btn" id="pkbtn">학생 선택</button></div>
+        <div class="f nt-tgt">받는 사람<div class="seg" id="ntgt" role="radiogroup" aria-label="받는 사람">${[['parent', '학부모'], ['student', '학생'], ['both', '둘 다']].map(([v, l]) => `<label class="seg-opt"><input type="radio" name="ntgt" value="${v}"${v === st.target ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div></section>
+      <section class="card" id="nstep3"><h2 class="h2"><span class="step num">3</span>내용 채우기 <small>이름·점수·출결·링크는 학생마다 자동으로 들어가요</small></h2><div id="nfields" class="nfields"></div></section>
+      <section class="card" id="nstep4"><h2 class="h2"><span class="step num">4</span>확인하고 보내기 <small id="nsum"></small></h2>
+        <div class="nt-check"><p class="nt-flow sm" id="ntflow2"></p><button type="button" class="btn solid" id="npv">학부모 화면 미리보기</button></div>
         <div class="sendbox" id="sendbox"><div class="sb-st" id="sbst"><span class="pill">발송 서버 확인 중…</span></div>
           <div class="sb-row"><div class="seg sb-seg" id="nchan" role="radiogroup" aria-label="보내는 방법"><label class="seg-opt"><input type="radio" name="nchan" value="ata" checked><span>알림톡 <small>안 되면 문자</small></span></label><label class="seg-opt"><input type="radio" name="nchan" value="sms"><span>문자만</span></label></div>
             <button type="button" class="btn solid" id="nsend" disabled>한 번에 보내기</button><button type="button" class="btn sm" id="nchk" hidden>결과 확인</button></div>
           <p class="help" id="sbhelp"></p></div>
-        <p class="help" style="margin:14px 0 12px">${/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? "한 명씩 보내려면 '문자'를 누르세요. 번호와 내용이 채워진 채 문자 앱이 열려요." : "한 명씩 직접 보내려면 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요."}</p>
-        <div class="bar" style="margin:0 0 10px;justify-content:flex-end"><button class="btn sm" id="ncopy">전체 문구 복사</button></div>
+        <details class="nt-one"><summary class="help">한 명씩 따로 보내기·복사하기</summary>
+          <p class="help" style="margin:10px 0 12px">${mobileUA ? "학생 줄의 '문자'를 누르면 번호와 내용이 채워진 채 문자 앱이 열려요." : "학생 줄의 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요."}</p>
+          <div class="bar" style="margin:0 0 10px;justify-content:flex-end"><button class="btn sm" id="ncopy">전체 문구 복사</button></div></details>
         <div id="nlist" class="nlist"></div></section>
       <details class="card"><summary class="h2" style="margin:0;cursor:pointer">학원 정보 <small>문자 맨 위·아래와 성적표에 나와요</small></summary>
         <form id="cf" novalidate style="margin-top:16px"><div class="row"><label class="f">학원 이름<input name="academy" value="${esc(cfg.academy)}"></label><label class="f">담당 선생님<input name="teacher" value="${esc(cfg.teacher)}"></label></div>
           <div class="bar"><button class="btn solid">저장</button><p class="msg" id="cf-msg"></p></div></form></details>
     </div>
-    <aside class="nt-side"><div class="phone"><div class="phone-top">미리보기 <span id="pv-who"></span></div><pre class="phone-msg" id="pv"></pre></div>
+    <aside class="nt-side"><div class="phone" id="pvphone"><div class="phone-top">미리보기 <span id="pv-who"></span></div><pre class="phone-msg" id="pv"></pre><div id="pvbtn"></div></div>
       <p class="help nt-count" id="pvn"></p>
+      <button type="button" class="btn" id="pvopen">이 학생 성적표 화면까지 보기</button>
       <div class="nt-tip"><b>보내기 전에</b><p>할인·홍보 문구가 들어간 문자는 광고 문자 규정이 따로 있어요. 수업 안내만 담아 주세요.</p></div></aside></div>`;
   const $ = id => document.getElementById(id);
-  $('ntgt').value = st.target;
   const tpl = () => NOTICE_TPL.find(t => t.id === st.tpl);
   const scoreOf = sid => { const r = st.res[sid]; if (!r) return { 점수: '', 맞은수: '' }; return r.absent ? { 점수: '결시' } : { 점수: fmtScore(r.score), 맞은수: r.correct }; };
   const avg = () => { const sc = Object.values(st.res).filter(x => !x.absent && x.score != null).map(x => +x.score); return sc.length ? fmtScore(sc.reduce((a, b) => a + b, 0) / sc.length) : '-'; };
@@ -5590,13 +5634,14 @@ async function smsView(main, rid) {
   const rd = () => st.rounds.find(r => r.id === curRound());
   const hwText = l => !l?.length ? '' : l.length === 1 ? `${HW_ST[hwSt(l[0])][0]} (${l[0].title})` : ['good', 'poor', 'missing'].map(k => [k, l.filter(x => hwSt(x) === k).length]).filter(x => x[1]).map(([k, n]) => `${HW_ST[k][0]} ${n}`).join(' · ');
   const extraVals = s => {
-    if (st.tpl === 'lesson') return { 주간링크: s && st.cwr[s.id] ? weekUrl(st.cwr[s.id].token) : weekUrl('…'), 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
+    const L = linkFor(s), pick = L ? { 보낼링크: L.url, 링크이름: L.label } : {};
+    if (st.tpl === 'lesson') return { 주간링크: s && st.cwr[s.id] ? weekUrl(st.cwr[s.id].token) : weekUrl('…'), 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…'), ...pick };
     if (st.tpl === 'combo') return { 주차: st.cls && st.v.day ? weekOf(st.cls, st.v.day) : null,
       출결: s ? attLabel(st.day.att[s.id]) : '출석', 과제이행: s ? hwText(st.day.hw[s.id]) : '완료 (워크북 p.20~25)',
       지점: branchTag(st.cls), 수업명: CLASSES.find(c => c.id === st.cls)?.name || '', 과정: st.v.course || (st.cls ? termOf(st.cls) : ''),
       난이도: LEVEL[st.v.level] || (() => { const f = st.test ? testPoints(st.test).reduce((a, b) => a + b, 0) : 0, sc = Object.values(st.res).filter(x => !x.absent && x.score != null).map(x => +x.score);
         return f > 0 && sc.length ? LEVEL[autoLevel(100 * sc.reduce((a, b) => a + b, 0) / sc.length / f)] : ''; })(),
-      memo: s ? st.memo[s.id] || '' : '수업 태도가 좋아요. 오답 정리를 꼼꼼히 해 주세요.', 주간링크: s && st.cwr[s.id] ? weekUrl(st.cwr[s.id].token) : weekUrl('…'), 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…') };
+      memo: s ? st.memo[s.id] || '' : '수업 태도가 좋아요. 오답 정리를 꼼꼼히 해 주세요.', 주간링크: s && st.cwr[s.id] ? weekUrl(st.cwr[s.id].token) : weekUrl('…'), 월간링크: s && st.cmr[s.id] ? monthUrl(st.cmr[s.id].token) : monthUrl('…'), ...pick };
     if (st.tpl === 'monthly') { const m = s ? st.mon[s.id] || {} : { 출석률: '100%', 과제율: '90%', 테스트평균: '85점' }, r = s && st.mr[s.id];
       return { 월이름: /^\d{4}-\d{2}$/.test(st.v.month || '') ? `${+st.v.month.slice(5)}월` : '이번 달', ...m, 링크: r ? monthUrl(r.token) : monthUrl('…') }; }
     return {};
@@ -5611,12 +5656,50 @@ async function smsView(main, rid) {
   const sentKey = (id,target) => [st.tpl,st.tpl==='test'||st.tpl==='combo'?curRound()+'|'+st.v.day:st.tpl==='monthly'?st.v.month:'',id,target].join('|');
   const eligible = s => st.pick.has(s.id) && (st.tpl !== 'test' || !!st.res[s.id]) && (st.tpl !== 'monthly' || !!st.mr[s.id]);
 
+  /* 무엇을 보낼지: 성적·리포트 / 안내 두 묶음 */
+  const TPL_GROUPS = [['성적·리포트 보내기', '학생마다 성적표 링크가 같이 가요', ['combo', 'monthly', 'test']], ['안내 보내기', '같은 안내를 반 학생마다 보내요', ['notice', 'hw', 'clinic', 'lesson']]];
   function drawTpls() {
-    $('tpls').innerHTML = NOTICE_TPL.map(t => `<button type="button" class="tpl${t.id === st.tpl ? ' on' : ''}" data-t="${t.id}" aria-pressed="${t.id === st.tpl}">${ico(t.icon)}<span><b>${t.name} <i class="tpl-ch${mcfg.tpl?.[t.id]?.templateId ? ' ata' : ''}">${mcfg.tpl?.[t.id]?.templateId ? '알림톡' : '문자'}</i></b><small>${t.desc}</small></span></button>`).join('');
+    const card = t => `<button type="button" class="tpl${t.id === st.tpl ? ' on' : ''}" data-t="${t.id}" aria-pressed="${t.id === st.tpl}">${ico(t.icon)}<span><b>${t.name} <i class="tpl-ch${mcfg.tpl?.[t.id]?.templateId ? ' ata' : ''}">${mcfg.tpl?.[t.id]?.templateId ? '알림톡' : '문자'}</i></b><small>${t.desc}</small></span></button>`;
+    const used = TPL_GROUPS.flatMap(g => g[2]), rest = NOTICE_TPL.filter(t => !used.includes(t.id));
+    $('tpls').innerHTML = TPL_GROUPS.map(([h, d, ids], i) => `<div class="tpl-g"><p class="tpl-gh">${h} <small>${d}</small></p><div class="tpls">${ids.map(id => NOTICE_TPL.find(t => t.id === id)).filter(Boolean).concat(i === 1 ? rest : []).map(card).join('')}</div></div>`).join('');
+    drawLink();
   }
+  /* 성적표 링크: 학부모가 '리포트 확인하기'를 누르면 열리는 화면 */
+  const LINK_KIND = { week: ['주차 리포트', '그날 수업 한 번: 출결·숙제·복습 테스트·배운 내용·선생님 피드백'], month: ['월간 리포트', '한 달 전체: 출석률·과제율·시험 추이·약한 단원·선생님 한마디'], test: ['시험 성적표', '고른 복습 테스트 한 회: 점수·석차·틀린 문항'] };
+  const linkOpts = () => ({ combo: ['week', 'month', ...(st.test ? ['test'] : [])], lesson: ['week', 'month'], monthly: ['month'], test: ['test'] }[st.tpl] || []);
+  const curLink = () => { const o = linkOpts(); return o.includes(st.link[st.tpl]) ? st.link[st.tpl] : o[0] || ''; };
+  const monthOfDay = () => /^\d{4}-\d{2}/.test(st.v.day || '') ? `${+st.v.day.slice(5, 7)}월` : '이번 달';
+  /* 학생 한 명에게 갈 성적표 링크 (시험을 안 본 학생은 주차 리포트로) */
+  function linkFor(s) {
+    let k = curLink(); if (!k) return null;
+    if (k === 'test' && s && !st.res[s.id]) k = 'week';
+    const wk = st.cls && st.v.day ? weekOf(st.cls, st.v.day) : null;
+    if (k === 'week') return { kind: k, url: weekUrl(s && st.cwr[s.id] ? st.cwr[s.id].token : '…'), label: wk ? `${wk}주차 리포트` : '이번 주 리포트', tok: s && st.cwr[s.id]?.token };
+    if (k === 'month') { const r = st.tpl === 'monthly' ? s && st.mr[s.id] : s && st.cmr[s.id];
+      return { kind: k, url: monthUrl(r ? r.token : '…'), label: st.tpl === 'monthly' ? `${/^\d{4}-\d{2}$/.test(st.v.month || '') ? +st.v.month.slice(5) + '월' : '이번 달'} 월간 리포트` : `${monthOfDay()} 월간 리포트`, tok: r?.token }; }
+    return { kind: k, url: reportUrl(s && st.res[s.id] ? st.res[s.id].report_token : '…'), label: '시험 성적표', tok: s && st.res[s.id]?.report_token };
+  }
+  function drawLink() {
+    const o = linkOpts(), k = curLink();
+    if (!o.length) { $('nlink').innerHTML = '<p class="help nl-none">이 안내에는 성적표 링크가 들어가지 않아요.</p>'; return; }
+    $('nlink').innerHTML = `<div class="nl"><p class="tpl-gh">성적표 링크 <small>학부모가 '리포트 확인하기'를 누르면 열리는 화면이에요</small></p>
+      <div class="nl-opts" role="radiogroup" aria-label="성적표 링크">${o.map(x => `<label class="nl-opt${x === k ? ' on' : ''}"><input type="radio" name="nlink" value="${x}"${x === k ? ' checked' : ''}${o.length === 1 ? ' disabled' : ''}><b>${LINK_KIND[x][0]}</b><small>${LINK_KIND[x][1]}</small></label>`).join('')}</div>
+      ${st.tpl === 'combo' && !st.test ? '<p class="help">3단계에서 복습 테스트를 고르면 \'시험 성적표\'도 고를 수 있어요.</p>' : ''}${k === 'test' && st.tpl === 'combo' ? '<p class="help">그날 시험을 보지 않은 학생에게는 주차 리포트가 가요.</p>' : ''}</div>`;
+  }
+  /* 지금 설정을 한 문장으로: 무엇을 · 누구에게 · 어떻게 */
+  function drawFlow() {
+    const t = tpl(), n = st.studs.filter(eligible).length, L = linkFor(null), chan = !st.cls ? '' : useAlim() ? '알림톡' : '문자';
+    const who = { parent: '학부모', student: '학생', both: '학생·학부모' }[st.target];
+    const part = (txt, step, empty) => `<a href="#" data-go="${step}" class="${txt ? '' : 'empty'}">${esc(txt || empty)}</a>`;
+    const html = `${part(t.name, 1)}${L ? `<span>(링크: ${part(LINK_KIND[L.kind][0], 1)})</span>` : ''}를 ${part(st.cls ? `${clsName(st.cls)} ${n}명` : '', 2, '(반·학생 고르기)')}의 ${part(who, 2)}에게${chan ? ` ${part(chan, 4)}${chan === '문자' ? '로' : '으로'}` : ''} 보내요`;
+    $('ntflow').innerHTML = html; $('ntflow2').innerHTML = html;
+  }
+  $('ntflow').parentElement.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (!a) return; e.preventDefault(); $('nstep' + a.dataset.go)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  /* 자주 안 바꾸는 칸은 '더 보기'에 접어 둬요 */
+  const ADV = { combo: ['course', 'level'] };
   function drawFields() {
-    const t = tpl();
-    $('nfields').innerHTML = t.fields.map(([k, label, type, ph, rows]) => {
+    const t = tpl(), adv = ADV[t.id] || [];
+    const one = ([k, label, type, ph, rows]) => {
       if (type === 'round') return `<label class="f">${label}<select data-k="round">${!st.cls ? '<option value="">받는 학생(반)을 먼저 골라 주세요</option>' : st.rounds.length ? st.rounds.map(r => `<option value="${r.id}"${r.id === st.v.round ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('') : '<option value="">이 반에 회차가 없어요</option>'}</select></label>`;
       if (type === 'round0') return `<label class="f">${label}<select data-k="${k}"><option value="">${st.cls ? '시험 결과 넣지 않음' : '받는 학생(반)을 먼저 골라 주세요'}</option>${st.rounds.map(r => `<option value="${r.id}"${r.id === st.v[k] ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('')}</select></label>`;
       if (type === 'level') return `<label class="f">${label}<select data-k="${k}"><option value="">자동 (반 평균으로 판정)</option>${Object.entries(LEVEL).map(([v, l]) => `<option value="${v}"${st.v[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
@@ -5627,7 +5710,11 @@ async function smsView(main, rid) {
       }
       if (type === 'area') return `<label class="f">${label}<textarea data-k="${k}" rows="${rows || 2}" placeholder="${esc(ph || '')}">${esc(st.v[k] || '')}</textarea></label>`;
       return `<label class="f">${label}<input data-k="${k}" type="${type}" value="${esc(st.v[k] || '')}" placeholder="${esc(ph || '')}"></label>`;
-    }).join('');
+    };
+    const advF = t.fields.filter(f => adv.includes(f[0]));
+    $('nfields').innerHTML = t.fields.filter(f => !adv.includes(f[0])).map(one).join('')
+      + (advF.length ? `<details class="nf-adv"${st.adv ? ' open' : ''}><summary class="help">더 보기 · ${advF.map(f => f[1]).join(' · ')}</summary><div class="nfields">${advF.map(one).join('')}</div></details>` : '');
+    $('nfields').querySelector('.nf-adv')?.addEventListener('toggle', e => { st.adv = e.target.open; });
   }
   function drawPick() {
     $('pksum').innerHTML = st.cls ? `${clsTag(st.cls)} <span class="num">${st.pick.size}명</span> <span class="dim">${esc(st.studs.filter(x => st.pick.has(x.id)).slice(0, 6).map(x => x.name).join(', '))}${st.pick.size > 6 ? ' …' : ''}</span>` : '<span class="dim">아직 고르지 않았어요</span>';
@@ -5649,13 +5736,61 @@ async function smsView(main, rid) {
     $('nsum').textContent = `학생 ${rows.length}명 · 수신 대상 ${recipients.length}건 · 번호 없음 ${recipients.filter(x=>!x.ph).length}건`;
   }
   let pvSid = null;
-  function drawPreview() {
-    const s = st.studs.find(x => x.id === pvSid && eligible(x)) || st.studs.find(eligible) || null;
+  /* 학생 한 명이 받을 메시지 (알림톡이면 승인 본문에 값을 채운 것) */
+  function msgOf(s) {
     const alim = useAlim(), body = alim ? fillAlim(curMt(), tpl(), valsFor(s), cfg).text : buildNotice(tpl(), valsFor(s), cfg);
-    $('pv').textContent = body; $('pv-who').textContent = `${alim ? '알림톡 ' : ''}${s ? `· ${s.name}` : '· 예시'}`;
-    const b = smsBytes(body); $('pvn').textContent = alim ? `${body.length}자 · 알림톡${body.length > 1000 ? ' (1,000자를 넘어요)' : ''}` : `${body.length}자 · ${b <= 90 ? '단문(SMS)' : b <= 2000 ? '장문(LMS)' : '너무 길어요'}`;
+    const b = smsBytes(body), L = linkFor(s);
+    return { alim, body, L, count: alim ? `${body.length}자 · 알림톡${body.length > 1000 ? ' (1,000자를 넘어요)' : ''}` : `${body.length}자 · ${b <= 90 ? '단문(SMS)' : b <= 2000 ? '장문(LMS)' : '너무 길어요'}` };
   }
-  const redraw = () => { drawList(); drawPreview(); drawSend(); };
+  /* 알림톡은 링크가 본문 대신 버튼으로 가요 */
+  const msgBtn = m => { const mt = curMt(); return m.alim && m.L && mtVars(mt).some(n => /링크/.test(mt.map?.[n] || msgAutoKey(n, tpl()))) ? `<button type="button" class="phone-btn" data-a="rep" title="${esc(m.L.label)}">리포트 확인하기</button>` : ''; };
+  function drawPreview() {
+    const s = st.studs.find(x => x.id === pvSid && eligible(x)) || st.studs.find(eligible) || null, m = msgOf(s);
+    $('pv').textContent = m.body; $('pv-who').textContent = `${m.alim ? '알림톡 ' : '문자 '}${s ? `· ${s.name}` : '· 예시'}`;
+    $('pvphone').classList.toggle('kakao', m.alim); $('pvbtn').innerHTML = msgBtn(m);
+    $('pvn').textContent = m.count;
+    $('pvopen').textContent = m.L ? `${s ? s.name + ' 학생' : '예시'} ${m.L.label} 화면까지 보기` : '학부모가 받는 화면 크게 보기';
+  }
+  /* 학부모 화면 미리보기: 받는 메시지 + 버튼을 누르면 열리는 성적표를 학생마다 넘겨 보며 확인 (아무것도 보내지 않아요) */
+  function openPreview(sid, target) {
+    const rows = recipientRows();
+    if (!rows.length) return toast(st.cls ? '미리 볼 학생이 없어요' : "2단계에서 반과 학생을 먼저 골라 주세요");
+    let i = Math.max(0, rows.findIndex(r => r.s.id === sid && (!target || r.target === target))), seq = 0;
+    const v = document.createElement('div'); v.className = 'modal-veil';
+    v.innerHTML = `<div class="modal pp" role="dialog" aria-modal="true" aria-label="학부모 화면 미리보기">
+      <div class="pp-h"><h3>학부모 화면 미리보기</h3><span class="pp-nav"><button type="button" class="btn sm" data-a="prev" aria-label="이전 학생">‹</button><select id="pp-sel" aria-label="학생 고르기">${rows.map((r, k) => `<option value="${k}">${esc(r.s.name)} · ${targetLabel(r.target)}${r.ph ? '' : ' (번호 없음)'}</option>`).join('')}</select><button type="button" class="btn sm" data-a="next" aria-label="다음 학생">›</button></span><button type="button" class="btn sm" data-x>닫기</button></div>
+      <p class="help pp-sub">미리 보기만 해요. 여기서는 아무것도 보내지지 않아요. ← → 키로 학생을 넘겨요.</p>
+      <div class="pp-b"><div class="pp-msg"><p class="pp-cap"><span class="step num">1</span>휴대폰으로 받는 메시지</p><div class="phone" id="pp-phone"><div class="phone-top" id="pp-top"></div><pre class="phone-msg" id="pp-text"></pre><div id="pp-btn"></div></div><p class="help" id="pp-n"></p></div>
+        <div class="pp-rep"><p class="pp-cap"><span class="step num">2</span><span id="pp-rcap">링크를 누르면 열리는 화면</span></p><div class="pp-frame" id="pp-frame"></div></div></div></div>`;
+    const q = x => v.querySelector(x);
+    const close = () => { v.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); else if (e.target.tagName !== 'SELECT' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { go(i + (e.key === 'ArrowLeft' ? -1 : 1)); } };
+    async function go(k) {
+      i = (k + rows.length) % rows.length; q('#pp-sel').value = i;
+      const r = rows[i], m = msgOf(r.s), my = ++seq;
+      q('#pp-top').textContent = `${m.alim ? '카카오 알림톡' : '문자'} · ${r.s.name} ${targetLabel(r.target)}${r.ph ? ' · ' + fmtPhone(r.ph) : ' · 번호 없음 (보낼 때 빠져요)'}`;
+      q('#pp-phone').classList.toggle('kakao', m.alim); q('#pp-text').textContent = m.body; q('#pp-btn').innerHTML = msgBtn(m); q('#pp-n').textContent = m.count;
+      const fr = q('#pp-frame');
+      if (!m.L) { q('#pp-rcap').textContent = '성적표 링크 없음'; fr.innerHTML = '<p class="empty">이 안내에는 성적표 링크가 들어가지 않아요. 왼쪽 메시지만 가요.</p>'; return; }
+      q('#pp-rcap').innerHTML = `${esc(m.L.label)}<small>학부모가 ${m.alim ? "'확인하기' 버튼" : '링크'}을 누르면 보는 화면이에요</small>`;
+      if (!m.L.tok) { fr.innerHTML = `<p class="empty">${esc(r.s.name)} 학생의 ${esc(m.L.label)} 링크가 아직 없어요.${st.tpl === 'monthly' ? ' 평가할 달을 골라 주세요.' : ''}</p>`; return; }
+      const box = document.createElement('div'); box.className = 'pp-in'; fr.replaceChildren(box);
+      try { await ({ week: weeklyPage, month: monthlyPage, test: reportPage })[m.L.kind](m.L.tok, box); } catch (e) { if (my === seq) box.innerHTML = `<p class="msg bad">화면을 그리지 못했어요: ${esc(e.message || e)}</p>`; }
+      if (my !== seq) return;
+      box.querySelectorAll('a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+      fr.scrollTop = 0;
+    }
+    v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) return close(); const a = e.target.closest('[data-a]'); if (!a) return;
+      if (a.dataset.a === 'prev') go(i - 1); else if (a.dataset.a === 'next') go(i + 1); else if (a.dataset.a === 'rep') q('#pp-frame').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    q('#pp-sel').addEventListener('change', e => go(+e.target.value));
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', () => { if (v.isConnected) close(); }, { once: true });
+    document.body.appendChild(v); go(i);
+  }
+  $('npv').onclick = () => openPreview(pvSid);
+  $('pvopen').onclick = () => openPreview(pvSid);
+  $('pvbtn').onclick = () => openPreview(pvSid);
+  const redraw = () => { drawLink(); drawList(); drawPreview(); drawSend(); drawFlow(); };
   async function loadClass(ids) {
     const [en, rds] = await Promise.all([
       sb.from('enrollments').select('students(id, name, active)').eq('class_id', st.cls),
@@ -5758,8 +5893,9 @@ async function smsView(main, rid) {
     redraw();
   }
   $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; if (st.tpl === 'free') st.chan = 'sms'; drawTpls(); loadRound(); });
+  $('nlink').addEventListener('change', e => { if (e.target.name !== 'nlink') return; st.link[st.tpl] = e.target.value; try { localStorage.setItem('5c-sms-link', JSON.stringify(st.link)); } catch {} drawLink(); redraw(); });
   $('pkbtn').onclick = async () => { const r = await pickStudents({ cls: st.cls, picked: [...st.pick] }); if (!r) return; st.cls = r.cls; await loadClass(r.ids); };
-  $('ntgt').addEventListener('change', e => { st.target = e.target.value; redraw(); });
+  $('ntgt').addEventListener('change', e => { if (e.target.name !== 'ntgt') return; st.target = e.target.value; redraw(); });
   $('nfields').addEventListener('click', e => { const b = e.target.closest('[data-ins]'); if (!b) return;
     const ta = $('nfields').querySelector('[data-k=content]'); if (!ta) return;
     const v = ta.value.trim(); ta.value = v ? (v.split(/,\s*/).includes(b.dataset.ins) ? v : v + ', ' + b.dataset.ins) : b.dataset.ins;
@@ -5792,9 +5928,11 @@ async function smsView(main, rid) {
       const at=new Date().toISOString(),rids=[...new Set(valid.map(x=>st.mr[x.s.id]?.id).filter(Boolean))];
       if(rids.length){const r=await sb.from('monthly_reports').update({sent_at:at}).in('id',rids);if(r.error)toast(r.error.message,4000);}
     }
-    if(st.tpl==='combo'||st.tpl==='lesson'){
-      const at=new Date().toISOString(),wids=[...new Set(valid.map(x=>st.cwr[x.s.id]?.id).filter(Boolean))];
+    if(st.tpl==='combo'||st.tpl==='lesson'){   // 고른 성적표 링크(주차·월간)에 보낸 시각
+      const at=new Date().toISOString(),kind=x=>linkFor(x.s)?.kind;
+      const wids=[...new Set(valid.filter(x=>kind(x)==='week').map(x=>st.cwr[x.s.id]?.id).filter(Boolean))],mids=[...new Set(valid.filter(x=>kind(x)==='month').map(x=>st.cmr[x.s.id]?.id).filter(Boolean))];
       if(wids.length){const r=await sb.from('weekly_reports').update({sent_at:at}).in('id',wids);if(r.error)console.warn(r.error.message);}
+      if(mids.length){const r=await sb.from('monthly_reports').update({sent_at:at}).in('id',mids);if(r.error)console.warn(r.error.message);}
     }
     if((st.tpl==='test'||st.tpl==='combo')&&st.test&&rd()){
       const at=new Date().toISOString(),ids=[...new Set(valid.map(x=>x.s.id))].filter(id=>st.res[id]);
@@ -5812,7 +5950,7 @@ async function smsView(main, rid) {
       if(v.trim())st.memo[s.id]=v.trim();else delete st.memo[s.id];saveMemo();pvSid=s.id;redraw();return;}
     if(b.dataset.a==='cmt'&&st.mr[s.id]){const r=st.mr[s.id];const v=await textDialog({title:`${s.name} 학생 · 선생님 한마디`,text:'월말 리포트 맨 위에 나와요. 한 달 동안의 태도, 잘한 점, 다음 달 목표를 적어 주세요.',value:r.comment||''});if(v==null)return;
       const {error}=await sb.from('monthly_reports').update({comment:v.trim()||null,updated_at:new Date().toISOString()}).eq('id',r.id);if(error)return toast(error.message,4000);r.comment=v.trim()||null;toast('저장했어요');if(ok())redraw();return;}
-    if(b.dataset.a==='view'){pvSid=s.id;drawPreview();if(innerWidth<980)$('pv').scrollIntoView({behavior:'smooth',block:'center'});}
+    if(b.dataset.a==='view'){pvSid=s.id;drawPreview();openPreview(s.id,target);return;}
     if(b.dataset.a==='sms')markSent([{s,target,ph}]);
     if(b.dataset.a==='copy'&&await copy(body))markSent([{s,target,ph}]);
   });
@@ -5870,7 +6008,7 @@ async function smsView(main, rid) {
     if (st.tpl === 'free' && !String(st.v.text || '').trim()) return toast('보낼 내용을 적어 주세요');
     if (chan === 'ata' && alimWhy()) return toast(alimWhy(), 4000);
     const yes = await dialog({ title: `${rows.length}건을 ${chan === 'ata' ? '알림톡으로' : '문자로'} 보낼까요?`, ok: '보내기',
-      text: `${t.name} · ${clsName(st.cls)} · ${{ parent: '학부모', student: '학생', both: '학생·학부모' }[st.target]}. ${chan === 'ata' ? '알림톡을 못 받는 번호는 같은 내용이 문자로 가요. ' : ''}${none ? `번호 없는 ${none}건은 빠져요. ` : ''}${st.health.state === 'dry' ? '지금은 시험 모드라 실제로는 보내지지 않아요.' : '보낸 뒤에는 취소할 수 없어요.'}` });
+      text: `${t.name} · ${clsName(st.cls)} · ${{ parent: '학부모', student: '학생', both: '학생·학부모' }[st.target]}${linkFor(null) ? ` · 성적표 링크: ${LINK_KIND[linkFor(null).kind][0]}` : ''}. ${chan === 'ata' ? '알림톡을 못 받는 번호는 같은 내용이 문자로 가요. ' : ''}${none ? `번호 없는 ${none}건은 빠져요. ` : ''}${st.health.state === 'dry' ? '지금은 시험 모드라 실제로는 보내지지 않아요.' : '보낸 뒤에는 취소할 수 없어요.'}` });
     if (!yes || !ok()) return;
     st.busy = true; drawSend();
     const msgs = rows.map(x => { const v = valsFor(x.s), ref = x.s.id + '|' + x.target;
@@ -8114,11 +8252,11 @@ const TOURS = [
     { go: 'reports', el: ['#mr-range', '#mr-class', '[data-mode]'], t: '반과 리포트 기간', d: '반을 고른 뒤 리포트 기간을 눌러요. 캘린더에 그 반 수업만 "N주차"로 떠요. 시작 수업과 끝 수업을 차례로 누르면 그 기간 리포트가 아래에 나와요.' },
   ]},
   { id: 'sms', icon: 'chat', title: '공지사항 발송', desc: '템플릿으로 학부모·학생에게 알림톡이나 문자를 보내요.', steps: [
-    { go: 'sms', el: [R('sms')], t: '공지사항 발송', d: '1→4 순서대로 채우면 학생마다 문구가 만들어져요.' },
-    { go: 'sms', el: ['#tpls'], t: '1. 템플릿 고르기', d: '공지사항·클리닉 보강 안내·과제 안내·수업 리포트 등이 있어요. 카드의 "알림톡/문자"는 어떤 방식으로 나가는지 알려 줘요.' },
-    { go: 'sms', el: ['#pkbtn', '#ntgt'], t: '2. 받는 학생', d: '"학생 선택"으로 반·학생을 고르고, 받는 사람(학부모·학생·둘 다)을 정해요.' },
+    { go: 'sms', el: [R('sms')], t: '공지사항 발송', d: '1→4 순서대로 채우면 학생마다 문구가 만들어져요. 맨 위 한 문장이 지금 무엇을 누구에게 보내는지 알려 줘요.' },
+    { go: 'sms', el: ['#tpls'], t: '1. 무엇을 보낼까요?', d: '성적·리포트(수업 종합 리포트·월말 종합 평가·시험 결과)와 안내(공지사항·과제·클리닉·수업 리포트)로 나뉘어 있어요. 아래 "성적표 링크"에서 주차 리포트·월간 리포트·시험 성적표 중 무엇을 보낼지 골라요.' },
+    { go: 'sms', el: ['#pkbtn', '#ntgt'], t: '2. 누구에게 보낼까요?', d: '"학생 선택"으로 반·학생을 고르고, 받는 사람(학부모·학생·둘 다)을 눌러요.' },
     { go: 'sms', el: ['#nfields'], t: '3. 내용 채우기', d: '공지사항은 제목·내용만 쓰면 돼요. {이름}·{반}은 학생마다 자동으로 바뀌어요.' },
-    { go: 'sms', el: ['.nt-side', '#pv'], t: '미리보기', d: '학생마다 채워진 문구를 휴대폰 모양으로 미리 봐요. 보내기 전에 꼭 확인해 주세요.' },
+    { go: 'sms', el: ['.nt-side', '#pv'], t: '미리보기', d: '학생마다 채워진 문구를 휴대폰 모양으로 미리 봐요. "학부모 화면 미리보기"를 누르면 링크를 눌렀을 때 열리는 성적표까지 학생마다 넘겨 보며 확인해요.' },
     { go: 'sms', el: ['#sendbox'], t: '4. 보내기', d: '"알림톡(안 되면 문자)" 또는 "문자만"을 고르고 "한 번에 보내기"를 눌러요. 보낸 뒤 "결과 확인"으로 성공 여부를 봐요.', try: '발송 서버가 연결되지 않으면 "전체 문구 복사"로 복사해 보낼 수 있어요.' },
   ]},
   { id: 'export', icon: 'down', title: '기록 내보내기', desc: '출결·성적·수업 기록 등을 엑셀로 받아요.', steps: [

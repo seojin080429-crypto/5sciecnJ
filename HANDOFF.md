@@ -11,6 +11,12 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 공지사항 발송 쉽게 + 학부모 화면 미리보기 (v0.1.84, Claude 2026-12-12)
+- #sms 맨 위 한 문장 요약(#ntflow, 4단계에도 #ntflow2). 1단계 '무엇을 보낼까요?' = 성적·리포트(combo·monthly·test)/안내(notice·hw·clinic·lesson) 두 묶음. 받는 사람은 라디오(#ntgt). combo의 과정명·난이도는 '더 보기'.
+- 성적표 링크 고르기(#nlink, st.link, localStorage '5c-sms-link'): combo=주차(기본)·월간·시험(복습 테스트 골랐을 때), lesson=주차·월간, monthly=월간, test=시험. 값 키 '보낼링크'·'보낼코드'·'링크이름'. ALIM_TPL의 combo·lesson 리포트링크/리포트코드가 이걸 써요(변수 이름은 그대로). 보낸 뒤 sent_at은 고른 종류(weekly_reports/monthly_reports)에.
+- '학부모 화면 미리보기'(openPreview): 학생별 문자·알림톡(카카오 모양+버튼)과 성적표 화면을 나란히. weeklyPage/monthlyPage/reportPage(tok, root)로 운영실 창 안에 그려요(앱 CSP frame-src 변경 없음). 사진 저장 버튼은 숨김.
+- 검증: 가짜 데이터(tools/tutorial-video mock 응용)·가짜 발송 서버로 라이트/다크/390px, 알림톡 버튼·링크 바꾸기. 실제 발송·실데이터 미리보기는 안 함. 승인 '주간 피드백 2' 본문 '■ 월간 리포트 보기' 문구는 고른 링크와 상관없이 그대로(재검수 필요).
+
 ## 주차별 리포트 (v0.1.82, DB 056, Claude 2026-12-12)
 - 정서진: 수업 종합 리포트에는 월간이 아니라 주차별 리포트. combo·lesson 템플릿의 리포트링크 = 주간링크 = PUBLIC_BASE?w=<weekly_reports.token> (반·학생·수업 날짜마다 한 줄, 발송 화면이 자동 생성, 보내면 sent_at). 리포트코드 = 주간코드.
 - weeklyPage(index.html): get_weekly_report(token) anon — 그날 출결·숙제·수업 기록(배운 내용·다음 과제·공지)·학생 피드백/목표·지난 목표, 지난 1주 클리닉, 최근 테스트 4회(오늘 시험은 ?r 성적표 버튼). 선생님 번호 없음.
