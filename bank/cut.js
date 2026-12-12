@@ -78,6 +78,19 @@ function bankDetect(pages, kind, opts = {}) {
   const headText = (P, y0, y1, l, r) => P.items.filter(it => it.y >= y0 && it.y < y1 && it.x >= l - 4 && it.x < r).sort((a, b) => Math.abs(a.y - b.y) < 1.2 ? a.x - b.x : a.y - b.y)
     .filter(it => !/^\s*[A-Z]\s*$/.test(it.s)).reduce((acc, it, k, L) => { const pr = L[k - 1], t = it.s.trim().replace(/^[A-Z]\s+(?=\S)/, '');
       const join = pr && Math.abs(pr.y - it.y) < 1.2 && it.x - (pr.x + pr.w) < it.h * .15; return acc + (k && !join ? ' ' : '') + t; }, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  // 그림으로 아래 이어짐 찾기: from 아래로 내려가며 잉크가 있는 줄을 따라가다가 8mm 넘게 비면 멈춰요(쪽 번호·꼬리말 앞)
+  const inkDown = (P, l, r, from, lim) => {
+    const cv = P.canvas; if (!cv || !cv.width || from >= lim) return from;
+    const k = cv.width / P.wMm, x0 = Math.round((l + 2) * k), x1 = Math.round((r - 2) * k), y0 = Math.round(from * k), y1 = Math.min(cv.height, Math.round(lim * k));
+    if (x1 - x0 < 10 || y1 - y0 < 2) return from;
+    let d; try { d = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, x1 - x0, y1 - y0).data; } catch { return from; }
+    const W = x1 - x0, gap = 8 * k; let last = -1;
+    for (let y = 0; y < y1 - y0; y++) {
+      let ink = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 540 && d[i + 3] > 0) { if (++ink > 2) break; } }
+      if (ink > 2) last = y; else if (y - last > gap) break;
+    }
+    return last < 0 ? from : Math.min(lim, from + (last + 1) / k + 1.5);
+  };
   // 줄 묶기: 같은 높이 글자들을 한 줄로 {y, h, b(아래), x0, t}
   const linesIn = (P, l, r, y0, y1) => { const L = [];
     for (const it of P.items.filter(it => it.x >= l - 4 && it.x < r && it.y > y0 && it.y < y1 && it.s.trim()).sort((a, b) => a.y - b.y || a.x - b.x)) {
@@ -138,7 +151,9 @@ function bankDetect(pages, kind, opts = {}) {
     else if (headY != null) bottom = headY - 2.5;
     else if (guessed) bottom = P.hMm - 3;   // 단 끝까지 잡고, 자를 때 아래 빈칸·쪽 번호를 그림으로 보고 잘라요
     else { const inCol = P.items.filter(it => it.y >= c.y && it.x >= left - 1 && it.x < right && !(it.y > P.hMm - 18 && it.s.trim().length <= 8));
-      bottom = Math.min(P.hMm - 2, Math.max(c.y + c.h, ...inCol.map(it => it.y + it.h)) + 2); }
+      bottom = Math.min(P.hMm - 2, Math.max(c.y + c.h, ...inCol.map(it => it.y + it.h)) + 2);
+      // 글자로 못 읽은 부분(수식·반응식 상자·〈보기〉 아래쪽·선지가 그림/윤곽선인 PDF)이 아래에 이어지면 그림을 보고 끝까지 늘려요
+      bottom = inkDown(P, left, right, bottom, P.hMm - 3); }
     const top = Math.max(0, c.y - 2);
     return { p: c.p, n: c.n, kind, open: !nx && guessed && headY == null, x: left, y: top, w: right - left, h: Math.max(6, bottom - top), nb: { x: c.x - left, y: c.y - top, w: c.nw, h: c.h }, ...(c.level ? { level: c.level } : {}), ...(secOf.get(c) ? { section: secOf.get(c) } : {}) };
   });
