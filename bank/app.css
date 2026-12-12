@@ -171,7 +171,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .drop { border: 2px dashed var(--qb-color-hairline); border-radius: var(--qb-radius-lg); padding: 48px var(--qb-space-lg); text-align: center; background: var(--qb-color-canvas-soft); }
 .rows .r { display: flex; align-items: center; gap: 6px; padding: 6px 4px; border-bottom: 1px solid var(--qb-color-hairline); font-size: var(--qb-text-caption); }
 .rows .r.on { background: var(--qb-color-primary-soft); }
-.rows .r input[type=number] { width: 56px; height: 28px; }
+.rows .r input[type=number] { width: 72px; height: 30px; padding: 0 8px; text-align: center; font-weight: 600; font-size: var(--qb-text-body-sm); font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.rows .r input[type=number]::-webkit-inner-spin-button, .rows .r input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .rows .r .x { margin-left: auto; border: 0; background: none; cursor: pointer; color: var(--qb-color-ink-muted); font-size: 18px; }
 
 /* 진행 */
