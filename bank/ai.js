@@ -162,7 +162,7 @@ Rules:
 - Use viewBox="0 0 ${w} ${h}" and width="${w}" height="${h}". Pure white background (<rect width="100%" height="100%" fill="#fff"/>), black lines and text; grey (#888/#ccc) only where the original uses shading.
 - Keep every label, number, unit, symbol, axis, tick, arrow, and the exact layout, positions and proportions. Korean text stays Korean.
 - Text: use <text> with font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" and a font-size that matches the original.
-- REMOVE logos, watermarks, publisher/academy/school names, page numbers, question numbers, copyright marks and stray scan noise.
+- REMOVE everything that is not part of the science figure itself: logos, watermarks, publisher/academy/school/website names or URLs (e.g. ○○닷컴, .com), copyright or '무단 배포' notices, stamps, QR codes, page numbers, question numbers, decorative frames and stray scan noise. Leave plain white where they were; never redraw them.
 - Do not add or invent anything. No <image>, <script>, <foreignObject>, external links or fonts.
 - If the figure is a photograph or too detailed to redraw faithfully as vector art (photos, microscope images, realistic illustrations), output exactly NO_SVG instead.`;
 }

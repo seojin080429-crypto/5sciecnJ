@@ -584,6 +584,7 @@ function makeHwpWork(wid) {
       <label class="f">과목<select name="subject">${subjOptions('')}</select></label>
       <div class="grid g2" style="gap:10px"><label class="f">연도<input name="year" type="number" min="1990" max="2100" value="${new Date().getFullYear()}"></label>
         <label class="f">상태<select name="status"><option value="draft">확인 기다림</option><option value="done">바로 확인 끝</option></select></label></div>
+      <label class="chk"><input type="checkbox" id="redraw"${PREF.redraw ? ' checked' : ''}> 저장할 때 그림을 AI로 다시 그리기 <small class="faint">사진 같은 그림·작은 기호는 원본</small></label>
       <p class="cap dim" style="margin:0">출처는 파일 이름, 출처 번호는 문항 번호로 넣어요.</p>
     </div></form>
     <div class="card" style="padding:16px"><h3>문제 <small class="dim" id="cnt"></small></h3><div class="rows" id="rows"></div>
@@ -640,13 +641,28 @@ function makeHwpWork(wid) {
   $('#save').onclick = async () => {
     if (!meta.subject.value) { msg.className = 'msg bad'; meta.subject.focus(); return msg.textContent = '과목을 골라 주세요.'; }
     const pick = good().filter(x => x.on && !x.code); let n = 0;
-    for (const x of pick) { saving = `저장 중… ${++n}/${pick.length}`; drawRows(); msg.className = 'msg'; msg.textContent = saving;
+    // 그림 다시 그리기(정서진 12-12: 한글 옮기기도 기본). 두 개씩 미리 그려 두고, 저장은 번호 순서대로 해요.
+    const draw = $('#redraw').checked && DESK && drawerTool();
+    if ($('#redraw').checked && !draw && good().some(x => x.typed.figs.length)) toast(DESK ? '그림을 그릴 AI 프로그램이 없어서 원본 그림으로 저장해요. 설정에서 설치할 수 있어요.' : '그림 다시 그리기는 설치형 프로그램에서만 돼요. 원본 그림으로 저장해요.', 6000);
+    let drawn = 0; const nFig = draw ? pick.reduce((a, x) => a + x.typed.figs.filter(bigFig).length, 0) : 0;
+    const drawOne = async x => { if (!draw) return;
+      for (const f of x.typed.figs) { if (!bigFig(f) || f.gen) continue;
+        await slotTake(); try { f.gen = await redraw(f.orig); f.use = 'gen'; delete f.genError; } catch (e) { f.genError = String(e.message || e).slice(0, 200); } finally { slotGive(); }
+        drawn++; } };
+    const pre = pick.map(x => drawOne(x));
+    for (const [k, x] of pick.entries()) { ++n; saving = `저장 중… ${n}/${pick.length}`; drawRows(); msg.className = 'msg';
+      msg.textContent = draw && nFig ? `그림 다시 그리는 중 ${drawn}/${nFig} · 저장 ${n - 1}/${pick.length}` : saving;
+      const tick = draw && nFig ? setInterval(() => { msg.textContent = `그림 다시 그리는 중 ${drawn}/${nFig} · 저장 ${n - 1}/${pick.length}`; }, 1000) : null;
+      await pre[k]; if (tick) clearInterval(tick);
       try {
         const q = await saveQuestion({ category: cat, subject: meta.subject.value, year: +meta.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: sk, source_q: x.num, typed: x.typed, ...(x.typed.answer ? { answer: x.typed.answer } : {}), kind: x.typed.choices.length ? 'mc' : 'sa', status: meta.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: meta.status.value === 'done' });
         x.code = q.code; x.id = q.id; x.edit = false;
       } catch (err) { saving = null; drawLeft(); drawRows(); msg.className = 'msg bad'; msg.textContent = `${x.file} ${x.num}번에서 멈췄어요: ${err.message}`; return; } }
-    saving = null; drawLeft(); drawRows(); msg.className = 'msg good'; msg.textContent = `${pick.length}문제를 저장했어요.`; refreshBadge();
+    saving = null; drawLeft(); drawRows(); const fg = pick.flatMap(x => x.typed.figs), ng = fg.filter(f => f.use === 'gen').length;
+    msg.className = 'msg good'; msg.textContent = `${pick.length}문제를 저장했어요.${draw && fg.length ? ` 그림 ${ng}개는 다시 그렸고 ${fg.length - ng}개는 원본이에요.` : ''}`; refreshBadge();
   };
+  // 아주 작은 그림(원자 기호 같은 글자 크기 그림)은 그대로 둬요
+  const bigFig = f => f && f.orig && ((f.w_mm || 0) >= 12 || (f.h_mm || 0) >= 12);
   work.title = () => files.length ? files[0].name.replace(/\.(hwpx?)$/i, '') + (files.length > 1 ? ` 외 ${files.length - 1}` : '') : '한글 옮기기';
   work.status = () => saving ? { t: saving.replace('저장 중… ', '저장 '), run: true } : good().length ? { t: `한글 ${good().length}문제${good().some(x => x.code) ? ` · 저장 ${good().filter(x => x.code).length}` : ''}` } : null;
   work.busy = () => !!saving || good().some(x => !x.code);
