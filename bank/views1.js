@@ -160,7 +160,7 @@ VIEWS.add = async main => {
     if (e.target.closest('#wadd')) { showWork(newWork().id); return; }
     const t = e.target.closest('[data-w]'); if (!t) return; const w = WORKS.find(x => x.id === +t.dataset.w); if (!w) return;
     if (e.target.closest('.x')) {
-      if (w.busy() && !await dialog({ title: '작업 창을 닫을까요?', text: `열어 둔 파일과 칸이 사라져요.${w.jobIds.some(id => JOBS.find(j => j.id === id)?.running) ? ' 이미 시작한 타이핑은 뒤에서 계속돼요.' : ''}`, ok: '닫기', danger: true })) return;
+      if (w.busy() && !await dialog({ title: '작업 창을 닫을까요?', text: `${w.kind === 'hwp' ? '저장하지 않은 문제가 사라져요.' : '열어 둔 파일과 칸이 사라져요.'}${w.jobIds.some(id => JOBS.find(j => j.id === id)?.running) ? ' 이미 시작한 타이핑은 뒤에서 계속돼요.' : ''}`, ok: '닫기', danger: true })) return;
       w.close(); WORKS.splice(WORKS.indexOf(w), 1); if (!WORKS.length) newWork();
       showWork(WORK_ON === w.id ? WORKS[Math.max(0, WORKS.length - 1)].id : WORK_ON); return; }
     showWork(w.id);
@@ -170,6 +170,10 @@ function newWork() { const w = makeWork(++WORK_SEQ); WORKS.push(w); WORK_ON = w.
 function showWork(id) {
   const host = $('#wkhost'); if (!host) return; WORK_ON = id;
   const w = WORKS.find(x => x.id === id); host.replaceChildren(w.el); drawTabs(); drawJob();
+  // 머리글도 작업 종류에 맞춰요
+  const hw = w.kind === 'hwp', h1 = document.querySelector('.head h1'), ld = document.querySelector('.head .lead');
+  if (h1) h1.textContent = hw ? '기존 한글 문제 옮기기' : 'PDF로 문제 올리기';
+  if (ld) ld.textContent = hw ? '한글 파일(HWP·HWPX)을 고르면 문항 번호로 문제를 나누고, 수식·그림까지 그대로 옮겨요. 문제마다 확인·고친 뒤 저장해요.' : '시험지·내신 문제집 PDF(또는 사진)를 열면 문항 번호로 문제 칸을 자동으로 잡아요. 해설 PDF도 같이 열면 정답·해설까지 타이핑해요.';
 }
 function drawTabs() {
   const el = $('#wtabs'); if (!el) return;
@@ -183,7 +187,7 @@ function makeWork(wid) {
   const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
   const work = { id: wid, el: root, jobIds: [] };
   root.innerHTML = `
-    <div class="cut"><div class="pages" id="pages"><div class="drop"><h3>시험지·해설 파일을 고르세요</h3><p class="dim">PDF·사진 여러 개 가능 · 한글(HWP) 문제는 '기존 한글 문제 옮기기'에서</p><button class="btn solid" id="pick">PC에서 파일 고르기</button></div></div>
+    <div class="cut"><div class="pages" id="pages"><div class="drop"><h3>시험지·해설 파일을 고르세요</h3><p class="dim">PDF·사진 여러 개 가능</p><button class="btn solid" id="pick">PC에서 파일 고르기</button> <button class="btn" id="tohwp">한글 파일이면 여기</button></div></div>
     <div class="side"><div class="card" style="padding:16px">
       <div class="bar"><div class="seg" id="mode"><button data-m="q" class="on">문제 칸</button><button data-m="s">해설 칸</button></div><span class="sp"></span><button class="btn sm" id="pick2">다른 파일</button></div>
       <p class="cap dim" id="wbtip" style="margin:8px 0" hidden>문제집은 001·002 같은 번호로 칸을 잡아요. 해설판의 파란 글씨(정답 ✓·○×·해설)는 문제 그림에서 지우고 정답·해설로 옮겨요. 소제목은 단원, 하·중·상은 난이도로 넣어요.</p>
@@ -232,6 +236,8 @@ function makeWork(wid) {
     } catch (e) { toast('파일을 열지 못했어요: ' + e.message, 5000); }
   }
   $('#pick').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
+  // 이 빈 작업 창을 한글 옮기기 창으로 바꿔요
+  $('#tohwp').onclick = () => { const i = WORKS.indexOf(work); if (i < 0) return; const w = makeHwpWork(work.id); WORKS[i] = w; work.close(); showWork(w.id); w.open(); };
   $('#pick2').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
   $('#auto').onclick = () => { if (!C.S.pages.length) return; const n = C.auto(undefined, { wb: sk === 'workbook' && C.S.mode === 'q' }); msg.textContent = n ? `칸 ${n}개를 찾았어요.` : '번호를 찾지 못했어요. "AI로 칸 찾기"를 눌러 보세요.'; };
   // AI가 쪽 그림을 보고 문제 칸을 잡아요(글자를 못 읽는 PDF·칸이 엉킨 문제집). 고른 칸의 쪽, 없으면 모든 쪽.
@@ -536,52 +542,121 @@ VIEWS.q = async (main, [id]) => {
 };
 
 /* ---------- 기존 한글 문제 옮기기 ---------- */
-VIEWS.import = async main => {
-  main.innerHTML = `<div class="wrap">${head('문제 넣기', '기존 한글 문제 옮기기', '한글 파일(HWP·HWPX)을 고르면 문항 번호로 문제를 나누고, 수식·그림까지 그대로 옮겨요. 나눈 결과를 확인하고 저장해요.')}
-    <div class="card"><div class="bar"><button class="btn solid" id="pick">한글 파일 고르기</button><span class="dim cap">여러 파일 가능 · 파일 하나에 문제 하나여도 돼요</span></div><p class="msg" id="msg"></p></div><div id="out"></div></div>`;
-  const msg = $('#msg'), out = $('#out');
-  $('#pick').onclick = async () => {
-    const files = await pickFiles('hwp'); if (!files.length) return;
-    msg.className = 'msg'; msg.textContent = '파일을 읽는 중…';
-    const found = [];
-    for (const f of files) {
-      try {
-        let bytes = new Uint8Array(await f.arrayBuffer());
-        if (bytes[0] === 0xD0 && bytes[1] === 0xCF) { msg.textContent = `${f.name}: 옛 한글(HWP)을 HWPX로 바꾸는 중…`; bytes = await hwpToHwpx(bytes); }
-        const doc = await Hwpx.read(bytes);
-        const figs = await Promise.all(doc.figs.map(async fg => { if (!fg.bytes) return null; const ext = (fg.href || '').split('.').pop().toLowerCase(); const mime = ext === 'png' ? 'image/png' : /jpe?g/.test(ext) ? 'image/jpeg' : ext === 'bmp' ? 'image/bmp' : ext === 'gif' ? 'image/gif' : 'image/png';
-          let url = `data:${mime};base64,${b64.fromBytes(fg.bytes)}`; if (!/png|jpeg/.test(mime)) { try { url = (await urlToCanvas(url)).toDataURL('image/png'); } catch { return null; } } return { orig: url, gen: null, use: 'orig', w_mm: Math.round(fg.w_mm * 10) / 10, h_mm: Math.round(fg.h_mm * 10) / 10, desc: '' }; }));
-        let qs = Hwpx.splitQuestions(doc.lines);
-        if (!qs.length) qs = [{ num: 1, ...Hwpx.splitQuestions(['1. ' + doc.lines.join('\n')])[0] }];
-        for (const s of qs) {
-          // 그림 번호를 문제마다 1부터 다시 매겨요
-          const used = []; const stem = s.stem.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${used.length}]]`; });
-          let k = used.length; const choices = s.choices.map(c => c.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${++k}]]`; }));
-          found.push({ file: f.name, num: s.num, typed: { stem, choices, answer: '', explain: '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
-        }
-      } catch (e) { found.push({ file: f.name, error: e.message || String(e) }); }
-    }
-    msg.textContent = `${found.filter(x => !x.error).length}문제를 찾았어요.`;
-    draw(found);
-  };
-  function draw(L) {
-    const good = L.filter(x => !x.error);
-    out.innerHTML = `<form class="card" id="meta" novalidate><h3>저장할 정보 (모든 문제)</h3><div class="grid g4" style="gap:10px">
-      <label class="f">구분<select name="category"><option value="own">선생님 자체</option><option value="private">사설</option></select></label>
-      <label class="f">과목<select name="subject">${subjOptions('')}</select></label>
-      <label class="f">출처 종류<select name="source_kind"><option value="exam">시험지</option><option value="workbook">내신 문제집</option></select></label>
-      <label class="f">연도<input name="year" type="number" value="${new Date().getFullYear()}"></label>
-      <label class="f">상태<select name="status"><option value="draft">확인 기다림(한 번 더 보기)</option><option value="done">바로 확인 끝</option></select></label></div>
-      <p class="cap dim">출처는 파일 이름, 출처 번호는 문항 번호로 넣어요. 정답·단원은 문제 화면에서 넣을 수 있어요.</p>
-      <div class="bar" style="margin-top:8px"><button class="btn solid">고른 ${good.length}문제 저장</button><span class="msg" id="smsg"></span></div></form>
-      ${L.map((x, i) => x.error ? `<div class="card"><b>${esc(x.file)}</b><p class="msg bad">${esc(x.error)}</p></div>` : `<div class="card"><label class="chk"><input type="checkbox" data-i="${i}" checked> <b>${esc(x.file)}</b> · ${x.num}번</label><div style="margin-top:8px">${typedHtml(x.typed, { num: x.num })}</div></div>`).join('')}`;
-    out.addEventListener('change', e => { if (e.target.dataset.i != null) L[+e.target.dataset.i].on = e.target.checked; });
-    $('#meta').addEventListener('submit', async e => { e.preventDefault(); const f = e.target, sm = $('#smsg');
-      if (!f.subject.value) { sm.className = 'msg bad'; return sm.textContent = '과목을 골라 주세요.'; }
-      const pick = L.filter(x => !x.error && x.on); let n = 0;
-      for (const x of pick) { sm.className = 'msg'; sm.textContent = `저장 중… ${++n}/${pick.length}`;
-        try { await saveQuestion({ category: f.category.value, subject: f.subject.value, year: +f.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: f.source_kind.value, source_q: x.num, typed: x.typed, kind: x.typed.choices.length ? 'mc' : 'sa', status: f.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: f.status.value === 'done' }); }
-        catch (err) { sm.className = 'msg bad'; sm.textContent = `${x.file} ${x.num}번에서 멈췄어요: ${err.message}`; return; } }
-      sm.className = 'msg good'; sm.textContent = `${pick.length}문제를 저장했어요.`; refreshBadge(); });
+/* ---------- 기존 한글 문제 옮기기: PDF처럼 작업 창(탭)에서 해요(정서진 12-12) ---------- */
+/* 한글 파일들 → 문제 목록. 원본 한글 쪽 그림(rhwp)도 같이 돌려줘요. */
+async function readHwpFiles(files, say) {
+  const found = [], pages = [];
+  for (const f of files) {
+    try {
+      say(`${f.name} 읽는 중…`);
+      let bytes = new Uint8Array(await f.arrayBuffer());
+      if (bytes[0] === 0xD0 && bytes[1] === 0xCF) { say(`${f.name}: 옛 한글(HWP)을 HWPX로 바꾸는 중…`); bytes = await hwpToHwpx(bytes); }
+      const doc = await Hwpx.read(bytes);
+      try { (await hwpxSvgs(bytes, 30)).forEach((svg, i) => pages.push({ file: f.name, n: i + 1, svg })); } catch (e) { console.warn('원본 쪽 그리기 실패', f.name, e); }
+      const figs = await Promise.all(doc.figs.map(async fg => { if (!fg.bytes) return null; const ext = (fg.href || '').split('.').pop().toLowerCase(); const mime = ext === 'png' ? 'image/png' : /jpe?g/.test(ext) ? 'image/jpeg' : ext === 'bmp' ? 'image/bmp' : ext === 'gif' ? 'image/gif' : 'image/png';
+        let url = `data:${mime};base64,${b64.fromBytes(fg.bytes)}`; if (!/png|jpeg/.test(mime)) { try { url = (await urlToCanvas(url)).toDataURL('image/png'); } catch { return null; } } return { orig: url, gen: null, use: 'orig', w_mm: Math.round(fg.w_mm * 10) / 10, h_mm: Math.round(fg.h_mm * 10) / 10, desc: '' }; }));
+      let qs = Hwpx.splitQuestions(doc.lines);
+      if (!qs.length) qs = [{ num: 1, ...Hwpx.splitQuestions(['1. ' + doc.lines.join('\n')])[0] }];
+      for (const s of qs) {
+        // 그림 번호를 문제마다 1부터 다시 매겨요
+        const used = []; const stem = s.stem.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${used.length}]]`; });
+        let k = used.length; const choices = s.choices.map(c => c.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${++k}]]`; }));
+        found.push({ file: f.name, num: s.num, wm: doc.watermark, typed: { stem, choices, answer: '', explain: '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
+      }
+    } catch (e) { found.push({ file: f.name, error: e.message || String(e) }); }
   }
+  return { found, pages };
+}
+function makeHwpWork(wid) {
+  const root = document.createElement('div'); root.className = 'work';
+  const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
+  const work = { id: wid, el: root, jobIds: [], kind: 'hwp' };
+  let L = [], P = [], files = [], cat = 'own', sk = 'exam', view = 'typed', saving = null, sel = null;
+  root.innerHTML = `
+    <div class="cut"><div class="pages" id="left"><div class="drop"><h3>한글 파일을 고르세요</h3><p class="dim">HWP·HWPX 여러 개 가능 · 문항 번호로 문제를 나누고 수식·그림까지 그대로 옮겨요 · 파일 하나에 문제 하나여도 돼요</p><button class="btn solid" id="pick">한글 파일 고르기</button></div></div>
+    <div class="side"><div class="card" style="padding:16px">
+      <div class="bar"><div class="seg" id="view"><button data-v="typed" class="on">옮길 모양</button><button data-v="orig">원본 한글</button></div><span class="sp"></span><button class="btn sm" id="pick2">다른 파일</button></div>
+      <p class="cap dim" style="margin:8px 0 0">왼쪽에서 문제마다 확인하고, 틀린 곳은 '고치기'로 바로 고쳐요. 정답·단원은 저장한 뒤 문제 화면에서 넣어요.</p></div>
+    <form class="card" style="padding:16px" id="meta" novalidate><div class="grid" style="gap:10px">
+      <div class="f"><span>구분</span><div class="seg" id="cat"><button type="button" data-c="own" class="on">선생님 자체</button><button type="button" data-c="private">사설</button></div></div>
+      <p class="cap msg bad" id="wmnote" hidden>파일 안에 사설 자료 출처 표시(무단 배포 안내 같은 문구)가 있어서 구분을 '사설'로 골라 두었어요. 그 문구는 문제에서 빼고 저장해요.</p>
+      <div class="f"><span>출처 종류</span><div class="seg" id="sk"><button type="button" data-k="exam" class="on">시험지</button><button type="button" data-k="workbook">내신 문제집</button></div></div>
+      <label class="f">과목<select name="subject">${subjOptions('')}</select></label>
+      <div class="grid g2" style="gap:10px"><label class="f">연도<input name="year" type="number" min="1990" max="2100" value="${new Date().getFullYear()}"></label>
+        <label class="f">상태<select name="status"><option value="draft">확인 기다림</option><option value="done">바로 확인 끝</option></select></label></div>
+      <p class="cap dim" style="margin:0">출처는 파일 이름, 출처 번호는 문항 번호로 넣어요.</p>
+    </div></form>
+    <div class="card" style="padding:16px"><h3>문제 <small class="dim" id="cnt"></small></h3><div class="rows" id="rows"></div>
+      <div class="bar" style="margin-top:12px"><button class="btn solid" id="save" disabled>고른 문제 저장</button></div><p class="msg" id="msg"></p></div>
+    </div></div>`;
+  const left = $('#left'), msg = $('#msg'), meta = $('#meta');
+  const good = () => L.filter(x => !x.error), pickN = () => good().filter(x => x.on && !x.code).length;
+  const short = t => String(t || '').replace(/\$[^$]*\$/g, '[수식]').replace(/\[\[그림\d+\]\]/g, '[그림]').replace(/\s+/g, ' ').trim().slice(0, 28);
+  function drawRows() {
+    drawTabs();
+    const g = good(); $('#cnt').textContent = g.length ? `${g.length}개${g.some(x => x.code) ? ` · 저장 ${g.filter(x => x.code).length}` : ''}` : '';
+    $('#rows').innerHTML = L.map((x, i) => x.error ? `<div class="r"><span class="msg bad">${esc(x.file)}: ${esc(x.error)}</span></div>`
+      : `<div class="r${i === sel ? ' on' : ''}" data-i="${i}"><input type="checkbox" data-c="${i}" ${x.on ? 'checked' : ''} ${x.code ? 'disabled' : ''} aria-label="${x.num}번 고르기"><b style="min-width:34px">${x.num}번</b><span class="dim" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${x.code ? `<span class="qcode">${esc(x.code)}</span>` : esc(short(x.typed.stem))}</span></div>`).join('');
+    const n = pickN(); const b = $('#save'); b.disabled = !n || !!saving; b.textContent = saving ? saving : `고른 ${n}문제 저장`;
+  }
+  function card(x, i) {
+    if (x.error) return '';
+    return `<div class="card qcard${i === sel ? ' on' : ''}" data-q="${i}" style="padding:16px"><div class="bar"><label class="chk"><input type="checkbox" data-c="${i}" ${x.on ? 'checked' : ''} ${x.code ? 'disabled' : ''}> <b>${x.num}번</b></label><span class="dim cap">${esc(x.file)}</span><span class="sp"></span>
+      ${x.code ? `<a class="btn sm" href="#q/${x.id}">${esc(x.code)} 열기</a>` : `<button type="button" class="btn sm" data-ed="${i}">${x.edit ? '고치기 끝' : '고치기'}</button>`}</div>
+      ${x.edit ? `<label class="f" style="margin-top:8px">문제 <small class="faint">수식은 $…$, 그림은 [[그림1]]</small><textarea data-stem="${i}" rows="${Math.min(14, x.typed.stem.split('\n').length + 2)}">${esc(x.typed.stem)}</textarea></label>
+        <label class="f">선지 <small class="faint">한 줄에 하나</small><textarea data-ch="${i}" rows="${Math.max(2, x.typed.choices.length + 1)}">${esc(x.typed.choices.join('\n'))}</textarea></label>` : ''}
+      <div style="margin-top:8px">${typedHtml(x.typed, { num: x.num })}</div></div>`;
+  }
+  function drawLeft() {
+    if (!L.length) return;
+    if (view === 'orig') { left.innerHTML = P.length ? P.map(p => `<div class="pg hwpg"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg)}" alt="${esc(p.file)} ${p.n}쪽" style="width:100%;display:block;border-radius:var(--qb-radius-sm)"><span class="pn">${esc(p.file)} · ${p.n}쪽</span></div>`).join('') : '<div class="card"><p class="empty">원본 쪽을 그리지 못했어요.</p></div>'; return; }
+    left.innerHTML = L.map(card).join('') || '<div class="card"><p class="empty">문제를 찾지 못했어요.</p></div>';
+  }
+  async function openFiles(fs) {
+    files = fs; sel = null; left.innerHTML = '<div class="card"><p class="empty" id="ld">파일을 여는 중…</p></div>';
+    const r = await readHwpFiles(fs, t => { const e = left.querySelector('#ld'); if (e) e.textContent = t; });
+    L = r.found; P = r.pages;
+    if (good().some(x => x.wm)) { cat = 'private'; $$('#cat button').forEach(b => b.classList.toggle('on', b.dataset.c === cat)); }
+    $('#wmnote').hidden = !good().some(x => x.wm);
+    msg.className = 'msg'; msg.textContent = `${good().length}문제를 찾았어요. 왼쪽에서 확인해 주세요.`;
+    drawLeft(); drawRows();
+  }
+  const pick = async () => { if (saving) return; const f = await pickFiles('hwp'); if (f.length) openFiles(f); };
+  $('#pick').onclick = pick; $('#pick2').onclick = pick;
+  $('#view').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; view = b.dataset.v; $$('#view button').forEach(x => x.classList.toggle('on', x === b)); drawLeft(); };
+  $('#cat').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; $$('#cat button').forEach(x => x.classList.toggle('on', x === b)); };
+  $('#sk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; sk = b.dataset.k; $$('#sk button').forEach(x => x.classList.toggle('on', x === b)); };
+  root.addEventListener('change', e => { const c = e.target.dataset.c; if (c == null || e.target.closest('#cat')) return; L[+c].on = e.target.checked; $$(`[data-c="${c}"]`).forEach(x => { x.checked = e.target.checked; }); drawRows(); });
+  root.addEventListener('input', e => {
+    const s = e.target.dataset.stem, c = e.target.dataset.ch, i = s ?? c; if (i == null) return; const x = L[+i];
+    if (s != null) x.typed.stem = e.target.value; else x.typed.choices = e.target.value.split('\n').map(t => t.replace(/^\s*[①②③④⑤]\s*/, '').trim()).filter(Boolean);
+    const box = e.target.closest('.qcard').lastElementChild; box.innerHTML = typedHtml(x.typed, { num: x.num });
+  });
+  root.addEventListener('click', e => {
+    const ed = e.target.closest('[data-ed]'); if (ed) { const x = L[+ed.dataset.ed]; x.edit = !x.edit; const c = ed.closest('.qcard'); c.outerHTML = card(x, +ed.dataset.ed); drawRows(); return; }
+    const r = e.target.closest('#rows .r[data-i]'); if (r && e.target.tagName !== 'INPUT') { sel = +r.dataset.i; if (view !== 'typed') { view = 'typed'; $$('#view button').forEach(x => x.classList.toggle('on', x.dataset.v === 'typed')); drawLeft(); }
+      $$('.qcard').forEach(c => c.classList.toggle('on', +c.dataset.q === sel)); $(`.qcard[data-q="${sel}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); drawRows(); }
+  });
+  $('#save').onclick = async () => {
+    if (!meta.subject.value) { msg.className = 'msg bad'; meta.subject.focus(); return msg.textContent = '과목을 골라 주세요.'; }
+    const pick = good().filter(x => x.on && !x.code); let n = 0;
+    for (const x of pick) { saving = `저장 중… ${++n}/${pick.length}`; drawRows(); msg.className = 'msg'; msg.textContent = saving;
+      try {
+        const q = await saveQuestion({ category: cat, subject: meta.subject.value, year: +meta.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: sk, source_q: x.num, typed: x.typed, kind: x.typed.choices.length ? 'mc' : 'sa', status: meta.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: meta.status.value === 'done' });
+        x.code = q.code; x.id = q.id; x.edit = false;
+      } catch (err) { saving = null; drawLeft(); drawRows(); msg.className = 'msg bad'; msg.textContent = `${x.file} ${x.num}번에서 멈췄어요: ${err.message}`; return; } }
+    saving = null; drawLeft(); drawRows(); msg.className = 'msg good'; msg.textContent = `${pick.length}문제를 저장했어요.`; refreshBadge();
+  };
+  work.title = () => files.length ? files[0].name.replace(/\.(hwpx?)$/i, '') + (files.length > 1 ? ` 외 ${files.length - 1}` : '') : '한글 옮기기';
+  work.status = () => saving ? { t: saving.replace('저장 중… ', '저장 '), run: true } : good().length ? { t: `한글 ${good().length}문제${good().some(x => x.code) ? ` · 저장 ${good().filter(x => x.code).length}` : ''}` } : null;
+  work.busy = () => !!saving || good().some(x => !x.code);
+  work.close = () => root.remove();
+  work.open = pick;
+  return work;
+}
+VIEWS.import = async main => {
+  // 열려 있는 빈 한글 작업 창이 있으면 그걸, 없으면 새로 열어요
+  let w = WORKS.find(x => x.kind === 'hwp' && !x.busy() && x.status() == null);
+  if (!w) { w = makeHwpWork(++WORK_SEQ); WORKS.push(w); }
+  WORK_ON = w.id; return VIEWS.add(main);
 };

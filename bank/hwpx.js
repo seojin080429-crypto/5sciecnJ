@@ -203,7 +203,7 @@ const Hwpx = (() => {
     const secs = Object.keys(files).filter(n => /^Contents\/section\d+\.xml$/.test(n)).sort();
     const hpf = files['Contents/content.hpf'] ? dec.decode(files['Contents/content.hpf']) : '';
     const binHref = {}; for (const m of hpf.matchAll(/<opf:item id="([^"]+)" href="([^"]+)"/g)) binHref[m[1]] = m[2];
-    const lines = [], figs = [];
+    const lines = [], figs = []; wm.hit = false;
     for (const s of secs) {
       const doc = new DOMParser().parseFromString(dec.decode(files[s]), 'application/xml');
       for (const p of doc.getElementsByTagNameNS('*', 'p')) {
@@ -211,7 +211,21 @@ const Hwpx = (() => {
         lines.push(paraText(p, figs, files, binHref));
       }
     }
-    return { lines, figs };
+    // 숨은 출처 표시(예: '족보닷컴(zocbo.com) … 무단으로 배포' 와 ==== 줄)는 문제에 넣지 않아요
+    const kept = [];
+    for (const l of lines) { const parts = String(l).split('\n'), ok = parts.filter(x => !(WM.test(x) || /^\s*[=＝]{5,}\s*$/.test(x) || /^\s*from\s*$/.test(x) && parts.some(y => WM.test(y))));
+      if (ok.length < parts.length) wm.hit = true; if (ok.length || !parts.length) kept.push(ok.join('\n')); }
+    return { lines: kept, figs, watermark: wm.hit };
+  }
+  const WM = /족보닷컴|zocbo\.com|무단\s*으로\s*(배포|복제)|재판매\s*시\s*법적|무단\s*(배포|복제|전재)\s*금지/i;
+  const wm = { hit: false };
+  /* 수식 스크립트에 줄바꿈으로 숨겨 둔 출처 문구('from' + ==== 줄 + 안내문)를 잘라내요. 한글 수식은 줄바꿈을 띄어쓰기로 봐요. */
+  function cleanEq(src) {
+    const L = String(src).split(/\r?\n/); let end = L.length;
+    for (let i = 0; i < L.length; i++) if (/^\s*[=＝]{5,}/.test(L[i]) || WM.test(L[i])) { end = i; break; }
+    if (end < L.length) wm.hit = true;
+    const keep = L.slice(0, end); while (keep.length && /^\s*(from)?\s*$/.test(keep[keep.length - 1]) && end < L.length) keep.pop();
+    return keep.join(' ').replace(/\s+/g, ' ').trim();
   }
   function paraText(p, figs, files, binHref) {
     let out = '';
@@ -220,7 +234,7 @@ const Hwpx = (() => {
         if (c.nodeType !== 1) continue;
         const ln = c.localName;
         if (ln === 't') out += c.textContent;
-        else if (ln === 'equation') { const sc = [...c.childNodes].find(x => x.localName === 'script'); out += '$' + (sc ? sc.textContent.trim() : '') + '$'; }
+        else if (ln === 'equation') { const sc = [...c.childNodes].find(x => x.localName === 'script'); const e = sc ? cleanEq(sc.textContent) : ''; if (e) out += '$' + e + '$'; }
         else if (ln === 'pic') {
           const img = c.getElementsByTagNameNS('*', 'img')[0], sz = [...c.childNodes].find(x => x.localName === 'sz');
           const ref = img && img.getAttribute('binaryItemIDRef'), href = binHref[ref];

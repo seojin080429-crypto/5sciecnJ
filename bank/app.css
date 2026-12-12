@@ -128,6 +128,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .qv .bogi { border: 1px solid var(--qb-color-ink-muted, #888); border-radius: 2px; padding: 6px 12px 4px; margin: 6px 0 8px; }
 .qv .bogi .bt { text-align: center; margin-bottom: 2px; }
 .qv .eq { font-family: 'Cambria Math', 'Times New Roman', serif; font-style: italic; background: var(--qb-color-primary-soft); border-radius: var(--qb-radius-xs); padding: 0 3px; }
+.qv .eq.rm { font-style: normal; }
 .qv .fig { display: inline-block; vertical-align: middle; max-width: 100%; background: #fff; border: 1px dashed var(--qb-color-hairline); border-radius: var(--qb-radius-sm); }
 .qv .fig.miss { padding: 8px 12px; font-size: var(--qb-text-caption); color: var(--qb-color-ink-muted); }
 .qv ol.ch { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 2px 22px; }
@@ -215,6 +216,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .wtab { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border: 1px solid var(--qb-color-hairline); border-bottom: none; border-radius: 10px 10px 0 0; background: var(--qb-color-canvas-soft); font-size: var(--qb-text-caption); color: var(--qb-color-ink-secondary); max-width: 280px; cursor: pointer; flex: none; }
 .wtab.on { background: var(--qb-color-surface); color: var(--qb-color-ink); font-weight: 600; margin-bottom: -1px; padding-bottom: 9px; }
 .wtab .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qcard.on { box-shadow: 0 0 0 2px var(--qb-color-primary); }
+.qcard textarea { width: 100%; font-family: inherit; font-size: var(--qb-text-body-sm); }
 .wtab .st { white-space: nowrap; flex: none; font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--qb-color-primary-soft); color: var(--qb-color-primary); font-weight: 500; }
 .wtab .st.run { background: var(--qb-color-yellow-soft); color: var(--qb-color-accent-orange-deep); }
 .wtab .x { border: 0; background: none; color: inherit; font-size: 15px; cursor: pointer; opacity: .6; padding: 0 4px; }
