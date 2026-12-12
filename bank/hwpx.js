@@ -54,35 +54,54 @@ const Hwpx = (() => {
   let idc = 1;
   const nid = () => String(1000000000 + ((Date.now() % 100000) * 1000 + (idc++ % 1000)));
   // 글자 모양: 0 보통, 7 굵게, 8 작은 회색(코드), 9 큰 굵게(제목)
+  // 글자 모양: 0 보통, 7 굵게, 8 작은 회색(코드), 9 큰 굵게(제목), 10 문항 번호(굵게 조금 크게), 11 머리 부제(돋움), 12 영역 제목(돋움 굵게 아주 크게),
+  //            13 작은 글(유의 사항·저작권), 14 돋움 굵게(유의 사항 제목·성명 칸), 15 쪽 번호(돋움 굵게 크게)
+  let SC = 1;   // 글자 크기 배율(시험지 A3 = 1.1)
   function header() {
     let h = HWPX_SKEL.header;
     const m = h.match(/<hh:charPr id="0"[\s\S]*?<\/hh:charPr>/)[0];
+    const hz = (s, pt) => s.replace(/height="\d+"/, `height="${Math.round(pt * 100)}"`);
     const mk = (id, f) => f(m.replace('id="0"', `id="${id}"`));
     const bold = s => s.replace('<hh:underline', '<hh:bold/><hh:underline');
+    const gothic = s => s.replace(/<hh:fontRef [^>]*\/>/, '<hh:fontRef hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>');
     const extra = [
-      mk(7, bold),
-      mk(8, s => s.replace('height="1000"', 'height="800"').replace('textColor="#000000"', 'textColor="#666666"')),
-      mk(9, s => bold(s.replace('height="1000"', 'height="1400"'))),
+      mk(7, s => bold(hz(s, 10 * SC))),
+      mk(8, s => hz(s, 8 * SC).replace('textColor="#000000"', 'textColor="#666666"')),
+      mk(9, s => bold(hz(s, 14 * SC))),
+      mk(10, s => bold(hz(s, 12 * SC))),
+      mk(11, s => gothic(hz(s, 15))),
+      mk(12, s => bold(gothic(hz(s, 28)))),
+      mk(13, s => gothic(hz(s, 8.5))),
+      mk(14, s => bold(gothic(hz(s, 10)))),
+      mk(15, s => bold(gothic(hz(s, 22)))),
     ].join('');
-    h = h.replace(/<hh:charProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:charProperties>/, (_, n, body) => `<hh:charProperties itemCnt="${+n + 3}">${body}${extra}</hh:charProperties>`);
+    if (SC !== 1) h = h.replace(m, hz(m, 10 * SC));
+    h = h.replace(/<hh:charProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:charProperties>/, (_, n, body) => `<hh:charProperties itemCnt="${+n + 9}">${body}${extra}</hh:charProperties>`);
     const pm = h.match(/<hh:paraPr id="0"[\s\S]*?<\/hh:paraPr>/)[0];
     const pc = pm.replace('id="0"', 'id="20"').replace('horizontal="JUSTIFY"', 'horizontal="CENTER"');
     // 21: 보기용 내어쓰기(왼쪽 여백 2글자)
     const pi = pm.replace('id="0"', 'id="21"').replace(/<hc:left value="0"/g, '<hc:left value="1000"').replace(/<hc:intent value="0"/g, '<hc:intent value="-1000"');
-    // 테두리 3: 〈보기〉 상자(실선 0.12mm)
-    const bf = '<hh:borderFill id="3" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>'
-      + ['left', 'right', 'top', 'bottom'].map(k => `<hh:${k}Border type="SOLID" width="0.12 mm" color="#000000"/>`).join('') + '<hh:diagonal type="NONE" width="0.1 mm" color="#000000"/></hh:borderFill>';
-    h = h.replace(/<hh:borderFills itemCnt="(\d+)">([\s\S]*?)<\/hh:borderFills>/, (_, n, body) => `<hh:borderFills itemCnt="${+n + 1}">${body}${bf}</hh:borderFills>`);
-    h = h.replace(/<hh:paraProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:paraProperties>/, (_, n, body) => `<hh:paraProperties itemCnt="${+n + 2}">${body}${pc}${pi}</hh:paraProperties>`);
+    const pr = pm.replace('id="0"', 'id="22"').replace('horizontal="JUSTIFY"', 'horizontal="RIGHT"');
+    // 23: 왼쪽 정렬(늘이지 않음) — 선지 칸·짧은 줄
+    const pl = pm.replace('id="0"', 'id="23"').replace('horizontal="JUSTIFY"', 'horizontal="LEFT"');
+    // 24: 유의 사항 '○' 내어쓰기
+    const pn = pm.replace('id="0"', 'id="24"').replace('horizontal="JUSTIFY"', 'horizontal="LEFT"').replace(/<hc:left value="0"/g, '<hc:left value="1100"').replace(/<hc:intent value="0"/g, '<hc:intent value="-1100"').replace(/value="160" unit="HWPUNIT"\/>/g, 'value="135" unit="HWPUNIT"/>');
+    // 테두리 3: 실선 상자, 4: 위 굵은 줄만(머리 아래 줄), 5: 테두리 없음, 6: 회색 바탕 상자
+    const bfx = (id, sides, extra = '') => `<hh:borderFill id="${id}" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>`
+      + ['left', 'right', 'top', 'bottom'].map(k => sides[k] ? `<hh:${k}Border type="SOLID" width="${sides[k]}" color="#000000"/>` : `<hh:${k}Border type="NONE" width="0.1 mm" color="#000000"/>`).join('') + `<hh:diagonal type="NONE" width="0.1 mm" color="#000000"/>${extra}</hh:borderFill>`;
+    const all = w => ({ left: w, right: w, top: w, bottom: w });
+    const bf = bfx(3, all('0.12 mm')) + bfx(4, { top: '0.4 mm' }) + bfx(5, {}) + bfx(6, all('0.12 mm'), '<hc:fillBrush><hc:winBrush faceColor="#EDEDED" hatchColor="#999999" alpha="0"/></hc:fillBrush>');
+    h = h.replace(/<hh:borderFills itemCnt="(\d+)">([\s\S]*?)<\/hh:borderFills>/, (_, n, body) => `<hh:borderFills itemCnt="${+n + 4}">${body}${bf}</hh:borderFills>`);
+    h = h.replace(/<hh:paraProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:paraProperties>/, (_, n, body) => `<hh:paraProperties itemCnt="${+n + 5}">${body}${pc}${pi}${pr}${pl}${pn}</hh:paraProperties>`);
     return h;
   }
-  const PARA = { LEFT: 0, CENTER: 20, CHOICE: 21 };
+  const PARA = { LEFT: 0, CENTER: 20, CHOICE: 21, RIGHT: 22, PLAIN: 23, NOTE: 24 };
   function runXml(r, imgs) {
     if (r.eq != null) {
       const s = String(r.eq).trim(); let m;
       try { m = EqM.measure(s); } catch (e) { m = { width: Math.max(600, s.length * 500), height: 1100, baseLine: 86 }; }
       const id = nid();
-      return `<hp:run charPrIDRef="0"><hp:equation id="${id}" zOrder="0" numberingType="EQUATION" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" version="Equation Version 60" baseLine="${m.baseLine}" textColor="#000000" baseUnit="1000" lineMode="CHAR" font="HancomEQN"><hp:sz width="${Math.round(m.width * 1000 / 1100)}" widthRelTo="ABSOLUTE" height="${Math.round(m.height * 1000 / 1100)}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="56" right="56" top="0" bottom="0"/><hp:shapeComment>수식입니다.</hp:shapeComment><hp:script>${esc(s)}</hp:script></hp:equation></hp:run>`;
+      return `<hp:run charPrIDRef="0"><hp:equation id="${id}" zOrder="0" numberingType="EQUATION" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" version="Equation Version 60" baseLine="${m.baseLine}" textColor="#000000" baseUnit="${Math.round(1000 * SC)}" lineMode="CHAR" font="HancomEQN"><hp:sz width="${Math.round(m.width * 1000 * SC / 1100)}" widthRelTo="ABSOLUTE" height="${Math.round(m.height * 1000 * SC / 1100)}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="56" right="56" top="0" bottom="0"/><hp:shapeComment>수식입니다.</hp:shapeComment><hp:script>${esc(s)}</hp:script></hp:equation></hp:run>`;
     }
     if (r.img != null) {
       const im = imgs.get(r.img); if (!im) return '';
@@ -90,7 +109,8 @@ const Hwpx = (() => {
       return `<hp:run charPrIDRef="0"><hp:pic id="${id}" zOrder="1" numberingType="PICTURE" textWrap="SQUARE" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${id}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="${w}" height="${h}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="${w >> 1}" centerY="${h >> 1}" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${w}" y="0"/><hc:pt2 x="${w}" y="${h}"/><hc:pt3 x="0" y="${h}"/></hp:imgRect><hp:imgClip left="0" right="${w}" top="0" bottom="${h}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${w}" dimheight="${h}"/><hc:img binaryItemIDRef="${im.id}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/><hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment/></hp:pic></hp:run>`;
     }
     if (r.box) return boxXml(r.box, imgs);
-    const cp = r.code ? 8 : r.title ? 9 : r.b ? 7 : 0;
+    if (r.grid) return gridXml(r.grid, imgs);
+    const cp = r.cp != null ? r.cp : r.code ? 8 : r.title ? 9 : r.num ? 10 : r.b ? 7 : 0;
     return `<hp:run charPrIDRef="${cp}"><hp:t>${esc(r.t || '')}</hp:t></hp:run>`;
   }
   // 〈보기〉 상자 = 1칸 표. box = {w(HWPUNIT), paras:[{runs, align}]}
@@ -100,6 +120,24 @@ const Hwpx = (() => {
     const inner = box.paras.map(p => `<hp:p id="${nid()}" paraPrIDRef="${PARA[p.align] || 0}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${(p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>'}</hp:p>`).join('');
     return `<hp:run charPrIDRef="0"><hp:tbl id="${id}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="1" colCnt="1" cellSpacing="0" borderFillIDRef="3" noAdjust="0"><hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="283" bottom="283"/><hp:inMargin left="${padX}" right="${padX}" top="${padY}" bottom="${padY}"/><hp:tr><hp:tc name="" header="0" hasMargin="1" protect="0" editable="0" dirty="0" borderFillIDRef="3"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${inner}</hp:subList><hp:cellAddr colAddr="0" rowAddr="0"/><hp:cellSpan colSpan="1" rowSpan="1"/><hp:cellSz width="${w}" height="${h}"/><hp:cellMargin left="${padX}" right="${padX}" top="${padY}" bottom="${padY}"/></hp:tc></hp:tr></hp:tbl></hp:run>`;
   }
+  /* 칸 나눈 표(테두리 고를 수 있음). g = { widths:[HWPUNIT…], rows:[[{paras:[{runs,align}], bf, h}]], bf(기본 테두리), pad:[x,y] } */
+  function gridXml(g, imgs) {
+    const id = nid(), [px, py] = g.pad || [140, 60], W = g.widths.reduce((a, b) => a + b, 0);
+    const rows = g.rows.map((row, ri) => { const rh = Math.max(...row.map(c => c.h || 900)); let ci = 0;
+      return `<hp:tr>${row.map(c => { const span = c.span || 1, w = g.widths.slice(ci, ci + span).reduce((a, b) => a + b, 0), bf = c.bf != null ? c.bf : g.bf != null ? g.bf : 5;
+        const inner = (c.paras || [{}]).map(p => `<hp:p id="${nid()}" paraPrIDRef="${PARA[p.align] != null ? PARA[p.align] : 23}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${(p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>'}</hp:p>`).join('');
+        const x = `<hp:tc name="" header="0" hasMargin="1" protect="0" editable="0" dirty="0" borderFillIDRef="${bf}"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="${c.va || 'CENTER'}" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${inner}</hp:subList><hp:cellAddr colAddr="${ci}" rowAddr="${ri}"/><hp:cellSpan colSpan="${span}" rowSpan="1"/><hp:cellSz width="${w}" height="${rh}"/><hp:cellMargin left="${px}" right="${px}" top="${py}" bottom="${py}"/></hp:tc>`;
+        ci += span; return x; }).join('')}</hp:tr>`; });
+    const H = g.rows.reduce((a, row) => a + Math.max(...row.map(c => c.h || 900)), 0);
+    return `<hp:run charPrIDRef="0"><hp:tbl id="${id}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="${g.rows.length}" colCnt="${g.widths.length}" cellSpacing="0" borderFillIDRef="${g.bf != null ? g.bf : 5}" noAdjust="0"><hp:sz width="${W}" widthRelTo="ABSOLUTE" height="${H}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="${g.mt != null ? g.mt : 0}" bottom="${g.mb != null ? g.mb : 0}"/><hp:inMargin left="${px}" right="${px}" top="${py}" bottom="${py}"/>${rows.join('')}</hp:tbl></hp:run>`;
+  }
+  // 쪽 아래: 가운데 '쪽 / 전체', 오른쪽 저작권 글
+  function footerXml(f) {
+    const num = t => `<hp:ctrl><hp:autoNum num="1" numType="${t}"><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar="" supscript="0"/></hp:autoNum></hp:ctrl>`;
+    const p = (pp, cp, body) => `<hp:p id="${nid()}" paraPrIDRef="${pp}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${cp}">${body}</hp:run></hp:p>`;
+    return `<hp:ctrl><hp:footer id="${nid()}" applyPageType="BOTH"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="BOTTOM" linkListIDRef="0" linkListNextIDRef="0" textWidth="${f.w}" textHeight="${f.h}" hasTextRef="0" hasNumRef="0">`
+      + p(20, 14, `${num('PAGE')}<hp:t> / </hp:t>${num('TOTAL_PAGE')}<hp:t/>`) + (f.copy ? p(22, 13, `<hp:t>${esc(f.copy)}</hp:t>`) : '') + '</hp:subList></hp:footer></hp:ctrl>';
+  }
   // doc = { cols:1|2, paras:[{runs:[{t,b,code,title}|{eq}|{img:key,w_mm,h_mm}], align:'CENTER'|'CHOICE', pageBreak, colBreak}], images:{key:{bytes,ext}} }
   function build(doc) {
     const imgs = new Map(); const bins = [];
@@ -108,20 +146,34 @@ const Hwpx = (() => {
       const ext = (v.ext || 'png').toLowerCase().replace('jpeg', 'jpg'), id = 'BIN' + String(bi++).padStart(4, '0');
       imgs.set(k, { id, ext }); bins.push({ id, ext, bytes: v.bytes });
     }
-    const paras = doc.paras || [];
+    const paras = [...(doc.head || []).map(p => ({ ...p, _head: true })), ...(doc.paras || [])];
     let body = '', text = [];
-    const colW = doc.cols === 2 ? Math.floor((42520 - 2268) / 2) : 42520;   // A4 본문 너비(여백 30mm씩)
+    // 용지: A4(기본) 또는 A3(시험지 양식). 여백은 mm
+    const pg = doc.paper === 'A3' ? { w: 84188, h: 119055, l: 20, r: 20, t: 12, b: 12, hd: 8, ft: 10 } : { w: 59528, h: 84186, l: 30, r: 30, t: 20, b: 15, hd: 15, ft: 15 };
+    const gap = Math.round((doc.colGap || 8) * MM), bodyW = pg.w - Math.round((pg.l + pg.r) * MM);
+    const colW = doc.cols === 2 ? Math.floor((bodyW - gap) / 2) : bodyW;
+    SC = doc.scale || 1;
+    const colXml = n => n === 2 ? `<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="2" sameSz="1" sameGap="${gap}"><hp:colLine type="SOLID" width="0.12 mm" color="#000000"/></hp:colPr></hp:ctrl>` : '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>';
+    const secHead = HWPX_SKEL.secHead.replace(/<hp:pagePr [^>]*>\s*<hp:margin [^>]*\/>/, `<hp:pagePr landscape="WIDELY" width="${pg.w}" height="${pg.h}" gutterType="LEFT_ONLY"><hp:margin header="${Math.round(pg.hd * MM)}" footer="${Math.round(pg.ft * MM)}" gutter="0" left="${Math.round(pg.l * MM)}" right="${Math.round(pg.r * MM)}" top="${Math.round(pg.t * MM)}" bottom="${Math.round(pg.b * MM)}"/>`);
+    const foot = doc.footer ? footerXml({ ...doc.footer, w: bodyW, h: 1800 }) : '';
+    const firstBody = paras.findIndex(p => !p._head);
     paras.forEach((p, i) => {
       if (p.box) p = { ...p, runs: [{ box: { w: colW - 200, paras: p.box } }] };
+      if (p.choiceGrid) p = { ...p, runs: [{ grid: choiceGrid(p.choiceGrid, colW - 200) }] };
+      if (p.full) p = { ...p, runs: p.full(bodyW, colW) };
       const runs = (p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>';
       const pid = PARA[p.align] || 0;
       if (i === 0) {
-        const col = doc.cols === 2 ? '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="2" sameSz="1" sameGap="2268"><hp:colLine type="SOLID" width="0.12 mm" color="#000000"/></hp:colPr></hp:ctrl>' : '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>';
-        body += HWPX_SKEL.secHead.replace(/^[\s\S]*?(<hp:p )/, '$1').replace('paraPrIDRef="0"', `paraPrIDRef="${pid}"`) + col + '</hp:run>' + runs + '</hp:p>';
+        const col = colXml(p._head ? 1 : doc.cols);
+        body += secHead.replace(/^[\s\S]*?(<hp:p )/, '$1').replace('paraPrIDRef="0"', `paraPrIDRef="${pid}"`) + col + foot + '</hp:run>' + runs + '</hp:p>';
+      } else if (i === firstBody && paras[0]._head && doc.cols === 2) {
+        // 머리(1단) 다음부터 2단으로 바꿔요
+        body += `<hp:p id="${nid()}" paraPrIDRef="${pid}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0">${colXml(2)}</hp:run>${runs}</hp:p>`;
       } else body += `<hp:p id="${nid()}" paraPrIDRef="${pid}" styleIDRef="0" pageBreak="${p.pageBreak ? 1 : 0}" columnBreak="${p.colBreak ? 1 : 0}" merged="0">${runs}</hp:p>`;
       text.push(p.runs?.[0]?.box ? p.runs[0].box.paras.map(b => (b.runs || []).map(r => r.t || '').join('')).join('\n') : (p.runs || []).map(r => r.t || (r.eq != null ? r.eq : '')).join(''));
     });
-    if (!paras.length) body += HWPX_SKEL.secHead.replace(/^[\s\S]*?(<hp:p )/, '$1') + '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run><hp:run charPrIDRef="0"><hp:t/></hp:run></hp:p>';
+    if (!paras.length) body += secHead.replace(/^[\s\S]*?(<hp:p )/, '$1') + '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run><hp:run charPrIDRef="0"><hp:t/></hp:run></hp:p>';
+    SC = 1;
     const secOpen = HWPX_SKEL.secHead.match(/^[\s\S]*?<hs:sec[^>]*>/)[0];
     const section = secOpen + body + '</hs:sec>';
     const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -171,6 +223,16 @@ const Hwpx = (() => {
     return out.map(x => x.box && !x.items.length ? { ln: '<보기>' } : x);
   }
   const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
+  /* 선지 길이 → 한 줄에 몇 개(3·2·1). 글자 수를 대충 너비로 봐요(한글 1, 영문·숫자 0.55, 수식은 스크립트 길이의 0.5) */
+  const textW = c => { let w = 0; String(c).replace(/\$([^$]*)\$/g, (_, e) => { w += e.replace(/\b(rm|it|over|sqrt|LEFT|RIGHT)\b|[{}^_~` ]/g, '').length * 0.6; return ''; }).replace(/\[\[그림\d+\]\]/g, () => { w += 99; return ''; }).split('').forEach(ch => { w += /[\u3131-\uD7A3①-⑳]/.test(ch) ? 1 : ch === ' ' ? 0.35 : 0.55; }); return w; };
+  function choicePer(ch, colChars) { const m = Math.max(...ch.map(textW)) + 2.5; return m <= colChars / 3 ? 3 : m <= colChars / 2 ? 2 : 1; }
+  // 선지 표: 테두리 없는 칸에 ①②③ / ④⑤ 처럼
+  function choiceGrid(cg, w) {
+    const per = cg.per, cw = Math.floor(w / per), rows = [];
+    for (let i = 0; i < cg.items.length; i += per) rows.push(cg.items.slice(i, i + per).map(runs => ({ paras: [{ align: 'PLAIN', runs }], h: 1300, va: 'CENTER' })));
+    rows.forEach(r => { while (r.length < per) r.push({ paras: [{}], h: 1300 }); });
+    return { widths: Array(per).fill(cw), rows, bf: 5, pad: [0, 120], mt: 150, mb: 150 };
+  }
   // 문제 하나 → 문단들. opts: {num, code, withAnswer, figKey:(n)=>run|null}
   function questionParas(q, opts = {}) {
     const fk = opts.figKey || (() => null), out = [];
@@ -178,16 +240,17 @@ const Hwpx = (() => {
     bogiSplit(lines).forEach((seg, i) => {
       if (seg.box) { out.push({ box: [{ align: 'CENTER', runs: [{ t: '< 보 기 >' }] }, ...seg.items.map(ln => ({ align: 'CHOICE', runs: lineRuns(ln, fk) }))] }); return; }
       const runs = lineRuns(seg.ln, fk);
-      if (i === 0 && opts.num != null) runs.unshift({ t: opts.num + '. ', b: true });
-      out.push({ runs });
+      if (i === 0 && opts.num != null) runs.unshift({ t: opts.num + '. ', num: true });
+      // 그림만 있는 줄은 가운데로
+      const onlyImg = runs.length && runs.every(r => r.img != null || (r.t != null && !r.t.trim()));
+      out.push(onlyImg ? { align: 'CENTER', runs: runs.filter(r => r.img != null) } : { runs });
     });
     const ch = (q.choices || []).filter(c => String(c).trim() !== '');
     if (ch.length) {
-      const short = ch.every(c => String(c).replace(/\$[^$]*\$/g, 'xx').length <= 8);
-      if (short) { // 한 줄에 모두
-        const runs = []; ch.forEach((c, i) => { if (i) runs.push({ t: '    ' }); runs.push({ t: CIRC[i] + ' ' }, ...lineRuns(String(c), fk)); });
-        out.push({ runs });
-      } else ch.forEach((c, i) => out.push({ align: 'CHOICE', runs: [{ t: CIRC[i] + ' ' }, ...lineRuns(String(c), fk)] }));
+      // 짧으면 ①②③ / ④⑤ 처럼 칸을 맞춰(표), 길면 한 줄에 하나씩 내어쓰기
+      const per = choicePer(ch, opts.colChars || 40);
+      if (per > 1) out.push({ choiceGrid: { per, items: ch.map((c, i) => [{ t: CIRC[i] + ' ' }, ...lineRuns(String(c), fk)]) } });
+      else ch.forEach((c, i) => out.push({ align: 'CHOICE', runs: [{ t: CIRC[i] + ' ' }, ...lineRuns(String(c), fk)] }));
     }
     if (opts.code) out.push({ runs: [{ t: '[' + opts.code + ']', code: true }] });
     if (opts.withAnswer) {
