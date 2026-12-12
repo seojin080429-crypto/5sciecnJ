@@ -561,7 +561,7 @@ async function readHwpFiles(files, say) {
         // 그림 번호를 문제마다 1부터 다시 매겨요
         const used = []; const stem = s.stem.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${used.length}]]`; });
         let k = used.length; const choices = s.choices.map(c => c.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${++k}]]`; }));
-        found.push({ file: f.name, num: s.num, wm: doc.watermark, typed: { stem, choices, answer: s.answer || '', explain: s.explain || '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
+        found.push({ file: f.name, head: doc.lines.slice(0, 2).join(' ').slice(0, 200), num: s.num, wm: doc.watermark, typed: { stem, choices, answer: s.answer || '', explain: s.explain || '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
       }
     } catch (e) { found.push({ file: f.name, error: e.message || String(e) }); }
   }
@@ -604,9 +604,39 @@ function makeHwpWork(wid) {
     if (x.error) return '';
     return `<div class="card qcard${i === sel ? ' on' : ''}" data-q="${i}" style="padding:16px"><div class="bar"><label class="chk"><input type="checkbox" data-c="${i}" ${x.on ? 'checked' : ''} ${x.code ? 'disabled' : ''}> <b>${x.num}번</b></label><span class="dim cap">${esc(x.file)}</span><span class="sp"></span>
       ${x.code ? `<a class="btn sm" href="#q/${x.id}">${esc(x.code)} 열기</a>` : `<button type="button" class="btn sm" data-ed="${i}">${x.edit ? '고치기 끝' : '고치기'}</button>`}</div>
+      <div class="qunits cap" data-u="${i}" style="margin-top:6px">${unitTags(x)}</div>
       ${x.edit ? `<label class="f" style="margin-top:8px">문제 <small class="faint">수식은 $…$, 그림은 [[그림1]]</small><textarea data-stem="${i}" rows="${Math.min(14, x.typed.stem.split('\n').length + 2)}">${esc(x.typed.stem)}</textarea></label>
         <label class="f">선지 <small class="faint">한 줄에 하나</small><textarea data-ch="${i}" rows="${Math.max(2, x.typed.choices.length + 1)}">${esc(x.typed.choices.join('\n'))}</textarea></label>` : ''}
       <div style="margin-top:8px">${typedHtml(x.typed, { num: x.num, answer: true })}</div></div>`;
+  }
+  const unitTags = x => (x.units || []).length ? `<span class="dim">단원</span> ${x.units.map(u => `<span class="tag">${esc(unitLabel(meta.subject.value, u))}</span>`).join(' ')} <small class="faint">${esc(x.unitSrc || '')}</small>` : `<span class="faint">${unitBusy ? 'AI가 단원 찾는 중…' : '단원 없음(저장 뒤 문제 화면에서 넣어요)'}</span>`;
+  const drawUnits = () => good().forEach(x => { const i = L.indexOf(x), e = root.querySelector(`.qunits[data-u="${i}"]`); if (e) e.innerHTML = unitTags(x); });
+  /* 단원 자동 넣기: 파일 이름(예: '변화와 다양성_산화와 환원')으로 먼저, 그다음 AI가 문제마다(25개씩 한 번에) */
+  let unitBusy = null, unitStep = '', unitRun = 0;
+  function autoUnits(fromName) {
+    if (fromName) {
+      const vote = {};
+      for (const x of good()) { const g = guessUnitFromText(x.file.replace(/\.(hwpx?)$/i, '') + ' ' + (x.head || '')); x.guess = g; if (g) vote[g.subject] = (vote[g.subject] || 0) + 1; }
+      const top = Object.entries(vote).sort((a, b) => b[1] - a[1])[0];
+      if (top && !meta.subject.value) meta.subject.value = top[0];
+    }
+    const subj = meta.subject.value, names = unitsOf(subj).map(u => u.name);
+    for (const x of good()) { if (x.code) continue; x.units = x.guess && x.guess.subject === subj && x.guess.unit ? [x.guess.unit] : []; x.unitSrc = x.units.length ? '파일 이름으로' : ''; }
+    drawUnits();
+    if (!subj || !DESK) return;
+    const my = ++unitRun;
+    unitBusy = (async () => {
+      await aiDetect();
+      const byFile = {}; for (const x of good()) if (!x.code) (byFile[x.file] = byFile[x.file] || []).push(x);
+      let done = 0, total = good().filter(x => !x.code).length;
+      for (const [, xs] of Object.entries(byFile)) {
+        const qs = xs.map(x => ({ n: x.num, text: (x.typed.stem + ' ' + x.typed.choices.join(' / ')).replace(/\[\[그림\d+\]\]/g, '[그림]').replace(/\s+/g, ' ').slice(0, 400) }));
+        const got = await aiUnitsBatch(subj, qs, k => { unitStep = `단원 ${done + k}/${total}`; drawTabs(); });
+        if (my !== unitRun) return;
+        for (const x of xs) if (got[x.num]?.length) { x.units = got[x.num].filter(u => names.includes(u)); x.unitSrc = 'AI가 고름'; }
+        done += xs.length; drawUnits();
+      }
+    })().catch(e => console.warn(e)).finally(() => { if (my === unitRun) { unitBusy = null; unitStep = ''; drawUnits(); drawTabs(); } });
   }
   function drawLeft() {
     if (!L.length) return;
@@ -620,8 +650,9 @@ function makeHwpWork(wid) {
     if (good().some(x => x.wm)) { cat = 'private'; $$('#cat button').forEach(b => b.classList.toggle('on', b.dataset.c === cat)); }
     $('#wmnote').hidden = !good().some(x => x.wm);
     msg.className = 'msg'; msg.textContent = `${good().length}문제를 찾았어요. 왼쪽에서 확인해 주세요.`;
-    drawLeft(); drawRows();
+    drawLeft(); drawRows(); autoUnits(true);
   }
+  meta.subject.addEventListener('change', () => { for (const x of good()) delete x.guess; autoUnits(false); });
   const pick = async () => { if (saving) return; const f = await pickFiles('hwp'); if (f.length) openFiles(f); };
   $('#pick').onclick = pick; $('#pick2').onclick = pick;
   $('#view').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; view = b.dataset.v; $$('#view button').forEach(x => x.classList.toggle('on', x === b)); drawLeft(); };
@@ -640,7 +671,9 @@ function makeHwpWork(wid) {
   });
   $('#save').onclick = async () => {
     if (!meta.subject.value) { msg.className = 'msg bad'; meta.subject.focus(); return msg.textContent = '과목을 골라 주세요.'; }
+    if (unitBusy) { msg.className = 'msg'; msg.textContent = 'AI가 단원을 다 찾을 때까지 기다리는 중…'; saving = '단원 찾는 중'; drawRows(); await unitBusy; saving = null; }
     const pick = good().filter(x => x.on && !x.code); let n = 0;
+    const okUnits = unitsOf(meta.subject.value).map(u => u.name);
     // 그림 다시 그리기(정서진 12-12: 한글 옮기기도 기본). 두 개씩 미리 그려 두고, 저장은 번호 순서대로 해요.
     const draw = $('#redraw').checked && DESK && drawerTool();
     if ($('#redraw').checked && !draw && good().some(x => x.typed.figs.length)) toast(DESK ? '그림을 그릴 AI 프로그램이 없어서 원본 그림으로 저장해요. 설정에서 설치할 수 있어요.' : '그림 다시 그리기는 설치형 프로그램에서만 돼요. 원본 그림으로 저장해요.', 6000);
@@ -655,7 +688,7 @@ function makeHwpWork(wid) {
       const tick = draw && nFig ? setInterval(() => { msg.textContent = `그림 다시 그리는 중 ${drawn}/${nFig} · 저장 ${n - 1}/${pick.length}`; }, 1000) : null;
       await pre[k]; if (tick) clearInterval(tick);
       try {
-        const q = await saveQuestion({ category: cat, subject: meta.subject.value, year: +meta.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: sk, source_q: x.num, typed: x.typed, ...(x.typed.answer ? { answer: x.typed.answer } : {}), kind: x.typed.choices.length ? 'mc' : 'sa', status: meta.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: meta.status.value === 'done' });
+        const q = await saveQuestion({ category: cat, subject: meta.subject.value, year: +meta.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: sk, source_q: x.num, typed: x.typed, units: (x.units || []).filter(u => okUnits.includes(u)), ...(x.typed.answer ? { answer: x.typed.answer } : {}), kind: x.typed.choices.length ? 'mc' : 'sa', status: meta.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: meta.status.value === 'done' });
         x.code = q.code; x.id = q.id; x.edit = false;
       } catch (err) { saving = null; drawLeft(); drawRows(); msg.className = 'msg bad'; msg.textContent = `${x.file} ${x.num}번에서 멈췄어요: ${err.message}`; return; } }
     saving = null; drawLeft(); drawRows(); const fg = pick.flatMap(x => x.typed.figs), ng = fg.filter(f => f.use === 'gen').length;
@@ -664,7 +697,7 @@ function makeHwpWork(wid) {
   // 아주 작은 그림(원자 기호 같은 글자 크기 그림)은 그대로 둬요
   const bigFig = f => f && f.orig && ((f.w_mm || 0) >= 12 || (f.h_mm || 0) >= 12);
   work.title = () => files.length ? files[0].name.replace(/\.(hwpx?)$/i, '') + (files.length > 1 ? ` 외 ${files.length - 1}` : '') : '한글 옮기기';
-  work.status = () => saving ? { t: saving.replace('저장 중… ', '저장 '), run: true } : good().length ? { t: `한글 ${good().length}문제${good().some(x => x.code) ? ` · 저장 ${good().filter(x => x.code).length}` : ''}` } : null;
+  work.status = () => saving ? { t: saving.replace('저장 중… ', '저장 '), run: true } : unitBusy ? { t: unitStep || '단원 찾는 중', run: true } : good().length ? { t: `한글 ${good().length}문제${good().some(x => x.code) ? ` · 저장 ${good().filter(x => x.code).length}` : ''}` } : null;
   work.busy = () => !!saving || good().some(x => !x.code);
   work.close = () => root.remove();
   work.open = pick;

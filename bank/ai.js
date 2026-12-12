@@ -412,3 +412,47 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, wb = false, blue = f
   delete t._hasSol;
   return { typed: t, review, meta };
 }
+
+/* ---------- 한글 옮기기: 단원 자동 넣기 (정서진 12-12) ---------- */
+/* 파일 이름·첫 줄(예: '1-1.변화와 다양성_산화와 환원')에서 과목·단원 짐작. 와/과/및/반응 같은 말은 빼고 비교해요. */
+const unitCore = s => curNorm(s).replace(/^[ⅰ-ⅻⅠ-Ⅻivx\d-]+/i, '').replace(/와|과|및|의|반응|단원/g, '').replace(/[()_\-,]/g, '');
+function guessUnitFromText(text) {
+  const fc = unitCore(text); if (!fc) return null;
+  let best = null;
+  for (const [subj, majors] of (CUR || CURRICULUM_BASE)) {
+    const sHit = fc.includes(curNorm(subj).replace(/\s/g, '')) ? 2 : 0;
+    for (const [maj, mins] of majors) {
+      const mc = unitCore(maj), mHit = mc.length >= 2 && fc.includes(mc) ? 3 : 0;
+      for (const m of mins) { const uc = unitCore(m); if (uc.length < 2 || !fc.includes(uc)) continue;
+        const sc = 5 + mHit + sHit + uc.length / 100; if (!best || sc > best.sc) best = { subject: subj, unit: m, sc }; }
+      if (mHit && (!best || mHit + sHit > best.sc)) best = { subject: subj, unit: null, sc: mHit + sHit };
+    }
+    if (sHit && (!best || sHit > best.sc)) best = { subject: subj, unit: null, sc: sHit };
+  }
+  return best;
+}
+function unitBatchPrompt(subject, units, qs) {
+  return `너는 한국 고등학교 과학 문제의 단원을 분류하는 담당이야. 아래 문제들 각각이 어느 단원인지 골라.
+과목: ${subject}
+단원 목록(이 중에서만, 정확히 같은 글자로 골라): ${units.join(' / ')}
+- 한 문제가 여러 단원에 걸치면 여러 개 골라도 돼(최대 3개). 고등학교 교육과정 범위로 판단해.
+- 설명 없이 JSON 하나만 답해: {"items":[{"n":문항번호,"units":["단원 이름"]}]}
+
+${qs.map(q => `[${q.n}번] ${q.text}`).join('\n')}`;
+}
+/* 문제 여러 개를 한 번에(25개씩) AI에게 단원을 물어요. → { 번호: [단원…] } */
+async function aiUnitsBatch(subject, qs, onStep) {
+  const units = unitsOf(subject).map(u => u.name); if (!units.length) return {};
+  const order = [PREF.typist, ...AI_FALLBACK].filter((x, i, a) => a.indexOf(x) === i && aiReady(x));
+  if (!order.length) return {};
+  const out = {};
+  for (let i = 0; i < qs.length; i += 25) {
+    const part = qs.slice(i, i + 25); onStep?.(Math.min(qs.length, i + 25), qs.length);
+    for (const tool of order) {
+      try { const j = aiJson(await aiRun(tool, unitBatchPrompt(subject, units, part), [], 300));
+        for (const it of Array.isArray(j.items) ? j.items : []) { const u = (Array.isArray(it.units) ? it.units : []).filter(x => units.includes(x)).slice(0, 3); if (u.length) out[+it.n] = u; }
+        break; } catch (e) { console.warn('단원 찾기 실패', tool, e); }
+    }
+  }
+  return out;
+}
