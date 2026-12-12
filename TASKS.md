@@ -21,7 +21,7 @@
 - [ ] 044 Railway 적용 로그 확인, 실제 시험지로 AI 가져오기 한 번 써 보기.
 - [x] 앱 안 '문제 보내기'(운영실 깃발 버튼 v0.1.79, 문제은행 왼쪽 아래 버튼, DB 052, 공용 shared/problem-report.js): 화면 사진·화면 위치·버전·OS·최근 오류·설명 → 관리자 '받은 문제' 화면, 노션 '받은 문제' DB(사진 제외).
 - [ ] 052 Railway 적용 로그 확인, 실제 Windows(WebView2)·맥(WKWebView) 앱에서 화면 사진이 잘 찍히는지 확인.
-- [x] 러셀 부천 통합과학 연습용 가상 데이터(DB 051, 지우기 clear_practice_data()).
+- [x] 러셀 부천 연습 반 통합과학(연습) 가상 데이터(DB 051→055, 10/24~12/12, 지우기 clear_practice_data()).
 - [ ] 다 써 본 뒤 연습 데이터 지우기.
 - [x] 매일 밤 자동 백업 (v0.1.81, DB 054, railway/api/backup.mjs): 새벽 3시 KST 이후 전체 기록 엑셀(#export와 같은 시트 16개, 기간 전체) → 연결한 Google Drive '5CIENCE 백업/YYYY-MM'. 앱 '기록 내보내기' 카드에서 Drive 연결(drive_backup_link)·지금 백업·결과(backup_runs). 노션 '반' DB에 반별 누적 요약.
 - [ ] 054 Railway 적용 로그 확인, 선생님 앱(0.1.81)에서 '이 앱의 Drive로 연결' → '지금 백업하기'로 실제 Drive 파일 확인. Google OAuth 동의 화면이 '테스트'면 7일마다 끊기므로 '프로덕션'으로 게시.
