@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#030710">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/app-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="운영실">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>오준석T 운영실</title>
 <script>
 /* 예전에 보낸 깃허브 주소 리포트 링크(?r ?m ?clinic)는 새 리포트 주소로 넘겨요 */
@@ -1163,6 +1169,20 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .st-ev b{font-family:var(--mono);font-size:11.5px;font-weight:400;color:var(--ink-2)}
 .st-ev .btn{margin-left:auto}
 .st-tl .empty{padding-left:18px}
+
+/* ---------- 휴대폰 (웹 로그인, 2026-12-12) ----------
+   화면 폭보다 넓은 내용(시간표·큰 표)은 그 상자 안에서만 옆으로 밀리고, 페이지 전체는 흔들리지 않게 해요. */
+@media (max-width:833px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  main{padding:24px max(16px,env(safe-area-inset-left,0px)) calc(64px + env(safe-area-inset-bottom,0px))}
+  .teacher-heading{flex-wrap:wrap}
+}
+@media (max-width:640px){
+  .chap{margin-bottom:22px}
+  .chap h1{font-size:28px}
+  .modal-veil>.modal{max-height:calc(100dvh - 24px);overflow:auto}
+}
+@media (max-width:760px){.tbl td[data-ml]:not(:empty)::before{content:attr(data-ml);display:inline-block;min-width:64px;margin-right:8px;font-family:var(--mono);font-size:12px;color:var(--ink-3)}}
 </style>
 </head>
 <body>
@@ -8152,6 +8172,10 @@ window.addEventListener('hashchange', () => { if (ME) route(); });
 /* 직원은 설치형 앱으로만 로그인 (정서진 결정 2026-12-06). 첫 설치 파일이 Releases에 올라가 확인되면 false로 바꿔요.
    웹(GitHub Pages)에는 학생·학부모 성적표 링크만 남아요. */
 const STAFF_WEB_LOGIN = false;
+/* 휴대폰·태블릿 브라우저는 웹으로 로그인해요 (정서진 요청 2026-12-12 "모바일에서도 돌아가게").
+   PC 브라우저는 지금처럼 설치형 앱만 써요. 로그인·권한(RLS·담당 반 제한)은 서버가 앱과 똑같이 확인하므로
+   웹을 연다고 볼 수 있는 기록이 늘지는 않아요. Drive 등록·문제은행 열기처럼 앱 전용 기능은 휴대폰에서 숨기거나 안내해요. */
+const MOBILE_WEB = !DESK && (/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1));
 const APP_DOWNLOAD = 'https://github.com/seojin080429-crypto/5sciecnJ/releases/latest';
 function appOnlyPage() {
   app.innerHTML = `<div class="gate"><div class="gate-card">
@@ -8160,6 +8184,7 @@ function appOnlyPage() {
     <a class="btn solid wide" href="${APP_DOWNLOAD}" target="_blank" rel="noopener" style="justify-content:center;margin-top:8px">Windows 앱 내려받기</a>
     <a class="btn wide" href="https://seojin080429-crypto.github.io/5sciecnJ/download.html" target="_blank" rel="noopener" style="justify-content:center;margin-top:8px">맥(macOS) 앱 내려받기</a>
     <p class="help">처음 설치할 때 'Windows의 PC 보호' 창이 뜨면 '추가 정보 → 실행'을 눌러 주세요. 맥은 응용 프로그램 폴더에서 앱을 우클릭 → 열기로 처음 한 번 열어 주세요. 설치 뒤에는 앱이 알아서 새 버전으로 바뀌어요.</p>
+    <p class="help">휴대폰에서는 이 주소를 열면 바로 로그인할 수 있어요. 공유 버튼의 '홈 화면에 추가'를 누르면 앱처럼 쓸 수 있어요.</p>
   </div></div>`;
 }
 /* 설치형 앱 업데이트: 켤 때, 5분마다, 창으로 돌아올 때 GitHub Releases를 확인해요.
@@ -8217,11 +8242,32 @@ else if (CLINIC_VOTE_TOKEN) clinicVotePage();
 else if (MONTH_TOKEN) monthlyPage();   // 학부모용 월말 종합 평가 링크
 else if (WEEK_TOKEN) weeklyPage();   // 학부모용 주차별(수업별) 리포트 링크
 else if (NOTE_TOKEN) notePage();   // 학생용 오답노트 링크 (문제은행)
-else if (!DESK && !STAFF_WEB_LOGIN) appOnlyPage();
+else if (!DESK && !STAFF_WEB_LOGIN && !MOBILE_WEB) appOnlyPage();
 else sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT' || ev === 'INITIAL_SESSION') setTimeout(() => boot(session), 0);
 });
 
+
+/* 휴대폰에서 표는 줄마다 카드로 쌓이는데(.tbl), 칸 이름이 없으면 숫자만 보여요.
+   그래서 표 머리(thead)의 이름을 각 칸에 data-ml로 붙여 두고, 좁은 화면에서만 칸 앞에 보여 줘요.
+   첫 칸(이름·날짜)과 이미 이름이 있는 칸(data-h)은 그대로 둬요. */
+(function tableLabels() {
+  let queued = false;
+  const run = () => {
+    queued = false;
+    document.querySelectorAll('table.tbl:not(.mr-tbl) tbody tr:not([data-ml-done])').forEach(tr => {
+      tr.setAttribute('data-ml-done', '');
+      const ths = tr.closest('table').querySelectorAll('thead th'); if (!ths.length) return;
+      let col = 0;
+      for (const td of tr.children) {
+        const span = +td.getAttribute('colspan') || 1;
+        if (span === 1 && col > 0 && !td.hasAttribute('data-h')) { const h = (ths[col]?.textContent || '').trim(); if (h && h.length <= 12) td.setAttribute('data-ml', h); }
+        col += span;
+      }
+    });
+  };
+  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(run); } }).observe(document.body, { childList: true, subtree: true });
+})();
 
 /* ===== 움직임 (2026-12) =====
    화면을 그리는 코드는 그대로 두고, 바뀐 부분을 지켜보다가 살짝 움직임만 더해요.
@@ -8774,6 +8820,12 @@ function bankLaunchView(main) {
     <p class="help" id="bk-msg" style="margin-top:12px">${DESK ? '' : '설치된 프로그램 열기는 5CIENCE 운영실 앱에서 할 수 있어요.'}</p>
     ${IS_MAC ? '<p class="help" style="margin-top:6px">맥에서는 내려받은 dmg를 열어 응용 프로그램 폴더로 옮긴 뒤, 처음 한 번은 우클릭 → 열기로 열어 주세요.</p>' : ''}
   </div></div>`;
+  if (MOBILE_WEB) {   // 휴대폰에는 문제은행 프로그램을 설치할 수 없어요
+    main.querySelector('.mat-tools').remove();
+    main.querySelector('#bk-msg').textContent = '문제은행은 PC(Windows·맥) 프로그램이라 휴대폰에서는 열 수 없어요. 여기서 등록한 시험지의 채점·성적은 휴대폰에서도 볼 수 있어요.';
+    main.querySelectorAll('.help').forEach(h => { if (/dmg/.test(h.textContent)) h.remove(); });
+    return;
+  }
   const msg = main.querySelector('#bk-msg');
   const dl = async () => {
     if (!DESK) { window.open(BANK_RELEASES, '_blank', 'noopener'); return; }

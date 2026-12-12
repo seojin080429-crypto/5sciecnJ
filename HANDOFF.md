@@ -282,3 +282,10 @@
 - 운영 API 오류 기록(Railway http 로그, 4xx 경로별)도 같이 봤어요: staff_payroll 404(12-11, 맥에서 11번), results HEAD 400(시험지 삭제 경고의 개수 세기 — results에 id 칸이 없음), 나머지는 옛 기록(must_change 404는 037 전, clinic_vote_links 400은 032 전).
 - 고친 것: 059 staff_payroll(012 그대로, 여러 번 실행 안전), 시험지 삭제 경고 개수(select round_id), 이름 동그라미 글자 괄호 빼기(initial), 미리보기 예시 링크 '…' 인코딩(linkTok), 주차 리포트 ?w '사진으로 다운로드'(weekShotCard, ?r·?m과 같은 shotFrame), 사진 그래프 첫 점 여백.
 - 써 보고 문제없던 것: 수업 관리 저장, 출결·숙제 저장, 반별 성적·회차 답 입력 화면, 학생 프로필, 리포트(반별·개별), ?w·?r·?m 화면과 사진 저장, 클리닉 목록, 메모 자동 저장, 할 일 창, 문제 보내기(받은 문제 저장), 튜토리얼 영상 카드 8개, 조교 계정 메뉴·내 급여 기록. 실제 문자·알림톡 발송, 설치 앱(Windows·맥), 실제 휴대폰 사진 저장은 안 했어요.
+
+## 휴대폰에서 운영실 쓰기 (Claude, 2026-12-12, v0.1.87)
+- index.html: MOBILE_WEB(휴대폰·태블릿 브라우저)이면 appOnlyPage 대신 로그인 화면. PC 브라우저는 그대로 앱 안내(휴대폰 안내 한 줄 추가).
+- 홈 화면 추가: 루트 manifest.webmanifest + icons/app-180·192·512.png(앱 아이콘과 같은 모양, #030710 바탕), apple-touch-icon·apple-mobile-web-app 메타(상태 막대 black). 서비스 워커는 안 씀(캐시로 옛 화면이 남는 문제 피함).
+- CSS '휴대폰' 블록: 833px 이하 .layout minmax(0,1fr)(넓은 시간표가 페이지를 밀던 문제), main 여백, 640px 이하 제목·모달 높이. 표 칸 이름: tableLabels() MutationObserver가 .tbl(mr-tbl 제외) 칸에 thead 이름을 data-ml로 붙이고 760px 이하에서만 보임.
+- 문제은행 메뉴: 휴대폰은 안내만.
+- 검증: rehearse.sh 로컬 Railway 구성 + Playwright iPhone 13(390px) 관리자 라이트·조교 다크로 홈·출결·숙제·반별 성적·회차 답 입력·학생 명부·학생 프로필·수업 관리·클리닉·리포트·공지·할 일·자료·문제은행·시험지·내보내기 — 페이지 가로 넘침 0. PC 1280 브라우저는 앱 안내 유지 확인. 실제 휴대폰·실제 저장 동작은 사용자 확인 필요.
