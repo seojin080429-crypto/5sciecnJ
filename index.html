@@ -8041,14 +8041,14 @@ const tourOfPage = k => k === 'home' || k === 'tutorial' || !k ? 'basic' : TOURS
 const TUT_VID_BASE = /github\.io$/.test(location.hostname) ? 'tutorial/videos/' : 'https://seojin080429-crypto.github.io/5sciecnJ/tutorial/videos/';
 const TUT_VID_DONE = '5cience-vid-done';
 const TUT_VIDEOS = [
-  { id: 'todo', nav: 'home', title: '오늘 할 일 체크', desc: '출근하면 여기부터! 오늘 할 일을 한 번에 만들어요', secs: 31 },
-  { id: 'attend', nav: 'attend', title: '출결 체크', desc: '수업 시작하면 제일 먼저! 30초면 끝나요', secs: 34 },
-  { id: 'homework', nav: 'homework', title: '숙제 검사', desc: '양호·미흡·미제출, 누르고 저장하면 끝', secs: 34 },
-  { id: 'grades', nav: 'grades', title: '시험 답 입력·채점', desc: '학생 답만 넣으면 점수는 자동으로 나와요', secs: 40 },
-  { id: 'lessons', nav: 'lessons', title: '수업 기록 남기기', desc: '오늘 배운 내용·과제·학생 피드백을 한곳에', secs: 43 },
-  { id: 'clinic', nav: 'clinic', title: '클리닉 예약·참석 체크', desc: '학생 예약부터 참석 체크까지', secs: 30 },
-  { id: 'files', nav: 'files', title: '수업 자료 찾기', desc: '주간지·워크북·해설, 어디 있는지 헤매지 마세요', secs: 24 },
-  { id: 'worklog', nav: 'worklog', title: '내 급여 기록', desc: '근무한 날, 그날 바로 적어 두세요', secs: 31 },
+  { id: 'todo', nav: 'home', title: '오늘 할 일 체크', desc: '출근하면 여기부터! 오늘 할 일을 한 번에 만들어요', secs: 40 },
+  { id: 'attend', nav: 'attend', title: '출결 체크', desc: '수업 시작하면 제일 먼저! 30초면 끝나요', secs: 41 },
+  { id: 'homework', nav: 'homework', title: '숙제 검사', desc: '양호·미흡·미제출, 누르고 저장하면 끝', secs: 40 },
+  { id: 'grades', nav: 'grades', title: '시험 답 입력·채점', desc: '학생 답만 넣으면 점수는 자동으로 나와요', secs: 47 },
+  { id: 'lessons', nav: 'lessons', title: '수업 기록 남기기', desc: '오늘 배운 내용·과제·학생 피드백을 한곳에', secs: 50 },
+  { id: 'clinic', nav: 'clinic', title: '클리닉 예약·참석 체크', desc: '학생 예약부터 참석 체크까지', secs: 36 },
+  { id: 'files', nav: 'files', title: '수업 자료 찾기', desc: '주간지·워크북·해설, 어디 있는지 헤매지 마세요', secs: 29 },
+  { id: 'worklog', nav: 'worklog', title: '내 급여 기록', desc: '근무한 날, 그날 바로 적어 두세요', secs: 34 },
 ];
 const vidDone = () => { try { return JSON.parse(localStorage.getItem(TUT_VID_DONE) || '{}'); } catch { return {}; } };
 const vidsFor = () => TUT_VIDEOS.filter(v => ME.role === 'admin' || v.nav === 'home' || canSee(v.nav));
@@ -8088,7 +8088,7 @@ function tutorialView(main) {
     <section class="card tut-hero"><div><b>${done.basic ? '다시 둘러보기' : '처음이라면 여기부터'}</b><p>메뉴·홈·도움말·프로필이 어디 있는지 1분 만에 봐요.</p>
       <div class="tut-prog" role="img" aria-label="튜토리얼 ${list.length}개 중 ${nDone}개 완료"><i style="width:${list.length ? Math.round(nDone / list.length * 100) : 0}%"></i></div><small class="num">기능별 ${nDone} / ${list.length} 완료</small></div>
       <button type="button" class="btn solid" data-tour="basic">${ico('book')}${done.basic ? '다시 보기' : '둘러보기 시작'}</button></section>
-    ${vids.length ? `<section><h2 class="sec-h">영상으로 배우기 <small>업무별 30초~1분 · ${vids.filter(x => vd[x.id]).length} / ${vids.length} 봤어요</small></h2><div class="vid-grid">${vids.map((x, n) => `<button type="button" class="vid-card${vd[x.id] ? ' is-done' : ''}" data-vid="${x.id}"><span class="vid-th" style="background-image:url('${TUT_VID_BASE}${x.id}.jpg')"><em>${vd[x.id] ? '✓ 봤어요' : '업무 ' + String(n + 1).padStart(2, '0')}</em><i>${fmtSecs(x.secs)}</i></span><b>${esc(x.title)}</b><span>${esc(x.desc)}</span></button>`).join('')}</div></section>` : ''}
+    ${vids.length ? `<section><h2 class="sec-h">영상으로 배우기 <small>업무별 30초~1분 · 소리 켜고 보세요 · ${vids.filter(x => vd[x.id]).length} / ${vids.length} 봤어요</small></h2><div class="vid-grid">${vids.map((x, n) => `<button type="button" class="vid-card${vd[x.id] ? ' is-done' : ''}" data-vid="${x.id}"><span class="vid-th" style="background-image:url('${TUT_VID_BASE}${x.id}.jpg')"><em>${vd[x.id] ? '✓ 봤어요' : '업무 ' + String(n + 1).padStart(2, '0')}</em><i>${fmtSecs(x.secs)}</i></span><b>${esc(x.title)}</b><span>${esc(x.desc)}</span></button>`).join('')}</div></section>` : ''}
     <section class="card tut-tip"><b>어느 화면에서든</b><p>위쪽 막대의 <span class="tut-q">?</span> 버튼을 누르면 지금 보고 있는 화면의 튜토리얼이 바로 시작돼요. 진행 중엔 ← → 키로 넘기고 Esc로 끝내요.</p></section>
     ${groups.map(g => `<section><h2 class="sec-h">${esc(g.name)}</h2><div class="tut-grid">${g.items.map(card).join('')}</div></section>`).join('')}</div>`;
   main.querySelectorAll('[data-tour]').forEach(b => b.onclick = () => startTour(b.dataset.tour));

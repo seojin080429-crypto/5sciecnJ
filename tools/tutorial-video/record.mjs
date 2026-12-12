@@ -13,7 +13,20 @@ const FPS = 30;
 mkdirSync(OUT, { recursive: true });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+const plain = h => String(h || '').replace(/<[^>]+>/g, '').replace(/\s*[→·]\s*/g, ', ').replace(/…/g, '').trim();
+const endDot = t => t && !/[.!?]$/.test(t) ? t + '.' : t;
+const sayOf = s => endDot(s.say ?? (s.cap ? plain(s.cap) : null));
+function narrate(texts) {   // 문장 → { 문장: { wav, secs } }
+  const f = path.join(TMP, 'tts-in.json'); mkdirSync(TMP, { recursive: true }); writeFileSync(f, JSON.stringify(texts));
+  return JSON.parse(execFileSync('python3', [path.join(HERE, 'tts.py'), 'synth', f, path.join(TMP, 'tts')], { maxBuffer: 1 << 26 }).toString());
+}
+
 async function record(v, idx) {
+  const introSay = endDot(`${plain(v.title)}. ${plain(v.hook)}`), outroSay = v.outroSay || `이것만 기억하세요. ${v.recap.map(plain).join('. ')}.`;
+  const VO = narrate([introSay, outroSay, ...v.steps.map(sayOf).filter(Boolean)]);
+  const clips = []; let voEnd = 0;   // [시작 시각(ms, 벽시계), wav]
+  const speak = t => { if (!t || !VO[t]) return; const now = Date.now(); clips.push([now, VO[t].wav]); voEnd = now + VO[t].secs * 1000; };
+  const waitVoice = async (pad = 250) => { const ms = voEnd + pad - Date.now(); if (ms > 0) await sleep(ms); };
   const { browser, ctx, page } = await openApp({ theme: v.theme || 'light' });
   await page.addScriptTag({ content: readFileSync(path.join(HERE, 'overlay.js'), 'utf8') });
   if (v.start) { await page.evaluate(h => { location.hash = h; }, v.start); await sleep(1200); }
@@ -29,7 +42,7 @@ async function record(v, idx) {
   cdp.on('Page.screencastFrame', f => { frames.push({ t: f.metadata.timestamp, d: f.data }); cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 });
   const t0 = Date.now();
-  await sleep(2600);
+  await sleep(400); speak(introSay); await sleep(2200); await waitVoice(400);
   await V('card', null); await sleep(500);
   await V('chip', `<b>${v.title}</b>`);
   const total = v.steps.filter(s => s.cap).length; let k = 0;
@@ -44,7 +57,8 @@ async function record(v, idx) {
   };
   for (const [si, s] of v.steps.entries()) {
     const next = v.steps[si + 1];
-    if (s.cap !== undefined) { k++; await V('cap', s.cap, s.sub || ''); await V('chip', `<b>${v.title}</b> ${k} / ${total}`); await V('bar', k / total); }
+    if (s.cap !== undefined || s.say) await waitVoice();
+    if (s.cap !== undefined) { k++; speak(sayOf(s)); await V('cap', s.cap, s.sub || ''); await V('chip', `<b>${v.title}</b> ${k} / ${total}`); await V('bar', k / total); }
     if (s.go) { await V('zoom', 1); await page.evaluate(h => { location.hash = h; }, s.go); await sleep(s.wait ?? 1200); continue; }
     if (s.zoomOut) { await V('zoom', 1); await sleep(850); }
     const sel = s.click || s.spot || s.type || s.hover;
@@ -71,10 +85,11 @@ async function record(v, idx) {
     if (s.hold) await sleep(s.hold);
     if (s.after) await s.after(page, V);
   }
+  await waitVoice(400);
   await V('zoom', 1); await V('spot', null); await V('cap', null); await V('chip', null); await sleep(400);
   // 마무리 카드
   await V('card', `<div class="k"><i>정리</i>${v.title}</div><h1>이것만 <em>기억!</em></h1><ul>${v.recap.map(x => `<li>${x}</li>`).join('')}</ul><div class="logo">5CIENCE 오준석T · 튜토리얼 탭에서 다시 볼 수 있어요</div>`);
-  await sleep(1800 + v.recap.length * 900);
+  await sleep(600); speak(outroSay); await sleep(1800 + v.recap.length * 900); await waitVoice(900);
   const tEnd = Date.now();
   await cdp.send('Page.stopScreencast');
   await sleep(300);
@@ -88,7 +103,10 @@ async function record(v, idx) {
   list.push(`file 'f${String(last).padStart(5, '0')}.jpg'`);
   writeFileSync(path.join(dir, 'list.txt'), list.join('\n'));
   const mp4 = path.join(OUT, `${v.id}.mp4`), poster = path.join(OUT, `${v.id}.jpg`);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-vf', `fps=${FPS},scale=1920:1080:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-tune', 'stillimage', '-movflags', '+faststart', mp4]);
+  const vt0 = frames[0].t * 1000, vsecs = (tEnd - vt0) / 1000;
+  writeFileSync(path.join(dir, 'mix.json'), JSON.stringify({ secs: vsecs, clips: clips.map(([t, w]) => [(t - vt0) / 1000, w]) }));
+  execFileSync('python3', [path.join(HERE, 'tts.py'), 'mix', path.join(dir, 'mix.json'), path.join(dir, 'voice.wav')]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-i', path.join(dir, 'voice.wav'), '-vf', `fps=${FPS},scale=1920:1080:flags=lanczos,format=yuv420p`, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100', '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-tune', 'stillimage', '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', mp4]);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '1.5', '-i', mp4, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', poster]);
   const secs = +execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', mp4]).toString().trim();
   console.log(`${v.id}: ${frames.length} frames, ${secs.toFixed(1)}s, ${(statSync(mp4).size / 1e6).toFixed(1)}MB`);

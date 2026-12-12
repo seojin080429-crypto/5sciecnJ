@@ -14,3 +14,8 @@ NODE_PATH=$(npm root -g) node tools/tutorial-video/record.mjs attend    # 하나
 필요: Playwright(Chromium), ffmpeg. 화면이 바뀌면 다시 녹화해 push하면 앱 업데이트 없이 영상만 바뀌어요(GitHub Pages에서 재생).
 새 영상을 넣으면 index.html의 `TUT_VIDEOS`에 id·메뉴(nav)·제목·설명·길이(secs, index.json 참고)를 추가해요.
 앱(Tauri)은 CSP `media-src`에 GitHub Pages 주소가 있어야 재생돼요(v0.1.77부터).
+
+## 음성 설명(TTS)
+- 자막마다 한국어 음성 설명이 같이 나와요. `tts.py`가 Supertonic 3(sherpa-onnx, 인터넷 없이 기기 안에서 생성)로 문장을 읽고, 녹화 중 자막이 뜬 시각에 맞춰 섞어요. 음성이 끝나야 다음 자막으로 넘어가요.
+- 준비: `pip install sherpa-onnx soundfile numpy`, 모델 `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2`를 풀고 `TTS_MODEL`에 폴더 지정. 목소리 `TTS_SID`(0~4 여성, 5~9 남성, 기본 1), 빠르기 `TTS_SPEED`(기본 1.12).
+- 대본에서 읽는 문장은 자막(cap)에서 태그를 뺀 것. 발음이 어색하면 단계에 `say`, 정리 카드는 `outroSay`로 따로 적어요(예: Enter → 엔터, 안 온 → 오지 않은).
