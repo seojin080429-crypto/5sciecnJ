@@ -112,9 +112,18 @@ ${units && units.length ? `이 과목 단원 목록(이 중에서만 골라): ${
 아래 JSON 하나만 답해. 다른 말은 쓰지 마.
 {"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"unit_reason":"그 단원을 고른 이유 한 줄","difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
 difficulty 는 1(쉬움)~5(어려움).${wb ? ' 번호 옆에 하·중·상 표시가 있으면 하=2, 중=3, 상=4.' : ''}
-${SCOPE}`;
+${SCOPE}${rulesText('typing')}`;
 }
 
+/* ---------- AI에게 피드백하기(정서진 12-12): 사람이 알려 준 규칙을 서버에 쌓아 지시에 넣어요 ---------- */
+let AI_RULES = null, AI_RULES_AT = 0;
+async function aiRulesLoad(force) {
+  if (AI_RULES && !force && Date.now() - AI_RULES_AT < 5 * 60e3) return AI_RULES;
+  try { const r = await sb.from('bank_ai_rules').select('id, scope, rule, created_name, created_at, created_by, example, active').eq('active', true).order('created_at').limit(80); if (!r.error) { AI_RULES = r.data || []; AI_RULES_AT = Date.now(); } }
+  catch { /* 표가 아직 없으면(DB 061 전) 규칙 없이 */ }
+  return AI_RULES || [];
+}
+const rulesText = scope => { const L = (AI_RULES || []).filter(r => r.scope === scope || r.scope === 'all').map(r => '- ' + String(r.rule).replace(/\s+/g, ' ').trim()); return L.length ? `\n[선생님이 알려 준 규칙 — 이전에 AI가 잘못 판단해서 사람이 고쳐 준 것이야. 꼭 지켜]\n${L.join('\n')}\n` : ''; };
 function reviewPrompt(typed) {
   const t = { stem: typed.stem, choices: typed.choices, answer: typed.answer, explain: typed.explain };
   return `너는 시험 문제 타이핑 검수 담당이야. img1.png 는 원본 문제${typed._hasSol ? ', img2.png 는 원본 해설' : ''}이고, 아래 JSON 은 다른 AI가 옮겨 친 결과야.
@@ -124,7 +133,8 @@ function reviewPrompt(typed) {
 ${SCOPE}
 수식은 $ $ 안 한글 수식 문법이야(분수 {a} over {b}, 첨자 ^{ } _{ }, rm 은 바로 선 글자). 문법 자체가 틀려도 알려 줘.
 [[그림N]] 자리는 그림이라 비교하지 마. 띄어쓰기·줄바꿈 차이는 무시해.
-
+문항 번호와 공통 지문 표시([036~037], [3~4] 같은 묶음 번호)는 타이핑에서 일부러 빼(공통 지문은 문항마다 따로 붙여). 이런 번호가 없거나 다르다고 지적하지 마.
+${rulesText('review')}
 타이핑 결과:
 ${JSON.stringify(t, null, 1)}
 
@@ -219,6 +229,7 @@ function sim(a, b) { a = String(a || '').replace(/\s/g, ''); b = String(b || '')
 
 const skipWhy = id => !aiHas(id) ? '이 PC에 없음' : AI_LOGIN.has(id) ? '로그인 필요' : quotaOn(id) ? `사용량 초과, ${hm(AI_QUOTA[id].until)}쯤 풀림` : '';
 async function aiReview(typed, images, onStep = () => {}) {
+  await aiRulesLoad();
   // 고른 검수 AI 중 못 쓰는 것(로그인·사용량 초과)은 다른 AI가 대신해요(Claude → ChatGPT → Gemini)
   const want = PREF.reviewers, used = new Set();
   const skipped = PREF.reviewers.filter(id => !aiReady(id)).map(tool => ({ tool, why: skipWhy(tool) }));
@@ -379,6 +390,7 @@ function cleanTyped(j, extra = {}) {
 
 /* 문제 하나 타이핑 + 그림 + 검수. 진행은 onStep(글)로 알려요. */
 async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, wb = false, blue = false, hint = null, onStep = () => {} }) {
+  await aiRulesLoad();
   const images = [{ name: 'img1.png', data: canvasB64(qCanvas) }];
   if (sCanvas) images.push({ name: 'img2.png', data: canvasB64(sCanvas) });
   const unitNames = unitsOf(subject).map(u => u.name);

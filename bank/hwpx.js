@@ -56,7 +56,7 @@ const Hwpx = (() => {
   // 글자 모양: 0 보통, 7 굵게, 8 작은 회색(코드), 9 큰 굵게(제목)
   // 글자 모양: 0 보통, 7 굵게, 8 작은 회색(코드), 9 큰 굵게(제목), 10 문항 번호(굵게 조금 크게), 11 머리 부제(돋움), 12 영역 제목(돋움 굵게 아주 크게),
   //            13 작은 글(유의 사항·저작권), 14 돋움 굵게(유의 사항 제목·성명 칸), 15 쪽 번호(돋움 굵게 크게)
-  let SC = 1;   // 글자 크기 배율(시험지 A3 = 1.1)
+  let SC = 1, HS = 1;   // 글자 크기 배율(시험지 A3 = 1.1), 머리 글자 배율(A4 양식 = 0.75)
   function header() {
     let h = HWPX_SKEL.header;
     const m = h.match(/<hh:charPr id="0"[\s\S]*?<\/hh:charPr>/)[0];
@@ -69,11 +69,11 @@ const Hwpx = (() => {
       mk(8, s => hz(s, 8 * SC).replace('textColor="#000000"', 'textColor="#666666"')),
       mk(9, s => bold(hz(s, 14 * SC))),
       mk(10, s => bold(hz(s, 12 * SC))),
-      mk(11, s => gothic(hz(s, 15))),
-      mk(12, s => bold(gothic(hz(s, 28)))),
-      mk(13, s => gothic(hz(s, 8.5))),
-      mk(14, s => bold(gothic(hz(s, 10)))),
-      mk(15, s => bold(gothic(hz(s, 22)))),
+      mk(11, s => gothic(hz(s, 15 * HS))),
+      mk(12, s => bold(gothic(hz(s, 28 * HS)))),
+      mk(13, s => gothic(hz(s, 8.5 * Math.max(HS, 0.9)))),
+      mk(14, s => bold(gothic(hz(s, 10 * Math.max(HS, 0.9))))),
+      mk(15, s => bold(gothic(hz(s, 22 * HS)))),
     ].join('');
     if (SC !== 1) h = h.replace(m, hz(m, 10 * SC));
     h = h.replace(/<hh:charProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:charProperties>/, (_, n, body) => `<hh:charProperties itemCnt="${+n + 9}">${body}${extra}</hh:charProperties>`);
@@ -149,10 +149,12 @@ const Hwpx = (() => {
     const paras = [...(doc.head || []).map(p => ({ ...p, _head: true })), ...(doc.paras || [])];
     let body = '', text = [];
     // 용지: A4(기본) 또는 A3(시험지 양식). 여백은 mm
-    const pg = doc.paper === 'A3' ? { w: 84188, h: 119055, l: 20, r: 20, t: 12, b: 12, hd: 8, ft: 10 } : { w: 59528, h: 84186, l: 30, r: 30, t: 20, b: 15, hd: 15, ft: 15 };
+    const pg = doc.paper === 'A3' ? { w: 84188, h: 119055, l: 20, r: 20, t: 12, b: 12, hd: 8, ft: 10 }
+      : doc.paper === 'A4F' ? { w: 59528, h: 84186, l: 14, r: 14, t: 10, b: 10, hd: 6, ft: 8 }   // A4 시험지 양식(여백 좁게)
+      : { w: 59528, h: 84186, l: 30, r: 30, t: 20, b: 15, hd: 15, ft: 15 };
     const gap = Math.round((doc.colGap || 8) * MM), bodyW = pg.w - Math.round((pg.l + pg.r) * MM);
     const colW = doc.cols === 2 ? Math.floor((bodyW - gap) / 2) : bodyW;
-    SC = doc.scale || 1;
+    SC = doc.scale || 1; HS = doc.headScale || 1;
     const colXml = n => n === 2 ? `<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="2" sameSz="1" sameGap="${gap}"><hp:colLine type="SOLID" width="0.12 mm" color="#000000"/></hp:colPr></hp:ctrl>` : '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>';
     const secHead = HWPX_SKEL.secHead.replace(/<hp:pagePr [^>]*>\s*<hp:margin [^>]*\/>/, `<hp:pagePr landscape="WIDELY" width="${pg.w}" height="${pg.h}" gutterType="LEFT_ONLY"><hp:margin header="${Math.round(pg.hd * MM)}" footer="${Math.round(pg.ft * MM)}" gutter="0" left="${Math.round(pg.l * MM)}" right="${Math.round(pg.r * MM)}" top="${Math.round(pg.t * MM)}" bottom="${Math.round(pg.b * MM)}"/>`);
     const foot = doc.footer ? footerXml({ ...doc.footer, w: bodyW, h: 1800 }) : '';
@@ -173,7 +175,7 @@ const Hwpx = (() => {
       text.push(p.runs?.[0]?.box ? p.runs[0].box.paras.map(b => (b.runs || []).map(r => r.t || '').join('')).join('\n') : (p.runs || []).map(r => r.t || (r.eq != null ? r.eq : '')).join(''));
     });
     if (!paras.length) body += secHead.replace(/^[\s\S]*?(<hp:p )/, '$1') + '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run><hp:run charPrIDRef="0"><hp:t/></hp:run></hp:p>';
-    SC = 1;
+    SC = 1; HS = 1;
     const secOpen = HWPX_SKEL.secHead.match(/^[\s\S]*?<hs:sec[^>]*>/)[0];
     const section = secOpen + body + '</hs:sec>';
     const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');

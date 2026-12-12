@@ -61,7 +61,10 @@ jobs:
           releaseDraft: false
           prerelease: true
           args: ${{ matrix.args }}
+      # 맥까지 다 만든 뒤(맥 차례 = 마지막)에만 bank-latest 를 바꿔요. 윈도 차례에 바꾸면 그 사이 latest.json 에 맥 항목이 없어
+      # 맥 프로그램이 '새 버전 없음'으로 보고, 맥 차례가 취소되면 다음 릴리스까지 맥만 업데이트가 끊겼어요(12-12 사용자 0.2.20에서 멈춤).
       - name: Copy latest.json to bank-latest
+        if: matrix.os == 'macos-latest'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -176,7 +176,7 @@ function shell() {
   window.ProblemReport?.setup({ app: 'bank', sb, toast, version: () => BANK_VERSION });
   $('#report').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요.');
   $('#theme').onclick = e => { PREF.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; savePref(); applyTheme(); e.target.textContent = PREF.theme === 'dark' ? '밝게' : '어둡게'; };
-  route(); checkUpdate(); setTimeout(() => resumeTyping().catch(e => console.warn('이어하기 실패', e)), 3000); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
+  route(); checkUpdate(); if (!window.__UPD_T) window.__UPD_T = setInterval(checkUpdate, 30 * 60e3); setTimeout(() => resumeTyping().catch(e => console.warn('이어하기 실패', e)), 3000); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
 }
 function drawNav(k) {
   let g = null, h = '';

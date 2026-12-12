@@ -141,10 +141,10 @@ VIEWS.paper = async main => {
   const byId = new Map((r.data || []).map(q => [q.id, q]));
   PAPER.items = PAPER.items.filter(id => byId.has(id)); paperSave();
   const items = () => PAPER.items.map(id => byId.get(id));
-  main.innerHTML = `<div class="wrap">${head('문제 쓰기', '시험지 만들기', '담은 문제를 순서대로 한 한글 파일로 합쳐요. 기본은 선생님 시험지 양식(Miro 모의고사: A3 2단, 교시·영역 제목, 성명·수험번호, 유의 사항)이에요.')}
+  main.innerHTML = `<div class="wrap">${head('문제 쓰기', '시험지 만들기', '담은 문제를 순서대로 한 한글 파일로 합쳐요. 기본은 선생님 시험지 양식(Miro 모의고사 모양: 2단, 교시·영역 제목, 성명·수험번호, 유의 사항, 쪽 번호)이고 A3·A4 둘 다 돼요.')}
     <form class="card" id="pf" novalidate><div class="grid g4" style="gap:10px">
       <label class="f" style="grid-column:span 2">시험지 이름<input name="title" value="${esc(PAPER.title)}" placeholder="예: 화학 3월 단원평가"></label>
-      <label class="f">양식<select name="form"><option value="miro"${PAPER.form === 'miro' ? ' selected' : ''}>선생님 시험지(A3)</option><option value="plain"${PAPER.form !== 'miro' ? ' selected' : ''}>간단(A4)</option></select></label>
+      <label class="f">양식<select name="form"><option value="miro"${PAPER.form === 'miro' ? ' selected' : ''}>선생님 시험지 A3</option><option value="miro4"${PAPER.form === 'miro4' ? ' selected' : ''}>선생님 시험지 A4</option><option value="plain"${PAPER.form === 'plain' ? ' selected' : ''}>간단(예전 모양)</option></select></label>
       <label class="f">시작 번호<input name="startNo" type="number" min="1" value="${PAPER.startNo || 1}"></label>
       <label class="f mi" style="grid-column:span 2">위 제목 <small class="faint">비우면 시험지 이름</small><input name="sub" value="${esc(PAPER.sub || '')}" placeholder="예: 화학(상) 1,2단원 내신 대비 MIRO 모의고사 _ 기본편 1회차"></label>
       <label class="f mi">교시<input name="period" type="number" min="1" max="9" value="${PAPER.period || 4}"></label>
@@ -157,7 +157,7 @@ VIEWS.paper = async main => {
     <p class="msg" id="pm"></p></form>
     <div class="card"><h3>담은 문제 <small class="dim" id="pn"></small></h3><div class="paper-list" id="pl"></div></div><div id="prev"></div></div>`;
   const pf = $('#pf'), pm = $('#pm');
-  const formVis = () => { const m = pf.form.value === 'miro'; pf.querySelectorAll('.mi').forEach(e => { e.hidden = !m; }); pf.querySelectorAll('.pl').forEach(e => { e.hidden = m; }); };
+  const formVis = () => { const m = pf.form.value !== 'plain'; pf.querySelectorAll('.mi').forEach(e => { e.hidden = !m; }); pf.querySelectorAll('.pl').forEach(e => { e.hidden = m; }); };
   formVis(); pf.form.addEventListener('change', formVis);
   const read = () => { PAPER.form = pf.form.value; PAPER.sub = pf.sub.value.trim(); PAPER.period = Math.max(1, +pf.period.value || 4); PAPER.subj = pf.subj.value.trim(); PAPER.area = pf.area.value.trim() || '과학탐구 영역'; PAPER.copyright = pf.copyright.value.trim();
     PAPER.title = pf.title.value.trim(); PAPER.cols = +pf.cols.value; PAPER.startNo = Math.max(1, +pf.startNo.value || 1); PAPER.answerSheet = pf.answerSheet.checked; PAPER.codes = pf.codes.checked; paperSave(); };
@@ -432,8 +432,17 @@ VIEWS.settings = async main => {
       <div class="bar" style="margin-top:12px"><button class="btn" id="redetect">다시 찾기</button><button class="btn" id="test">시험 실행</button><span class="msg" id="tm"></span></div>` : '<p class="dim">설치형 프로그램에서만 쓸 수 있어요.</p>'}</div>
     ${ME.teacher ? `<div class="card"><h3>Google Drive (선생님 PC)</h3><p class="cap dim">확인 끝난 문제를 내 Drive에 올려요. 문제 한글 파일은 '5CIENCE 문제은행/한글/문제/구분/과목', 해설 한글 파일(<코드>_해설.hwpx)은 '…/한글/해설/구분/과목', 문제·해설 그림(JPG)은 '5CIENCE 문제은행/그림/구분/과목'에 나눠 둬요. 운영실 앱과 같은 연결이라 운영실에서 연결했다면 그대로 써요.</p>
       <div class="bar"><span><span class="dot ${drive?.connected ? 'on' : 'off'}"></span> ${drive?.connected ? `연결됨 ${esc(drive.email || '')}` : drive?.error ? esc(drive.error) : '연결 안 됨'}</span>${drive?.connected ? '<button class="btn" id="dsync">지금 올리기</button><button class="btn danger" id="ddis">연결 끊기</button>' : '<button class="btn solid" id="dcon">Drive 연결</button>'}</div></div>` : ''}
+    <div class="card"><h3>AI에게 알려 준 규칙</h3><p class="cap dim">문제 확인 화면에서 '틀린 지적'을 누르면 여기에 규칙이 쌓여요. 모든 PC의 AI가 타이핑·검수할 때 이 규칙을 지켜요. 직접 적어 넣을 수도 있어요.</p>
+      <div id="rules" class="cap dim">불러오는 중…</div>
+      <div class="bar" style="margin-top:10px"><input id="rnew" placeholder="예: 공통 지문 묶음 번호가 없다고 지적하지 마" style="flex:1;min-width:200px"><select id="rscope"><option value="review">검수</option><option value="typing">타이핑</option><option value="all">둘 다</option></select><button class="btn" id="radd">추가</button></div></div>
     <div class="card"><h3>화면</h3><div class="seg" id="th">${[['auto', '시스템'], ['light', '밝게'], ['dark', '어둡게']].map(([k, v]) => `<button data-t="${k}" class="${PREF.theme === k ? 'on' : ''}">${v}</button>`).join('')}</div><p class="cap dim" style="margin-top:12px">문제은행 v${esc(BANK_VERSION)}</p></div></div>`;
   const W = main.firstElementChild;
+  const SCN = { review: '검수', typing: '타이핑', all: '둘 다' };
+  const drawRules = async () => { const box = $('#rules'); if (!box) return; const L = await aiRulesLoad(true);
+    box.innerHTML = L.length ? L.map(r => `<div class="flag" style="display:flex;gap:8px;align-items:flex-start"><span style="flex:1">[${SCN[r.scope] || r.scope}] ${esc(r.rule)}<br><span class="faint">${esc(r.created_name || '')} · ${esc(String(r.created_at || '').slice(0, 10))}</span></span>${ME.role === 'admin' || r.created_by === ME.id ? `<button type="button" class="btn sm" data-rdel="${esc(r.id)}">지우기</button>` : ''}</div>`).join('') : '아직 없어요.'; };
+  drawRules();
+  $('#radd').onclick = async () => { const v = $('#rnew').value.trim(); if (v.length < 2) return toast('규칙을 적어 주세요'); const { error } = await sb.from('bank_ai_rules').insert({ rule: v.slice(0, 600), scope: $('#rscope').value }); if (error) return toast('저장 못 했어요: ' + error.message); $('#rnew').value = ''; toast('규칙을 남겼어요'); drawRules(); };
+  $('#rules').onclick = async e => { const b = e.target.closest('[data-rdel]'); if (!b) return; if (!await dialog({ title: '규칙 지우기', text: '이 규칙을 지울까요? 다음부터 AI가 이 규칙을 따르지 않아요.', ok: '지우기' })) return; const { error } = await sb.from('bank_ai_rules').delete().eq('id', b.dataset.rdel); if (error) return toast('못 지웠어요: ' + error.message); drawRules(); };
   W.addEventListener('change', async e => { const m = e.target.dataset.model;
     if (m != null) { let v = e.target.value; if (v === '__custom') { v = await dialog({ title: `${AI_NAME[m]} 모델 이름`, text: '목록에 없는 모델 이름을 적어요. 비우면 기본 모델을 써요.', input: { label: '모델 이름', value: PREF.models[m] || '' }, ok: '저장' }); if (v == null) { route(); return; } }
       PREF.models[m] = String(v).trim(); savePref(); if (e.target.value === '__custom') route(); }

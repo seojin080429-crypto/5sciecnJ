@@ -527,7 +527,7 @@ const WHERE = w => { w = String(w || ''); const m = w.match(/choice\s*(\d)/i); r
 function reviewHtml(r2, review) {
   const items = (r2.items || []).map(it => {
     const sv = (it.solves || []).length ? `<div class="solves"><b>${it.agree ? (it.rounds?.length ? 'AI끼리 의견을 맞춰 보니 고친 답으로 모였어요 → 고치기를 추천해요' : '다른 AI도 직접 풀어 같은 답이 나왔어요 → 고치기를 추천해요') : it.rounds?.length && it.disputed === 'orig' ? 'AI끼리 의견을 맞춰 보니 원래 정답으로 모였어요 → 원본 해설로 한 번만 확인해 주세요' : it.rounds?.length ? `AI끼리 ${it.rounds.length}번 의견을 맞춰 봤지만 답이 달라요 → 원본 해설로 확인해 주세요` : it.disputed === 'orig' ? '다른 AI는 직접 풀어 보니 원래 정답이 맞다고 했어요 → 원본 해설로 확인해 주세요' : '다른 AI가 직접 푼 답이 서로 달라요 → 원본 해설로 확인해 주세요'}</b>${it.solves.map(x => `<br>${AI_NAME[x.tool] || x.tool}: ${x.error ? `<span class="dim">풀지 못함(${esc(x.error)})</span>` : `정답 <b>${esc(x.answer)}</b>${x.why ? ` <span class="dim">— ${eqView(x.why)}</span>` : ''}`}`).join('')}${(it.rounds || []).map((rd, i) => `<br><span class="dim">${i + 1}번째 조율: ${rd.map(x => `${AI_NAME[x.tool] || x.tool} ${esc(x.answer)}${x.changed ? '(바꿈)' : ''}`).join(' · ')}</span>`).join('')}</div>` : '';
-    return `<div class="flag ${it.level}"><b>${esc(WHERE(it.where))}</b> · ${it.by.map(x => AI_NAME[x] || x).join('·')}<br>틀림: ${eqView(it.wrong)}<br>고침: ${eqView(it.right)}${it.why ? `<br><span class="dim">${eqView(it.why)}</span>` : ''}${it.right && it.wrong ? ` <button type="button" class="btn sm" data-fix="${esc(it.where)}" data-w="${esc(it.wrong)}" data-r="${esc(it.right)}">고침 적용</button>` : ''}${sv}</div>`; }).join('');
+    return `<div class="flag ${it.level}"><b>${esc(WHERE(it.where))}</b> · ${it.by.map(x => AI_NAME[x] || x).join('·')}<br>틀림: ${eqView(it.wrong)}<br>고침: ${eqView(it.right)}${it.why ? `<br><span class="dim">${eqView(it.why)}</span>` : ''}${it.right && it.wrong ? ` <button type="button" class="btn sm" data-fix="${esc(it.where)}" data-w="${esc(it.wrong)}" data-r="${esc(it.right)}">고침 적용</button>` : ''}${review ? ` <button type="button" class="btn sm" data-nofix="${(r2.items || []).indexOf(it)}" title="AI가 잘못 지적했으면 알려 주세요. 이 지적을 지우고, 다음부터 같은 실수를 안 하게 규칙으로 남겨요">틀린 지적</button>` : ''}${sv}</div>`; }).join('');
   // 누가 검수했는지: 지적 수 / 문제 없음 / 실패 / 못 함(로그인·설치)
   const cnt = r2.issuesBy || {}, st = [];
   for (const t of r2.ran || []) { const n = cnt[t] ?? (r2.items || []).filter(x => x.by.includes(t)).length; st.push(`${AI_NAME[t] || t} ${n ? `${n}곳 지적` : '문제 없음'}`); }
@@ -614,6 +614,26 @@ VIEWS.q = async (main, [id]) => {
   drawLeft();
   const drawFlags = review => { $('#flags').innerHTML = reviewHtml(review || {}, review); };
   drawFlags(rv);
+  // AI에게 피드백하기: 틀린 지적이면 지우고, 사람이 쓴 이유를 규칙으로 남겨 다음 검수·타이핑에 넣어요
+  $('#flags').addEventListener('click', async e => { const b = e.target.closest('[data-nofix]'); if (!b) return;
+    const rv0 = q.review, it = rv0?.items?.[+b.dataset.nofix]; if (!it) return;
+    const by = it.by.map(x => AI_NAME[x] || x).join('·'), what = `${WHERE(it.where)}: '${String(it.wrong || '').slice(0, 60)}' → '${String(it.right || '').slice(0, 60)}'${it.why ? ` (${String(it.why).slice(0, 80)})` : ''}`;
+    const f = await dialog({ title: 'AI에게 피드백하기', text: `${by}의 지적 — ${what}`, ok: '지적 지우고 규칙으로 남기기',
+      html: `<label class="f" style="margin-top:12px">왜 틀린 지적인가요? <small class="faint">AI가 다음부터 지킬 규칙이 돼요</small><textarea name="rule" rows="4" placeholder="예: 공통 지문 [036~037] 번호는 문항마다 따로 붙이니 없어도 지적하지 마.">${esc(`이런 지적은 하지 마: ${what}. 이유: `)}</textarea></label>
+        <label class="f">어디에 쓸까요<select name="scope"><option value="review">검수할 때</option><option value="all">타이핑·검수 둘 다</option><option value="typing">타이핑할 때</option></select></label>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" name="only"> 규칙은 남기지 않고 이 지적만 지우기</label>` });
+    if (!f) return;
+    const rule = String(f.get('rule') || '').trim(), only = f.get('only') === 'on';
+    if (!only && rule.length < 4) return toast('이유를 적어 주세요(규칙이 돼요).');
+    try {
+      if (!only) { const ins = await sb.from('bank_ai_rules').insert({ scope: f.get('scope') || 'review', rule: rule.slice(0, 600), example: { where: it.where, wrong: it.wrong, right: it.right, why: it.why, by: it.by }, question_id: q.id }); if (ins.error) throw ins.error; AI_RULES = null; }
+      const items = rv0.items.filter(x => x !== it), level = items.some(x => x.level === 'red') ? 'red' : items.length ? 'yellow' : (rv0.ran || []).length ? 'ok' : 'none';
+      const fb = [...(rv0.feedback || []), { ...it, at: new Date().toISOString(), rule: only ? null : rule.slice(0, 600) }];
+      q.review = { ...rv0, items, level, feedback: fb };
+      const up = await sb.from('bank_questions').update({ review: q.review }).eq('id', q.id); if (up.error) throw up.error;
+      drawFlags(q.review); refreshBadge(); toast(only ? '지적을 지웠어요.' : '지적을 지우고 규칙으로 남겼어요. 다음 타이핑·검수부터 모든 PC에서 써요.', 5000);
+    } catch (err) { toast('저장하지 못했어요: ' + (err.message || err), 6000); }
+  });
   $('#flags').addEventListener('click', e => { const b = e.target.closest('[data-fix]'); if (!b) return; readForm();
     const w = b.dataset.w, rr = b.dataset.r, where = b.dataset.fix;
     const m = where.match(/(\d)/), key = /choice/.test(where) && m ? null : where === 'answer' ? 'answer' : where === 'explain' ? 'explain' : 'stem';

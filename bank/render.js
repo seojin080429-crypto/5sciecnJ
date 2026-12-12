@@ -44,12 +44,12 @@ function miroHead(o, nMc, nSa) {
   const head = [];
   head.push({ align: 'CENTER', runs: [{ t: o.sub || o.title || '', cp: 11 }] });
   head.push({ align: 'CENTER', full: bw => [{ grid: { widths: [Math.round(bw * 0.17), Math.round(bw * 0.66), bw - Math.round(bw * 0.17) - Math.round(bw * 0.66)], bf: 5, pad: [200, 100], mt: 200, mb: 100, rows: [[
-    { paras: [{ align: 'CENTER', runs: [{ t: `제 ${o.period || 4} 교시`, cp: 14 }] }], bf: 3, h: 2000 },
+    { paras: [{ align: 'CENTER', runs: [{ t: `제 ${o.period || 4} 교시`, cp: 14 }] }], bf: 3, h: o.form === 'miro4' ? 1500 : 2000 },
     { paras: [{ align: 'CENTER', runs: [{ t: o.area || '과학탐구 영역', cp: 12 }, { t: o.subj ? ` ${o.subj}` : '', cp: 11 }] }], h: 2000 },
     { paras: [{}], h: 2000 }]] } }] });
   // 성명 / 수험번호 칸
   const mm = 7200 / 25.4, c = (t, w, bf = 3, cp = 14) => ({ paras: [{ align: 'CENTER', runs: t ? [{ t, cp }] : [] }], bf, h: 1900, _w: Math.round(w * mm) });
-  const cells = [c('성명', 16), c('', 40), c('', 6, 5), c('수험번호', 22), ...Array.from({ length: 9 }, (_, i) => c(i === 5 ? '–' : '', 6.5))];
+  const k = o.form === 'miro4' ? 0.78 : 1, cells = [c('성명', 16 * k), c('', 40 * k), c('', 6 * k, 5), c('수험번호', 22 * k), ...Array.from({ length: 9 }, (_, i) => c(i === 5 ? '–' : '', 6.5 * k))];
   head.push({ align: 'CENTER', runs: [{ grid: { widths: cells.map(x => x._w), bf: 5, pad: [100, 60], mt: 0, mb: 200, rows: [cells] } }] });
   head.push({ full: bw => [{ grid: { widths: [bw], bf: 4, pad: [0, 0], rows: [[{ paras: [{}], h: 300 }]] } }] });
   const notice = (o.notice && o.notice.length ? o.notice : MIRO_NOTICE).concat(nMc + nSa ? [`선다형 ( ${nMc} )문항, 서답형 ( ${nSa} )문항.`] : []);
@@ -58,8 +58,9 @@ function miroHead(o, nMc, nSa) {
 }
 async function buildHwpx(qs, opts = {}) {
   const images = {}, paras = [];
-  const miro = opts.form === 'miro', cols = miro ? 2 : opts.cols || 1;
-  const colChars = miro ? 31 : cols === 2 ? 19 : 41, figMax = miro ? 115 : cols === 2 ? 80 : 160;
+  // 양식: miro(A3) · miro4(같은 모양 A4) · plain(예전 간단)
+  const miro = opts.form === 'miro' || opts.form === 'miro4', a4 = opts.form === 'miro4', cols = miro ? 2 : opts.cols || 1;
+  const colChars = miro ? (a4 ? 25 : 31) : cols === 2 ? 19 : 41, figMax = miro ? (a4 ? 78 : 115) : cols === 2 ? 80 : 160;
   let head = null;
   if (miro) {
     const nSa = qs.filter(q => (q.kind || (q.typed?.choices?.length ? 'mc' : 'sa')) !== 'mc').length;
@@ -72,7 +73,7 @@ async function buildHwpx(qs, opts = {}) {
     // 타이핑이 없는 문제(예전 자르기 문제)는 원본 그림을 통째로 넣어요
     if (!q.typed && q.img) { const fb = await figBytes(q.img); if (fb) { images[`${key}img`] = fb; const w = Math.min(figMax, q.w_mm || 80); paras.push({ runs: [{ t: (opts.startNo || 1) + i + '. ', b: true }] }, { runs: [{ img: `${key}img`, w_mm: w, h_mm: (q.h_mm || 40) * w / (q.w_mm || 80) }] }); } }
     else paras.push(...Hwpx.questionParas(t, { num: opts.noNum ? null : (opts.startNo || 1) + i, code: opts.codes === false ? null : q.code, withAnswer: !!opts.withAnswer, figKey, colChars }));
-    for (let g = 0; g < (miro ? 3 : 1); g++) paras.push({ runs: [] });   // 양식은 문제 사이를 넉넉히
+    for (let g = 0; g < (miro ? (a4 ? 2 : 3) : 1); g++) paras.push({ runs: [] });   // 양식은 문제 사이를 넉넉히
   }
   if (opts.answerSheet || opts.solOnly) {
     paras.push({ pageBreak: !opts.solOnly, align: 'CENTER', runs: [{ t: '정답과 해설', title: true }] }, { runs: [] });
@@ -81,7 +82,7 @@ async function buildHwpx(qs, opts = {}) {
       if (t.explain) String(t.explain).split('\n').forEach(ln => paras.push({ runs: Hwpx.lineRuns(ln, () => null) }));
     });
   }
-  return Hwpx.build({ cols, title: opts.title || '', paras, images, ...(miro ? { head, paper: 'A3', scale: 1.1, colGap: 8, footer: { copy: opts.copyright || '' } } : {}) });
+  return Hwpx.build({ cols, title: opts.title || '', paras, images, ...(miro ? { head, paper: a4 ? 'A4F' : 'A3', scale: a4 ? 0.95 : 1.1, headScale: a4 ? 0.72 : 1, colGap: a4 ? 6 : 8, footer: { copy: opts.copyright || '' } } : {}) });
 }
 
 /* 문제 하나 → 문제 파일(본문·보기·그림)과 해설 파일(정답·해설)을 따로 (정서진 12-12) */
