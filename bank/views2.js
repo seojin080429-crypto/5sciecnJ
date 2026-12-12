@@ -92,8 +92,8 @@ VIEWS.search = async main => {
 };
 
 /* ---------- 출처 한꺼번에 바꾸기 (정서진 12-12) ----------
-   비운 칸은 그대로 둬요. 구분(자체↔사설)을 바꿔도 문제 코드는 그대로예요(오답노트·Drive 파일·시험지가 코드로 이어져 있어서).
-   확인 끝난 문제는 한글 파일을 다시 만들어 Drive에서도 새 구분 폴더로 옮겨요. 변형 문제의 구분은 바꾸지 않아요. */
+   비운 칸은 그대로 둬요. 구분(자체↔사설)을 바꾸면 코드도 새로 붙어요(DB 060, 정서진 12-12 결정 변경).
+   확인 끝난 문제(+변형)는 한글 파일을 다시 만들어 Drive 이름·폴더를 맞춰요. 변형 문제의 구분은 바꾸지 않아요. */
 async function editSources(qs) {
   if (!qs.length) return 0;
   const vars = qs.filter(q => q.category === 'variant').length;
@@ -105,7 +105,7 @@ async function editSources(qs) {
     <label class="f">연도<input name="year" type="number" min="1990" max="2100"></label>
     <label class="f" style="grid-column:span 2">학교<input name="school" maxlength="60" autocomplete="off"></label></div>
     ${vars ? `<p class="dim" style="margin-top:8px">변형 문제 ${vars}개는 구분을 바꾸지 않아요(출처만 바꿔요).</p>` : ''}
-    <p class="dim" style="margin-top:8px">구분을 바꿔도 문제 코드는 그대로예요. 사설로 바꾼 문제는 오답노트처럼 학원 밖으로 나가는 자료에 안 들어가요.</p>` });
+    <p class="dim" style="margin-top:8px">구분을 바꾸면 문제 코드도 새로 붙어요(예: CH-T-26-0003 → CH-P-26-0012). 변형 문제 코드도 따라 바뀌고, 오답노트·시험지 연결은 그대로예요. 사설로 바꾼 문제는 오답노트처럼 학원 밖으로 나가는 자료에 안 들어가요.</p>` });
   if (!f) return 0;
   const v = k => String(f.get(k) || '').trim();
   const up = {};
@@ -123,13 +123,13 @@ async function editSources(qs) {
     if (Object.keys(up).length) { const r = await sb.from('bank_questions').update(up).in('id', part); if (r.error) { bad += part.length; continue; } }
     if (cat) {
       const move = qs.filter(q => part.includes(q.id) && q.category !== 'variant' && q.category !== cat);
-      if (move.length) { const r = await sb.from('bank_questions').update({ category: cat }).in('id', move.map(q => q.id)); if (r.error) bad += move.length; else redo.push(...move.filter(q => q.status === 'done').map(q => q.id)); }
+      if (move.length) { const r = await sb.from('bank_questions').update({ category: cat }).in('id', move.map(q => q.id)); if (r.error) bad += move.length; else redo.push(...move.map(q => q.id)); }
     }
     n += part.length;
   }
   // 구분이 바뀐 '확인 끝' 문제: 한글 파일을 다시 만들면 Drive에 올릴 때 새 구분 폴더로 옮겨져요
-  for (const id of redo) { try { const r = await sb.from('bank_questions').select('*').eq('id', id).single(); if (r.data) await writeHwpx(r.data); } catch (e) { console.warn('한글 파일 다시 만들기 실패', e); } }
-  toast(bad ? `${n - bad}문제 바꿨고 ${bad}문제는 못 바꿨어요.` : `${n}문제 출처를 바꿨어요.`);
+  if (redo.length) await rewriteAfterRecode(redo);
+  toast((bad ? `${n - bad}문제 바꿨고 ${bad}문제는 못 바꿨어요.` : `${n}문제 출처를 바꿨어요.`) + (redo.length ? ` 구분이 바뀐 ${redo.length}문제는 코드도 새로 붙었어요.` : ''), 5000);
   return n;
 }
 

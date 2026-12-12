@@ -27,6 +27,16 @@ async function writeHwpx(q) {
   return bytes;
 }
 
+/* 구분·과목을 바꾸면 서버가 코드를 새로 붙여요(DB 060, 변형 코드도 따라 바뀜).
+   확인 끝난 문제와 그 변형의 한글 파일을 다시 만들어 Drive 파일 이름·폴더도 새 코드로 맞춰요 */
+async function rewriteAfterRecode(ids) {
+  for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50);
+    const [a, b] = await Promise.all([sb.from('bank_questions').select('*').in('id', part), sb.from('bank_questions').select('*').in('origin_id', part)]);
+    for (const q of [...(a.data || []), ...(b.data || [])]) if (q.status === 'done') { try { await writeHwpx(q); } catch (e) { console.warn('한글 파일 다시 만들기 실패', q.code, e); } }
+  }
+}
+
 /* ---------- Drive 동기화 (선생님 PC) ---------- */
 /* Drive 폴더: 한글 파일과 그림을 나눠요(정서진 12-11). 5CIENCE 문제은행/한글|그림/<구분>/<과목> */
 const drivePath = (kind, q, sub) => ['5CIENCE 문제은행', kind, ...(sub ? [sub] : []), CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
@@ -505,15 +515,18 @@ VIEWS.q = async (main, [id]) => {
       route();
     } catch (err) { toast(String(err.message || err), 6000); b.disabled = false; b.textContent = '다시 타이핑'; } };
   const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', difficulty: +ed.difficulty.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_kind: ed.source_kind.value, book_page: ed.book_page.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null }; };
-  $('#keep').onclick = async () => { msg.className = 'msg'; msg.textContent = '저장 중…'; try { await saveQuestion(rowOf(), { id: q.id }); msg.className = 'msg good'; msg.textContent = '저장했어요.'; } catch (e) { msg.className = 'msg bad'; msg.textContent = e.message; } };
+  // 구분·과목이 바뀌면 코드가 새로 붙어요: 변형·한글 파일도 맞추고 화면을 새 코드로 다시 열어요
+  const recoded = async nq => { if (!nq || nq.code === q.code) return false; await rewriteAfterRecode([q.id]); toast(`문제 코드가 ${q.code} → ${nq.code}로 바뀌었어요.`, 5000); return true; };
+  $('#keep').onclick = async () => { msg.className = 'msg'; msg.textContent = '저장 중…'; try { const nq = await saveQuestion(rowOf(), { id: q.id }); msg.className = 'msg good'; msg.textContent = '저장했어요.'; if (await recoded(nq)) route(); } catch (e) { msg.className = 'msg bad'; msg.textContent = e.message; } };
   ed.addEventListener('submit', async e => { e.preventDefault(); const row = rowOf();
     msg.className = 'msg bad';
     if (!row.typed.stem.trim()) return msg.textContent = '본문이 비어 있어요.';
     if (!row.subject) return msg.textContent = '과목을 골라 주세요.';
     if (rv?.level === 'red' && q.status === 'draft' && !await dialog({ title: '빨강 표시가 있어요', text: '두 AI가 모두 틀렸다고 한 곳이 있어요. 원본과 비교해 고쳤나요?', ok: '확인했어요' })) return msg.textContent = '';
     msg.className = 'msg'; msg.textContent = '한글 파일 만드는 중…';
-    try { await saveQuestion({ ...row, status: 'done' }, { id: q.id, done: true }); msg.className = 'msg good'; msg.textContent = '저장했어요. 한글 파일도 만들었어요' + (ME.teacher ? ' (Drive에 올리는 중).' : '.'); refreshBadge();
-      if (q.status === 'draft') { const nx = await sb.from('bank_questions').select('id').eq('status', 'draft').neq('id', q.id).order('created_at').limit(1); if (nx.data?.[0] && await dialog({ title: '저장했어요', text: '다음 확인할 문제로 갈까요?', ok: '다음 문제' })) location.hash = '#q/' + nx.data[0].id; }
+    try { const nq = await saveQuestion({ ...row, status: 'done' }, { id: q.id, done: true }); const rc = await recoded(nq); msg.className = 'msg good'; msg.textContent = '저장했어요. 한글 파일도 만들었어요' + (ME.teacher ? ' (Drive에 올리는 중).' : '.'); refreshBadge();
+      if (q.status === 'draft') { const nx = await sb.from('bank_questions').select('id').eq('status', 'draft').neq('id', q.id).order('created_at').limit(1); if (nx.data?.[0] && await dialog({ title: '저장했어요', text: '다음 확인할 문제로 갈까요?', ok: '다음 문제' })) return location.hash = '#q/' + nx.data[0].id; }
+      if (rc) route();
     } catch (err) { msg.className = 'msg bad'; msg.textContent = '저장하지 못했어요: ' + (err.message || err); } });
   $('#dl').onclick = async () => { if (await saveFile(`${q.code || '문제'}.hwpx`, await buildProblemHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
   $('#dls').onclick = async () => { if (await saveFile(`${q.code || '문제'}_해설.hwpx`, await buildSolHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
