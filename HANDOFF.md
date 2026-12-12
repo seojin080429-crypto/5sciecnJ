@@ -11,6 +11,13 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 학생 관리 자세히 (v0.1.85, DB 058, Claude 2026-12-12)
+- students.status(active 재원/paused 휴원/left 퇴원)·enrolled_on·left_on·pause_until. 기존 active는 트리거로 status와 맞춤(active = 재원일 때만) → 휴원·퇴원은 출결·성적·숙제 명단에서 빠짐. 예전 코드가 active만 바꿔도 status가 따라감.
+- 상태 변경은 RPC set_student_status(sid,new_status,on_day,reason,until_day) 관리자 전용, 사유와 함께 student_events에 남김. student_events(등록·상태·학교/학년·반 들어감/빠짐 자동 + 메모) 관리자만(사유가 민감할 수 있어 조교 제외). student_contacts.parent_name·parent_relation(관리자 전용 표).
+- 화면: 명부(관리자) KPI(재원·휴원·이번 달 등록/퇴원·주의), 상태·학년 거르기, 정렬, 주의 학생만, '상태' 창. 조교 명부도 상태·주의 표시. 주의 기준 = 최근 4주 결석 2↑, 숙제 미제출 2↑(미흡 포함 3↑), 최근 시험이 이전 3회 평균보다 15점↓, 휴원 복귀 예정일 지남 (index.html studentAlertsFrom). 프로필에 상태·주의·관리자 '학생 이력' 섹션·엑셀 '학생 이력' 시트.
+- 기록 내보내기·밤 백업: '학생 명부' 칸 늘림, '학생 이력' 시트.
+- 검증: 로컬 Postgres에 001~058 적용해 트리거·RPC·RLS(조교 0건·anon 거부)·밤 백업 시트 확인, 가짜 데이터 Playwright(관리자·조교, 라이트·다크·390px). 운영 계정 확인·Railway 058 적용 로그는 남음.
+
 ## 공지사항 발송 쉽게 + 학부모 화면 미리보기 (v0.1.84, Claude 2026-12-12)
 - #sms 맨 위 한 문장 요약(#ntflow, 4단계에도 #ntflow2). 1단계 '무엇을 보낼까요?' = 성적·리포트(combo·monthly·test)/안내(notice·hw·clinic·lesson) 두 묶음. 받는 사람은 라디오(#ntgt). combo의 과정명·난이도는 '더 보기'.
 - 성적표 링크 고르기(#nlink, st.link, localStorage '5c-sms-link'): combo=주차(기본)·월간·시험(복습 테스트 골랐을 때), lesson=주차·월간, monthly=월간, test=시험. 값 키 '보낼링크'·'보낼코드'·'링크이름'. ALIM_TPL의 combo·lesson 리포트링크/리포트코드가 이걸 써요(변수 이름은 그대로). 보낸 뒤 sent_at은 고른 종류(weekly_reports/monthly_reports)에.
