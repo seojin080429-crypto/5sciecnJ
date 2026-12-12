@@ -11,6 +11,12 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 공지사항 발송 쉽게 + 학부모 화면 미리보기 (v0.1.84, Claude 2026-12-12)
+- #sms 맨 위 한 문장 요약(#ntflow, 4단계에도 #ntflow2). 1단계 '무엇을 보낼까요?' = 성적·리포트(combo·monthly·test)/안내(notice·hw·clinic·lesson) 두 묶음. 받는 사람은 라디오(#ntgt). combo의 과정명·난이도는 '더 보기'.
+- 성적표 링크 고르기(#nlink, st.link, localStorage '5c-sms-link'): combo=주차(기본)·월간·시험(복습 테스트 골랐을 때), lesson=주차·월간, monthly=월간, test=시험. 값 키 '보낼링크'·'보낼코드'·'링크이름'. ALIM_TPL의 combo·lesson 리포트링크/리포트코드가 이걸 써요(변수 이름은 그대로). 보낸 뒤 sent_at은 고른 종류(weekly_reports/monthly_reports)에.
+- '학부모 화면 미리보기'(openPreview): 학생별 문자·알림톡(카카오 모양+버튼)과 성적표 화면을 나란히. weeklyPage/monthlyPage/reportPage(tok, root)로 운영실 창 안에 그려요(앱 CSP frame-src 변경 없음). 사진 저장 버튼은 숨김.
+- 검증: 가짜 데이터(tools/tutorial-video mock 응용)·가짜 발송 서버로 라이트/다크/390px, 알림톡 버튼·링크 바꾸기. 실제 발송·실데이터 미리보기는 안 함. 승인 '주간 피드백 2' 본문 '■ 월간 리포트 보기' 문구는 고른 링크와 상관없이 그대로(재검수 필요).
+
 ## 주차별 리포트 (v0.1.82, DB 056, Claude 2026-12-12)
 - 정서진: 수업 종합 리포트에는 월간이 아니라 주차별 리포트. combo·lesson 템플릿의 리포트링크 = 주간링크 = PUBLIC_BASE?w=<weekly_reports.token> (반·학생·수업 날짜마다 한 줄, 발송 화면이 자동 생성, 보내면 sent_at). 리포트코드 = 주간코드.
 - weeklyPage(index.html): get_weekly_report(token) anon — 그날 출결·숙제·수업 기록(배운 내용·다음 과제·공지)·학생 피드백/목표·지난 목표, 지난 1주 클리닉, 최근 테스트 4회(오늘 시험은 ?r 성적표 버튼). 선생님 번호 없음.
@@ -212,6 +218,7 @@
 - 미확인: 실제 CLI 출력 형식(agy -p --output-format json 그림 @첨부, Codex exec), 설치 스크립트가 숨김 창에서 끝까지 도는지, SVG 다시 그리기 품질, 실제 한글 프로그램에서 수식·그림 모양, 실제 HWP 변환, 운영 DB 권한.
 - 릴리스 완료(12-10): bank-v0.2.1 (설치 파일 5CIENCE-Bank_0.2.1_x64-setup.exe, prerelease), bank-latest/latest.json 갱신, 운영실 releases/latest는 그대로 v0.1.74. productName은 영어(5CIENCE-Bank)여야 해요: 한글 이름이면 GitHub가 파일 이름을 바꿔 latest.json이 안 올라가요(0.2.0이 그랬음, 0.2.0 릴리스는 쓰지 않음). DB 047·048 Railway 적용 확인(17:48 UTC).
 
+- 0.2.20(12-12): 정서진이 준 실제 문제집 PDF(기출픽 고등지구과학 교사용 176쪽, Drive 파일·저장소에 넣지 않음)로 점검: 28초에 683칸(문제 644개 1~644 연속, 공통 지문 39칸). 고친 것: 소제목 띠 조건에 '다음 왼쪽 줄이 없거나 공통 지문 표시', 'x0 < left+12', 파란 줄 아님(inkBlue) 추가, 표시 없는 지문 대체 규칙은 뺌(그래프 아래를 다음 문제에 붙이는 오류). 단 맨 위 문제 위 [a~b] 지문 찾기. 왼쪽 단만 번호가 있고 오른쪽 단에 글이 있으면 right=symR. inkDown 은 85% 넘게 잉크인 세로줄 무시.
 - 0.2.18(12-12): cut.js inkDown — 다음 번호가 없는 문제(단 마지막)는 글자 끝(inCol) 아래를 P.canvas 픽셀로 내려가며 잉크 줄을 따라가고 8mm 빈 줄에서 멈춤(가운데 세로줄은 좌우 2mm 빼서 안 셈). 사용자 실제 시험지 16번(보기 아래쪽·선지 빠짐)·20번(발문 한 줄만) 제보. 가짜 시험지(선지를 PNG로)에서 12.9mm → 44.9mm 확인.
 - 0.2.17(12-12): views1 VIEWS.add 는 작업 창 껍데기(#wtabs·#wkhost)만 그리고, 작업마다 makeWork() 가 만든 DOM(root)을 WORKS 에 들고 있다가 붙였다 뗌(캔버스·칸·입력 그대로). makeWork 안의 $/$$ 는 root 안에서만 찾음(뒤에서 도는 AI 칸 찾기가 다른 창 요소를 건드리지 않게). drawJob·drawRows 가 drawTabs 호출. cutter 의 hashchange 때 keydown 해제는 뺌(isConnected 로 막음). 메모리에만 있어 프로그램을 끄면 사라짐(정서진 결정 '안 살림').
 - 0.2.16(12-12): cut.js linesIn 이 줄 글을 x 순으로 붙임(전엔 y 순이라 오른쪽 그래프 눈금이 앞에 와서 '[010~011]' 정규식 실패 → 실제 문제집에서 지문 누락). passOf: 공백 지우고 [ ]［］【】( ) · ~∼～〜-–—− 허용. 소제목 띠 아래~다음 번호 사이 내용이 있고 표시가 없으면 다음 문제 지문으로(passages a=b=nx.n). 지문 칸 pa/pb/first → 화면 .bx.pass 라벨. views1 #aistop: Promise.race 로 바로 멈춤(돌던 CLI 결과는 버림).

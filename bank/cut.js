@@ -84,12 +84,25 @@ function bankDetect(pages, kind, opts = {}) {
     const k = cv.width / P.wMm, x0 = Math.round((l + 2) * k), x1 = Math.round((r - 2) * k), y0 = Math.round(from * k), y1 = Math.min(cv.height, Math.round(lim * k));
     if (x1 - x0 < 10 || y1 - y0 < 2) return from;
     let d; try { d = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, x1 - x0, y1 - y0).data; } catch { return from; }
-    const W = x1 - x0, gap = 8 * k; let last = -1;
-    for (let y = 0; y < y1 - y0; y++) {
-      let ink = 0; for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 540 && d[i + 3] > 0) { if (++ink > 2) break; } }
+    const W = x1 - x0, Hh = y1 - y0, gap = 8 * k; let last = -1;
+    const dark = i => d[i] + d[i + 1] + d[i + 2] < 540 && d[i + 3] > 0;
+    // 단 사이 세로줄처럼 위아래로 쭉 이어진 줄(거의 모든 줄에 잉크)은 세지 않아요
+    const rule = new Uint8Array(W); for (let x = 0; x < W; x++) { let n = 0; for (let y = 0; y < Hh; y++) if (dark((y * W + x) * 4)) n++; rule[x] = n > Hh * .85 ? 1 : 0; }
+    for (let y = 0; y < Hh; y++) {
+      let ink = 0; for (let x = 0; x < W; x++) { if (rule[x]) continue; if (dark((y * W + x) * 4)) { if (++ink > 2) break; } }
       if (ink > 2) last = y; else if (y - last > gap) break;
     }
     return last < 0 ? from : Math.min(lim, from + (last + 1) / k + 1.5);
+  };
+  // 그 줄 글씨가 대부분 파란색인가(교사용 해설판의 파란 답·해설 줄)
+  const inkBlue = (P, x0, y0, x1, y1) => {
+    const cv = P.canvas; if (!cv || !cv.width) return false; const k = cv.width / P.wMm;
+    const X = Math.max(0, Math.round(x0 * k)), Y = Math.max(0, Math.round(y0 * k)), W = Math.max(1, Math.round((x1 - x0) * k)), H = Math.max(1, Math.round((y1 - y0) * k));
+    let d; try { d = cv.getContext('2d', { willReadFrequently: true }).getImageData(X, Y, W, H).data; } catch { return false; }
+    let ink = 0, blue = 0;
+    for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      if (mx > 235 && mn > 225) continue; ink++; if (mx === b && mx - mn > 40 && b > r + 30) blue++; }
+    return ink > 20 && blue / ink > .45;
   };
   // 줄 묶기: 같은 높이 글자들을 한 줄로 {y, h, b(아래), x0, t}
   const linesIn = (P, l, r, y0, y1) => { const L = [];
@@ -116,6 +129,8 @@ function bankDetect(pages, kind, opts = {}) {
       // 글자 줄이 단 너비의 75%도 안 되면 글자가 그림·윤곽선이라 못 읽은 것 → 마지막 문제 아래쪽을 그림으로 잘라요
       guessed = leftR < left + .75 * (mid - left);
       right = Math.max(left + 20, mid - 1);   // 왼쪽 단은 가운데까지(표·그림이 글자보다 넓을 때도). 가운데 세로줄은 자를 때 지워요
+      // 오른쪽 단에 번호가 하나도 없는데 같은 높이에 글이 있으면(쪽 전체를 쓰는 '빈출 자료 보기' 같은 문제) 쪽 끝까지
+      if (!best.some(d => d.p === c.p && colOf(d) === 1) && P.items.filter(it => it.x > mid + 2 && it.y > c.y - 2 && it.y < P.hMm - 20).length > 5) right = symR;
     } else {
       const textR = Math.min(P.wMm - 4, Math.max(c.x + 10, ...P.items.filter(it => it.x >= left - 1 && it.y >= firstY && it.y < P.hMm - 14).map(it => it.x + it.w)));
       guessed = textR < c.x + .75 * (symR - c.x);
@@ -130,19 +145,22 @@ function bankDetect(pages, kind, opts = {}) {
     if (opts.wb && !secOf.has(c) && !best.slice(0, i).some(d => d.p === c.p && colOf(d) === col)) {   // 단 맨 위 문제: 위쪽 소제목
       const hs = P.items.filter(it => it.y < c.y - 3 && it.y > 8 && it.x >= left - 4 && it.x < left + 12 && /^\s*[A-Z](\s|$)/.test(it.s) && it.h >= Math.max(3, bodyH * 1.25));
       if (hs.length) secOf.set(c, headText(P, Math.min(...hs.map(it => it.y)) - 1, c.y - 1, left, right)); }
+    // 단 맨 위 문제 위에 공통 지문([016~018] …)이 있으면 그 지문도 묶인 문제마다 붙여요
+    if (!best.slice(0, i).some(d => d.p === c.p && colOf(d) === col)) {
+      const U = linesIn(P, left, right, 8, c.y - 1), um = U.find(x => passOf(x.t) && x.x0 < left + 12);
+      if (um) { const [a, b] = passOf(um.t); passages.push({ p: c.p, a, b, x: left, y: um.y - 2, w: right - left, bottom: c.y - 2.5, open: false }); } }
     // 문제 뒤 공통 지문([010~011])·소단원 제목 띠(용존기체 같은 따로 떨어진 짧은 줄)는 이 문제 칸에서 빼요
     { const endY = nx ? nx.y - 1 : P.hMm - 14, L = linesIn(P, left, right, c.y + c.h + 3, endY);
       let cut = null;
       const pm = L.find(x => passOf(x.t));
       if (pm) { const [a, b] = passOf(pm.t);
         cut = pm.y; passages.push({ p: c.p, a, b, x: left, y: pm.y - 2, w: right - left, bottom: nx ? nx.y - 2.5 : P.hMm - 3, open: !nx }); }
+      // 소제목 띠는 바로 다음이 다음 문제 번호이거나 [010~011] 공통 지문일 때만(그래프 눈금·파란 답 줄을 띠로 잘못 보지 않게)
       if (opts.wb) L.forEach((x, k) => { if (cut != null && x.y >= cut) return;
-        const up = k ? x.y - L[k - 1].b : 99, dn = (L[k + 1]?.y ?? endY) - x.b;
-        if (x.t.length >= 2 && x.t.length <= 20 && !/[.?!)\]다]$/.test(x.t) && !/^[\d(①-⑩ㄱ-ㅎ<〈]/.test(x.t) && up >= x.h * 1.8 && dn >= x.h * 1.2) {
+        const up = k ? x.y - L[k - 1].b : 99, dn = (L[k + 1]?.y ?? endY) - x.b, after = L[k + 1];
+        if (x.t.length >= 2 && x.t.length <= 20 && !/[.?!)\]다]$/.test(x.t) && !/^[\d(①-⑩ㄱ-ㅎ<〈]/.test(x.t) && up >= x.h * 1.8 && dn >= x.h * 1.2
+          && (!after || passOf(L.slice(k + 1).find(z => z.x0 < left + 12)?.t || '')) && x.x0 < left + 12 && !inkBlue(P, x.x0, x.y, x.r, x.b)) {
           cut = Math.min(cut ?? x.y, x.y - 1); if (nx && !secOf.has(nx)) secOf.set(nx, x.t.slice(0, 80)); } });
-      // 소제목 띠 아래에 다음 문제 번호 전까지 글·그림이 있는데 [010~011] 표시를 못 읽었으면: 다음 문제의 지문으로 붙여요
-      if (opts.wb && !pm && cut != null && nx && nx.p === c.p) { const hl = L.find(x => x.y - 1 === cut), rest = hl ? L.filter(x => x.y > hl.b + .5) : [];
-        if (rest.length) passages.push({ p: c.p, a: nx.n, b: nx.n, x: left, y: rest[0].y - 2, w: right - left, bottom: nx.y - 2.5, open: false }); }
       if (cut != null) headY = Math.min(headY ?? cut, cut);
       // 선지(①~⑤)·○× 소문항 줄보다 위에서는 절대 끊지 않아요(문제 칸에 선지까지)
       const lastCh = [...L].reverse().find(x => /^[①-⑤]|^\(\s*\d\s*\)/.test(x.t) && (pm ? x.y < pm.y : true));
