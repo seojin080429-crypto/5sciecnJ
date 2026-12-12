@@ -555,13 +555,13 @@ async function readHwpFiles(files, say) {
       try { (await hwpxSvgs(bytes, 30)).forEach((svg, i) => pages.push({ file: f.name, n: i + 1, svg })); } catch (e) { console.warn('원본 쪽 그리기 실패', f.name, e); }
       const figs = await Promise.all(doc.figs.map(async fg => { if (!fg.bytes) return null; const ext = (fg.href || '').split('.').pop().toLowerCase(); const mime = ext === 'png' ? 'image/png' : /jpe?g/.test(ext) ? 'image/jpeg' : ext === 'bmp' ? 'image/bmp' : ext === 'gif' ? 'image/gif' : 'image/png';
         let url = `data:${mime};base64,${b64.fromBytes(fg.bytes)}`; if (!/png|jpeg/.test(mime)) { try { url = (await urlToCanvas(url)).toDataURL('image/png'); } catch { return null; } } return { orig: url, gen: null, use: 'orig', w_mm: Math.round(fg.w_mm * 10) / 10, h_mm: Math.round(fg.h_mm * 10) / 10, desc: '' }; }));
-      let qs = Hwpx.splitQuestions(doc.lines);
+      let qs = doc.qs?.length ? doc.qs : Hwpx.splitQuestions(doc.lines);
       if (!qs.length) qs = [{ num: 1, ...Hwpx.splitQuestions(['1. ' + doc.lines.join('\n')])[0] }];
       for (const s of qs) {
         // 그림 번호를 문제마다 1부터 다시 매겨요
         const used = []; const stem = s.stem.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${used.length}]]`; });
         let k = used.length; const choices = s.choices.map(c => c.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${++k}]]`; }));
-        found.push({ file: f.name, num: s.num, wm: doc.watermark, typed: { stem, choices, answer: '', explain: '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
+        found.push({ file: f.name, num: s.num, wm: doc.watermark, typed: { stem, choices, answer: s.answer || '', explain: s.explain || '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
       }
     } catch (e) { found.push({ file: f.name, error: e.message || String(e) }); }
   }
@@ -605,7 +605,7 @@ function makeHwpWork(wid) {
       ${x.code ? `<a class="btn sm" href="#q/${x.id}">${esc(x.code)} 열기</a>` : `<button type="button" class="btn sm" data-ed="${i}">${x.edit ? '고치기 끝' : '고치기'}</button>`}</div>
       ${x.edit ? `<label class="f" style="margin-top:8px">문제 <small class="faint">수식은 $…$, 그림은 [[그림1]]</small><textarea data-stem="${i}" rows="${Math.min(14, x.typed.stem.split('\n').length + 2)}">${esc(x.typed.stem)}</textarea></label>
         <label class="f">선지 <small class="faint">한 줄에 하나</small><textarea data-ch="${i}" rows="${Math.max(2, x.typed.choices.length + 1)}">${esc(x.typed.choices.join('\n'))}</textarea></label>` : ''}
-      <div style="margin-top:8px">${typedHtml(x.typed, { num: x.num })}</div></div>`;
+      <div style="margin-top:8px">${typedHtml(x.typed, { num: x.num, answer: true })}</div></div>`;
   }
   function drawLeft() {
     if (!L.length) return;
@@ -630,7 +630,7 @@ function makeHwpWork(wid) {
   root.addEventListener('input', e => {
     const s = e.target.dataset.stem, c = e.target.dataset.ch, i = s ?? c; if (i == null) return; const x = L[+i];
     if (s != null) x.typed.stem = e.target.value; else x.typed.choices = e.target.value.split('\n').map(t => t.replace(/^\s*[①②③④⑤]\s*/, '').trim()).filter(Boolean);
-    const box = e.target.closest('.qcard').lastElementChild; box.innerHTML = typedHtml(x.typed, { num: x.num });
+    const box = e.target.closest('.qcard').lastElementChild; box.innerHTML = typedHtml(x.typed, { num: x.num, answer: true });
   });
   root.addEventListener('click', e => {
     const ed = e.target.closest('[data-ed]'); if (ed) { const x = L[+ed.dataset.ed]; x.edit = !x.edit; const c = ed.closest('.qcard'); c.outerHTML = card(x, +ed.dataset.ed); drawRows(); return; }
@@ -642,7 +642,7 @@ function makeHwpWork(wid) {
     const pick = good().filter(x => x.on && !x.code); let n = 0;
     for (const x of pick) { saving = `저장 중… ${++n}/${pick.length}`; drawRows(); msg.className = 'msg'; msg.textContent = saving;
       try {
-        const q = await saveQuestion({ category: cat, subject: meta.subject.value, year: +meta.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: sk, source_q: x.num, typed: x.typed, kind: x.typed.choices.length ? 'mc' : 'sa', status: meta.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: meta.status.value === 'done' });
+        const q = await saveQuestion({ category: cat, subject: meta.subject.value, year: +meta.year.value || null, source: x.file.replace(/\.(hwpx?|HWPX?)$/, ''), source_kind: sk, source_q: x.num, typed: x.typed, ...(x.typed.answer ? { answer: x.typed.answer } : {}), kind: x.typed.choices.length ? 'mc' : 'sa', status: meta.status.value, body_text: x.typed.stem.slice(0, 4000) }, { done: meta.status.value === 'done' });
         x.code = q.code; x.id = q.id; x.edit = false;
       } catch (err) { saving = null; drawLeft(); drawRows(); msg.className = 'msg bad'; msg.textContent = `${x.file} ${x.num}번에서 멈췄어요: ${err.message}`; return; } }
     saving = null; drawLeft(); drawRows(); msg.className = 'msg good'; msg.textContent = `${pick.length}문제를 저장했어요.`; refreshBadge();

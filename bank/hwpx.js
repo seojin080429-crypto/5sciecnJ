@@ -203,19 +203,51 @@ const Hwpx = (() => {
     const secs = Object.keys(files).filter(n => /^Contents\/section\d+\.xml$/.test(n)).sort();
     const hpf = files['Contents/content.hpf'] ? dec.decode(files['Contents/content.hpf']) : '';
     const binHref = {}; for (const m of hpf.matchAll(/<opf:item id="([^"]+)" href="([^"]+)"/g)) binHref[m[1]] = m[2];
-    const lines = [], figs = []; wm.hit = false;
+    const lines = [], figs = [], notes = []; wm.hit = false;
     for (const s of secs) {
       const doc = new DOMParser().parseFromString(dec.decode(files[s]), 'application/xml');
       for (const p of doc.getElementsByTagNameNS('*', 'p')) {
         if (p.parentNode && p.parentNode.localName !== 'sec') continue; // 표 안 문단은 표 처리에서
-        lines.push(paraText(p, figs, files, binHref));
+        const note = noteOf(p, files, binHref);
+        let t = paraText(p, figs, files, binHref);
+        if (note) t = t.replace(/^\s*zb\s*/, '');   // 문제 시작 표시(숨은 'zb' 글자)
+        lines.push(t); notes.push(note);
       }
     }
     // 숨은 출처 표시(예: '족보닷컴(zocbo.com) … 무단으로 배포' 와 ==== 줄)는 문제에 넣지 않아요
+    const clean = l => { const parts = String(l).split('\n'), ok = parts.filter(x => !(WM.test(x) || /^\s*[=＝]{5,}\s*$/.test(x) || /^\s*from\s*$/.test(x) && parts.some(y => WM.test(y))));
+      if (ok.length < parts.length) wm.hit = true; return ok.length || !parts.length ? ok.join('\n') : null; };
     const kept = [];
-    for (const l of lines) { const parts = String(l).split('\n'), ok = parts.filter(x => !(WM.test(x) || /^\s*[=＝]{5,}\s*$/.test(x) || /^\s*from\s*$/.test(x) && parts.some(y => WM.test(y))));
-      if (ok.length < parts.length) wm.hit = true; if (ok.length || !parts.length) kept.push(ok.join('\n')); }
-    return { lines: kept, figs, watermark: wm.hit };
+    for (const l of lines) { const c = clean(l); if (c != null) kept.push(c); }
+    /* 미주(각주)로 정답·해설을 단 문제 파일(문제은행 사이트 형식): 미주가 달린 문단 = 문제 시작, 미주 번호 = 문항 번호.
+       이때는 본문의 '1)' 같은 번호로 나누지 않아요. */
+    let qs = null;
+    if (notes.filter(Boolean).length >= 1) {
+      qs = []; let cur = null;
+      lines.forEach((l, i) => { const n = notes[i]; if (n) { cur = { num: n.num, body: [], answer: n.answer, explain: n.explain }; qs.push(cur); }
+        const c = clean(l); if (cur && c != null) cur.body.push(c); });
+      qs = qs.map(q => ({ ...splitChoices(q.body.join('\n')), num: q.num, answer: q.answer, explain: q.explain }));
+    }
+    return { lines: kept, figs, qs, watermark: wm.hit };
+  }
+  const CIRC_N = '①②③④⑤⑥⑦⑧⑨';
+  /* 문단에 달린 미주 → { num, answer, explain }. 정답 칸의 동그라미 숫자 그림도 글자로 읽어요. */
+  function noteOf(p, files, binHref) {
+    const en = [...p.getElementsByTagNameNS('*', 'endNote'), ...p.getElementsByTagNameNS('*', 'footNote')][0];
+    if (!en) return null;
+    const num = +en.getAttribute('number') || null;
+    const txt = [...en.getElementsByTagNameNS('*', 'p')].filter(x => x.parentNode && x.parentNode.localName === 'subList' && x.parentNode.parentNode === en)
+      .map(x => paraText(x, [], files, binHref)).join('\n').replace(/\[\[그림\d+\]\]/g, '');
+    const a = txt.match(/\[정답\]([\s\S]*?)(?=\[해설\]|$)/), e = txt.match(/\[해설\]([\s\S]*)$/);
+    let answer = a ? a[1].trim() : '';
+    const circ = [...answer].filter(ch => CIRC_N.includes(ch)).map(ch => CIRC_N.indexOf(ch) + 1);
+    if (circ.length) answer = circ.join(',');
+    return { num, answer, explain: e ? e[1].trim() : '' };
+  }
+  function splitChoices(all) {
+    const parts = all.split(/(?=[①②③④⑤])/), choices = [];
+    for (const p of parts.slice(1)) choices.push(p.replace(/^[①②③④⑤]\s*/, '').trim());
+    return { stem: parts[0].trim(), choices };
   }
   const WM = /족보닷컴|zocbo\.com|무단\s*으로\s*(배포|복제)|재판매\s*시\s*법적|무단\s*(배포|복제|전재)\s*금지/i;
   const wm = { hit: false };
@@ -233,10 +265,18 @@ const Hwpx = (() => {
       for (const c of n.childNodes) {
         if (c.nodeType !== 1) continue;
         const ln = c.localName;
-        if (ln === 't') out += c.textContent;
-        else if (ln === 'equation') { const sc = [...c.childNodes].find(x => x.localName === 'script'); const e = sc ? cleanEq(sc.textContent) : ''; if (e) out += '$' + e + '$'; }
+        if (ln === 't') { let tx = ''; for (const k of c.childNodes) tx += k.nodeType === 3 ? k.nodeValue : k.localName === 'lineBreak' ? '\n' : (k.localName === 'tab' || k.localName === 'nbSpace' || k.localName === 'fwSpace') ? ' ' : k.textContent;
+          out += tx.replace(/[\u{F0000}-\u{FFFFD}\uE000-\uF8FF]/gu, '•'); }   // 한글 전용 글머리 기호(사용자 영역 글자)   // 한글 전용 글머리 기호(사용자 영역 글자)
+        else if (ln === 'equation') { const sc = [...c.childNodes].find(x => x.localName === 'script');
+          // 흰 글씨 수식은 숨은 글이에요(출처 표시 등) → 빼요
+          if (/^#?f{6}$/i.test((c.getAttribute('textColor') || '').replace('#', ''))) { if (sc && WM.test(sc.textContent)) wm.hit = true; continue; }
+          const e = sc ? cleanEq(sc.textContent) : ''; if (e) out += '$' + e + '$'; }
+        else if (ln === 'endNote' || ln === 'footNote') continue;
         else if (ln === 'pic') {
           const img = c.getElementsByTagNameNS('*', 'img')[0], sz = [...c.childNodes].find(x => x.localName === 'sz');
+          // 선지·정답 번호를 작은 동그라미 숫자 그림(원본 이름 '3.jpg')으로 넣은 파일 → 글자 ③ 으로
+          const cm = [...c.childNodes].find(x => x.localName === 'shapeComment'), nm = cm && cm.textContent.match(/원본 그림의 이름:\s*(\d)\.(?:jpe?g|png|bmp|gif)/i);
+          if (nm && +nm[1] >= 1 && +nm[1] <= 9 && sz && +sz.getAttribute('width') <= 1500 && +sz.getAttribute('height') <= 1500) { out += CIRC_N[+nm[1] - 1] + ' '; continue; }
           const ref = img && img.getAttribute('binaryItemIDRef'), href = binHref[ref];
           figs.push({ ref, href, bytes: href && files[href], w_mm: sz ? +sz.getAttribute('width') / MM : 40, h_mm: sz ? +sz.getAttribute('height') / MM : 30 });
           out += `[[그림${figs.length}]]`;

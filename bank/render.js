@@ -3,19 +3,21 @@
 /* 한글 수식 스크립트 → 읽기 쉬운 HTML (화면 미리보기용, 정확한 모양은 '한글 미리보기'에서) */
 function eqHtml(s) {
   let t = esc(String(s).trim());
-  t = t.replace(/\b(rm|it|bold|RM|IT)\s+/g, '');
+  t = t.replace(/\b(rm|it|bold|RM|IT)\s+/g, '').replace(/\b(rm|RM|it|IT)(?=[A-Z0-9(])/g, '');
   t = t.replace(/\s+([_^])/g, '$1');   // 한글 수식은 첨자 앞 띄어쓰기를 무시해요(H _{2} → H₂)
   const grp = '\\{([^{}]*)\\}';
   for (let i = 0; i < 3; i++) t = t.replace(new RegExp(grp + '\\s*over\\s*' + grp, 'g'), '<span style="display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.85em;line-height:1.1"><span style="border-bottom:1px solid currentColor;padding:0 2px">$1</span><span>$2</span></span>');
+  t = t.replace(/\bBOX\s*\{([^{}]*)\}/gi, '<span style="border:1px solid currentColor;padding:0 3px">$1</span>');
   t = t.replace(/sqrt\s*\{([^{}]*)\}/g, '√<span style="border-top:1px solid currentColor">$1</span>');
   t = t.replace(/\^\s*\{([^{}]*)\}/g, '<sup>$1</sup>').replace(/_\s*\{([^{}]*)\}/g, '<sub>$1</sub>').replace(/\^\s*(\S)/g, '<sup>$1</sup>').replace(/_\s*(\S)/g, '<sub>$1</sub>');
-  const sym = { TIMES: '×', times: '×', cdot: '·', '-&gt;': '→', rarrow: '→', larrow: '←', lrarrow: '↔', RARROW: '⇒', LARROW: '⇐', uparrow: '↑', downarrow: '↓', DOWNARROW: '⇓', UPARROW: '⇑', EXARROW: '⇄', LRARROW: '⇔', DEG: '°', deg: '°', '\\+-': '±', alpha: 'α', beta: 'β', gamma: 'γ', DELTA: 'Δ', Delta: 'Δ', delta: 'δ', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', omega: 'ω', rho: 'ρ', LEFT: '', RIGHT: '', '~': ' ', '`': ' ' };
+  const sym = { TIMES: '×', times: '×', cdot: '·', '-&gt;': '→', rarrow: '→', larrow: '←', lrarrow: '↔', RARROW: '⇒', LARROW: '⇐', uparrow: '↑', downarrow: '↓', DOWNARROW: '⇓', UPARROW: '⇑', EXARROW: '⇄', LRARROW: '⇔', DEG: '°', deg: '°', '\\+-': '±', alpha: 'α', beta: 'β', gamma: 'γ', DELTA: 'Δ', Delta: 'Δ', delta: 'δ', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', omega: 'ω', rho: 'ρ', LEFT: '', RIGHT: '', '~': '\u00a0', '`': '\u2009' };
   for (const [k, v] of Object.entries(sym)) t = t.replace(new RegExp((/^\w/.test(k) ? '\\b' : '') + k + (/\w$/.test(k) ? '\\b' : ''), 'g'), v);
-  return t.replace(/[{}]/g, '').replace(/\s+/g, ' ');
+  // 한글 수식은 그냥 띄어쓰기를 무시해요(띄우려면 ~ 나 `) → 태그 밖 띄어쓰기는 지워요(2 Cu O → 2CuO)
+  return t.replace(/[{}]/g, '').replace(/(<[^>]*>)|[ \t\r\n]+/g, (m, tag) => tag || '').replace(/(<[^>]*>)|([+=])/g, (m, tag, op) => tag || `\u2009${op}\u2009`).replace(/<(sup|sub)>([^<]*)<\/\1>/g, (m, tg, c) => `<${tg}>${c.replace(/\u2009/g, '')}</${tg}>`);
 }
 const figUrl = f => f ? (f.use === 'gen' && f.gen ? f.gen : f.orig) : null;
 function lineHtml(line, figs) {
-  return esc(line).replace(/\$([^$]+)\$/g, (_, e) => `<span class="eq${/^\s*rm\b/i.test(e) ? ' rm' : ''}">${eqHtml(e.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"))}</span>`)
+  return esc(line).replace(/\$([^$]+)\$/g, (_, e) => `<span class="eq${/^\s*rm(?![a-z])/i.test(e) ? ' rm' : ''}">${eqHtml(e.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"))}</span>`)
     .replace(/\[\[그림\s*(\d+)\]\]/g, (_, n) => { if (figs === false) return `<span class="tag">그림 ${n}</span>`; const f = figs?.[n - 1], u = figUrl(f); return u ? `<img class="fig" src="${u}" style="width:${Math.round((f.w_mm || 40) * 3.2)}px;max-width:100%" alt="그림 ${n}">` : `<span class="fig miss">그림 ${n} 없음</span>`; });
 }
 const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
