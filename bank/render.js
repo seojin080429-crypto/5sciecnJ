@@ -57,7 +57,7 @@ function miroHead(o, nMc, nSa) {
   return { head, body };
 }
 async function buildHwpx(qs, opts = {}) {
-  const images = {}, paras = [];
+  const images = {}, paras = [], QR = [];   // QR = 문제마다 [첫 문단, 끝 문단] (paras 번호)
   // 양식: miro(A3) · miro4(같은 모양 A4) · plain(예전 간단)
   const miro = opts.form === 'miro' || opts.form === 'miro4', a4 = opts.form === 'miro4', cols = miro ? 2 : opts.cols || 1;
   const colChars = miro ? (a4 ? 25 : 31) : cols === 2 ? 19 : 41, figMax = miro ? (a4 ? 78 : 115) : cols === 2 ? 80 : 160;
@@ -71,8 +71,10 @@ async function buildHwpx(qs, opts = {}) {
     for (let k = 0; k < (t.figs || []).length; k++) { const u = figUrl(t.figs[k]); if (!u) continue; const fb = await figBytes(u); if (fb) images[`${key}f${k + 1}`] = fb; }
     const figKey = n => { const f = t.figs?.[n - 1]; return images[`${key}f${n}`] ? { img: `${key}f${n}`, w_mm: Math.min(figMax, f.w_mm || 40), h_mm: (f.h_mm || 30) * Math.min(1, figMax / (f.w_mm || 40)) } : null; };
     // 타이핑이 없는 문제(예전 자르기 문제)는 원본 그림을 통째로 넣어요
+    const qStart = paras.length; QR.push([qStart]);
     if (!q.typed && q.img) { const fb = await figBytes(q.img); if (fb) { images[`${key}img`] = fb; const w = Math.min(figMax, q.w_mm || 80); paras.push({ runs: [{ t: (opts.startNo || 1) + i + '. ', b: true }] }, { runs: [{ img: `${key}img`, w_mm: w, h_mm: (q.h_mm || 40) * w / (q.w_mm || 80) }] }); } }
     else paras.push(...Hwpx.questionParas(t, { num: opts.noNum ? null : (opts.startNo || 1) + i, code: opts.codes === false ? null : q.code, withAnswer: !!opts.withAnswer, figKey, colChars, pts: opts.showPts && opts.points ? opts.points[q.id] || null : null }));
+    for (let k = qStart; k < paras.length - 1; k++) paras[k] = { ...paras[k], keep: true }; QR[QR.length - 1].push(paras.length - 1);   // 한 문제는 한 단에 같이(마지막 문단 빼고 '다음 문단과 함께')
     for (let g = 0; g < (miro ? (a4 ? 2 : 3) : 1); g++) paras.push({ runs: [] });   // 양식은 문제 사이를 넉넉히
   }
   if (opts.answerSheet || opts.solOnly) {
@@ -82,7 +84,41 @@ async function buildHwpx(qs, opts = {}) {
       if (t.explain) String(t.explain).split('\n').forEach(ln => paras.push({ runs: Hwpx.lineRuns(ln, () => null) }));
     });
   }
-  return Hwpx.build({ cols, title: opts.title || '', paras, images, ...(miro ? { head, paper: a4 ? 'A4F' : 'A3', scale: a4 ? 0.95 : 1.1, headScale: a4 ? 0.72 : 1, colGap: a4 ? 6 : 8, footer: { copy: opts.copyright || '' } } : {}) });
+  const make = () => Hwpx.build({ cols, title: opts.title || '', paras, images, ...(miro ? { head, paper: a4 ? 'A4F' : 'A3', scale: a4 ? 0.95 : 1.1, headScale: a4 ? 0.72 : 1, colGap: a4 ? 6 : 8, footer: { copy: opts.copyright || '' } } : {}) });
+  if (cols !== 2 || QR.length < 2 || opts.solOnly) return make();
+  return fitColumns(make, paras, QR, head ? head.length : 0);
+}
+/* 한 문제(번호·발문·그림·보기·선지)는 반드시 한 단에(정서진 12-13). 문단마다 '다음 문단과 함께'도 켜 두지만,
+   미리보기·한글 모두 확실하게 하려고 실제로 배치해 보고(rhwp) 단·쪽을 넘어가는 문제 앞에 '단 나누기'를 넣어 다음 단으로 통째로 옮겨요.
+   한 단보다 긴 문제(이미 단 맨 위에서 시작)는 어쩔 수 없이 넘어가요. */
+async function fitColumns(make, paras, QR, nHead) {
+  let bytes = await make();
+  let R; try { R = await rhwpLoad(); } catch (e) { console.warn('단 맞추기 못 함', e); return bytes; }
+  const done = new Set();
+  for (let round = 0; round < QR.length + 2; round++) {
+    let d; try { d = new R.HwpDocument(bytes); } catch (e) { console.warn(e); return bytes; }
+    const pw = (() => { try { const m = d.renderPageSvg(0).match(/<svg[^>]*\swidth="([\d.]+)/); return m ? +m[1] : 0; } catch { return 0; } })();
+    const at = (pi, off) => { try { const r = JSON.parse(d.getCursorRect(0, pi, off)); return { page: r.pageIndex, col: pw && r.x > pw / 2 ? 1 : 0, y: r.y }; } catch { return null; } };
+    const plen = pi => { try { return +d.getParagraphLength(0, pi) || 0; } catch { return 0; } };
+    let fix = -1;
+    for (const [s, e] of QR) {
+      if (done.has(s)) continue;
+      const a = at(nHead + s, 0); let e2 = e; while (e2 > s && !(paras[e2].runs || []).length && !paras[e2].choiceGrid && !paras[e2].box) e2--;
+      const b = at(nHead + e2, Math.max(0, plen(nHead + e2) - 1));
+      if (!a || !b) continue;
+      if (a.page === b.page && a.col === b.col) continue;
+      const p0 = s > 0 ? at(nHead + s - 1, 0) : null;
+      if (p0 && (p0.page !== a.page || p0.col !== a.col)) continue;   // 이미 단 맨 위에서 시작했는데도 길어서 넘어가는 문제
+      fix = s; break;
+    }
+    try { d.free?.(); } catch {}
+    if (fix < 0) break;
+    done.add(fix);
+    if (paras[fix].colBreak || paras[fix].pageBreak) continue;
+    paras[fix] = { ...paras[fix], colBreak: true };
+    bytes = await make();
+  }
+  return bytes;
 }
 
 /* 문제 하나 → 문제 파일(본문·보기·그림)과 해설 파일(정답·해설)을 따로 (정서진 12-12) */

@@ -92,10 +92,14 @@ const Hwpx = (() => {
     const all = w => ({ left: w, right: w, top: w, bottom: w });
     const bf = bfx(3, all('0.12 mm')) + bfx(4, { top: '0.4 mm' }) + bfx(5, {}) + bfx(6, all('0.12 mm'), '<hc:fillBrush><hc:winBrush faceColor="#EDEDED" hatchColor="#999999" alpha="0"/></hc:fillBrush>');
     h = h.replace(/<hh:borderFills itemCnt="(\d+)">([\s\S]*?)<\/hh:borderFills>/, (_, n, body) => `<hh:borderFills itemCnt="${+n + 4}">${body}${bf}</hh:borderFills>`);
-    h = h.replace(/<hh:paraProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:paraProperties>/, (_, n, body) => `<hh:paraProperties itemCnt="${+n + 5}">${body}${pc}${pi}${pr}${pl}${pn}</hh:paraProperties>`);
+    // 25~30: 위 문단들의 '다음 문단과 함께'(keepWithNext)·'문단 보호'(keepLines) — 한 문제(번호·발문·그림·보기·선지)가 한 단에 같이 있게(정서진 12-13)
+    const keep = (x, id) => x.replace(/id="\d+"/, `id="${id}"`).replace('keepWithNext="0"', 'keepWithNext="1"').replace('keepLines="0"', 'keepLines="1"');
+    const ks = [pm, pc, pi, pr, pl, pn].map((x, i) => keep(x, 25 + i)).join('');
+    h = h.replace(/<hh:paraProperties itemCnt="(\d+)">([\s\S]*?)<\/hh:paraProperties>/, (_, n, body) => `<hh:paraProperties itemCnt="${+n + 11}">${body}${pc}${pi}${pr}${pl}${pn}${ks}</hh:paraProperties>`);
     return h;
   }
   const PARA = { LEFT: 0, CENTER: 20, CHOICE: 21, RIGHT: 22, PLAIN: 23, NOTE: 24 };
+  const KEEP = { 0: 25, 20: 26, 21: 27, 22: 28, 23: 29, 24: 30 };
   function runXml(r, imgs) {
     if (r.eq != null) {
       const s = String(r.eq).trim(); let m;
@@ -164,7 +168,7 @@ const Hwpx = (() => {
       if (p.choiceGrid) p = { ...p, runs: [{ grid: choiceGrid(p.choiceGrid, colW - 200) }] };
       if (p.full) p = { ...p, runs: p.full(bodyW, colW) };
       const runs = (p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>';
-      const pid = PARA[p.align] || 0;
+      const pid = p.keep ? KEEP[PARA[p.align] || 0] : PARA[p.align] || 0;
       if (i === 0) {
         const col = colXml(p._head ? 1 : doc.cols);
         body += secHead.replace(/^[\s\S]*?(<hp:p )/, '$1').replace('paraPrIDRef="0"', `paraPrIDRef="${pid}"`) + col + foot + '</hp:run>' + runs + '</hp:p>';
