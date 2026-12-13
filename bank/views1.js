@@ -308,7 +308,7 @@ function makeWork(wid) {
     $('#pick3').onclick = async () => { const f = await pickFiles('pdf'); if (f.length) openFiles(f); };
     drawRows(); msg.className = 'msg good'; msg.textContent = `${JOBS.length}번 작업(${m.source})을 시작했어요.`;
   };
-  $('#jobs').addEventListener('click', e => { const pz = e.target.closest('[data-pause]'), rs = e.target.closest('[data-resume]'); if (pz) return jobPause(+pz.dataset.pause); if (rs) return jobResume(+rs.dataset.resume); const h = e.target.closest('[data-job]'); if (!h || e.target.closest('a')) return; const id = +h.dataset.job; JOB_OPEN.has(id) ? JOB_OPEN.delete(id) : JOB_OPEN.add(id); drawJob(); });
+  $('#jobs').addEventListener('click', e => { const pz = e.target.closest('[data-pause]'), rs = e.target.closest('[data-resume]'); if (pz) return jobPause(+pz.dataset.pause); if (rs) return jobResume(+rs.dataset.resume); const rt = e.target.closest('[data-retry]'); if (rt) return jobRetry(+rt.dataset.retry); const h = e.target.closest('[data-job]'); if (!h || e.target.closest('a')) return; const id = +h.dataset.job; JOB_OPEN.has(id) ? JOB_OPEN.delete(id) : JOB_OPEN.add(id); drawJob(); });
   meta.addEventListener('input', () => drawTabs());
   let aiBusy = false;
   work.title = () => meta.source.value.trim() || (work.jobIds.length ? JOBS.find(j => j.id === work.jobIds.at(-1))?.title : '') || '새 작업';
@@ -339,7 +339,7 @@ function drawJob() {
   const el = $('#jobs'); if (!el) return;
   const card = el.closest('.card'); if (card) card.hidden = !JOBS.length;
   el.innerHTML = JOBS.map((j, i) => { const done = jobDone(j), err = j.items.filter(x => x.st === 'err').length, open = JOB_OPEN.has(j.id), left = j.items.filter(x => x.st === 'wait' || x.st === 'pause').length;
-    const ctl = j.running ? `<button type="button" class="btn sm" data-pause="${j.id}"${j.paused ? ' disabled' : ''} title="지금 하는 문제만 끝내고 멈춰요. 저장된 문제는 그대로예요">${j.paused ? '멈추는 중…' : '잠시 멈춤'}</button>` : j.paused ? `<button type="button" class="btn sm solid" data-resume="${j.id}">이어하기 (${left}문제)</button>` : '';
+    const ctl = j.running ? `<button type="button" class="btn sm" data-pause="${j.id}"${j.paused ? ' disabled' : ''} title="지금 하는 문제만 끝내고 멈춰요. 저장된 문제는 그대로예요">${j.paused ? '멈추는 중…' : '잠시 멈춤'}</button>` : j.paused ? `<button type="button" class="btn sm solid" data-resume="${j.id}">이어하기 (${left}문제)</button>` : j.items.some(x => x.st === 'err' && x.id) ? `<button type="button" class="btn sm solid" data-retry="${j.id}" title="실패한 문제만 다시 타이핑해요">실패한 ${j.items.filter(x => x.st === 'err' && x.id).length}문제 다시</button>` : '';
     return `<div class="job"><div class="bar" data-job="${j.id}"><span class="dot ${j.running ? '' : j.paused ? '' : err ? 'off' : 'on'}"></span><b>${i + 1}. ${esc(j.title)}</b><span class="dim cap">${done}/${j.items.length}${err ? ` · 실패 ${err}` : ''} · ${jobState(j)}</span><span class="sp"></span>${ctl}<button type="button" class="btn sm">${open ? '접기' : '보기'}</button></div>
       ${open ? `<div class="steps">${j.items.map(x => `<div class="s"><span class="dot ${x.st === 'done' ? 'on' : x.st === 'err' ? 'off' : ''}"></span><b>${x.n}번</b> <span class="dim">${esc(x.msg || '')}</span>${x.id && x.st !== 'wait' && x.st !== 'pause' ? ` <a href="#q/${x.id}">열기</a>` : ''}</div>`).join('')}</div>` : ''}</div>`; }).join('');
 }
@@ -374,6 +374,10 @@ function newJob(title, list) {
   JOBS.push(job); JOB_OPEN.clear(); JOB_OPEN.add(job.id); drawJob(); return job;
 }
 const doneMsg = (q, r) => `${q.code} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
+/* 실패한 문제만 다시(12-13: Codex 승인 설정 때문에 실패한 문제들) */
+function jobRetry(id) { const j = JOBS.find(x => x.id === id); if (!j || j.running) return;
+  const L = j.items.filter(x => x.st === 'err' && x.id); if (!L.length) return;
+  L.forEach(x => { x.st = 'wait'; x.msg = '다시 기다림'; }); j.paused = false; drawJob(); typeQueue(j); }
 async function pendFail(id, pend, e) {
   const p = { ...pend, tries: (pend.tries || 0) + 1, error: String(e.message || e).slice(0, 200) };
   await sb.from('bank_questions').update({ review: { level: 'none', pending: p } }).eq('id', id);
@@ -457,7 +461,7 @@ async function resumeTyping() {
   await lidRestoreOnBoot();
   const r = await sb.from('bank_questions').select('id, code, source, book_page, source_q, review').eq('status', 'draft').eq('created_by', ME.id).is('typed', null).not('review', 'is', null).order('created_at').limit(3000);
   if (r.error) { console.warn('이어하기 확인 실패', r.error); return; }
-  const L = (r.data || []).filter(q => q.review?.pending?.pc === PC_ID && (q.review.pending.tries || 0) < TRY_MAX);
+  const L = (r.data || []).filter(q => q.review?.pending?.pc === PC_ID && ((q.review.pending.tries || 0) < TRY_MAX || /ask a human for approval|approvals_reviewer/i.test(q.review.pending.error || '')));   // Codex 승인 설정 탓에 실패한 문제는 고친 뒤 다시 해요
   const P = pausedIds(); setPaused([...P].filter(id => !L.some(q => q.id === id)), false);   // 이제 없는 문제는 지워요
   if (!L.length) return;
   const groups = new Map(); for (const q of L) { const k = (q.source || '출처 없음') + (q.book_page ? ` ${q.book_page}쪽` : ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(q); }

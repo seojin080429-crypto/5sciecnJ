@@ -370,6 +370,9 @@ pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64,
         }
         "codex" => {
             c.arg("exec").arg("--skip-git-repo-check").arg("--sandbox").arg("read-only").arg("--color").arg("never");
+            // PC의 Codex 설정이 '사람이 승인'이면 codex exec는 승인 요청을 바로 거절하고 빈 답을 내요(12-13 선생님 PC).
+            // 이 실행에서만 승인 묻기를 끄고(읽기 전용 샌드박스는 그대로) 검토자도 자동으로.
+            c.arg("-c").arg("approval_policy=\"never\"").arg("-c").arg("approvals_reviewer=\"auto_review\"");
             for n in &names {
                 c.arg("-i").arg(n);
             }
@@ -428,7 +431,10 @@ pub async fn run(tool: &str, prompt: &str, images: Vec<InImage>, timeout_s: u64,
     };
     if text.trim().is_empty() {
         let hint = if stderr.contains("login") || stderr.contains("auth") || stderr.contains("로그인") { " 로그인이 필요해 보여요." } else { "" };
-        return Err(format!("{bin}에서 답을 받지 못했어요.{hint} {}", short(&stderr)));
+        // 앞에 붙는 경고 문단(WARNING: …, - To …)은 빼고 진짜 오류만 보여요
+        let real: String = stderr.lines().filter(|l| { let t = l.trim(); !(t.is_empty() || t.starts_with("WARNING") || t.starts_with("- To ") || t.contains("codex exec` runs non-interactively")) }).collect::<Vec<_>>().join("\n");
+        let tail: String = { let v: Vec<char> = real.trim().chars().collect(); v[v.len().saturating_sub(300)..].iter().collect() };
+        return Err(format!("{bin}에서 답을 받지 못했어요.{hint} {}", if tail.is_empty() { short(&stderr) } else { tail }));
     }
     Ok(RunResult { text, ms: started.elapsed().as_millis() as u64 })
 }

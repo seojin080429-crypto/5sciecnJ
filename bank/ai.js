@@ -397,13 +397,15 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, wb = false, blue = f
   // 고른 타이핑 담당 → 안 되면(로그인 안 됨) 로그인된 다른 AI가 대신해요
   const order = [PREF.typist, ...AI_FALLBACK].filter((x, i, a) => a.indexOf(x) === i && aiHas(x));
   if (!order.length) throw new Error('이 PC에 AI 프로그램(Gemini·Codex·Claude)이 없어요. 설정에서 설치해 주세요.');
-  let j = null, typist = null; const why = [];
+  // 한 AI가 다른 이유(빈 답·설정 문제)로 실패해도 다음 AI가 이어서 해요(12-13)
+  let j = null, typist = null, firstErr = null; const why = [];
   for (const tool of order) {
     if (AI_LOGIN.has(tool) || quotaOn(tool)) { why.push(tool); continue; }
     onStep(`타이핑 중 (${AI_NAME[tool]})`);
     try { j = aiJson(await aiRun(tool, typingPrompt({ subject, units: unitNames, hasSol: !!sCanvas, wb, blue, hint }), images)); typist = tool; break; }
-    catch (e) { if (!e.login && !e.quota) throw e; why.push(tool); }
+    catch (e) { if (!e.login && !e.quota) { firstErr = firstErr || e; why.push(tool + ':err'); continue; } why.push(tool); }
   }
+  if (!j && firstErr) throw firstErr;
   if (!j) throw new Error(`쓸 수 있는 AI가 없어요: ${why.map(x => quotaOn(x) ? quotaMsg(x) : `${AI_NAME[x]} 로그인 필요`).join(' · ')}. 로그인은 설정에서 '로그인'을 눌러 주세요.`);
   const t = cleanTyped(j, { typist, _hasSol: !!sCanvas });
   // ○× 소문항: 정답을 (1)× (2)○ … 로 모아요
