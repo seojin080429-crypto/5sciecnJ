@@ -176,7 +176,7 @@ function shell() {
   window.ProblemReport?.setup({ app: 'bank', sb, toast, version: () => BANK_VERSION });
   $('#report').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요.');
   $('#theme').onclick = e => { PREF.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; savePref(); applyTheme(); e.target.textContent = PREF.theme === 'dark' ? '밝게' : '어둡게'; };
-  route(); checkUpdate(); if (!window.__UPD_T) window.__UPD_T = setInterval(checkUpdate, 30 * 60e3); setTimeout(() => resumeTyping().catch(e => console.warn('이어하기 실패', e)), 3000); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
+  route(); checkUpdate(); if (!window.__UPD_T) window.__UPD_T = setInterval(checkUpdate, 10 * 60e3); setTimeout(() => resumeTyping().catch(e => console.warn('이어하기 실패', e)), 3000); if (ME.teacher) setTimeout(() => driveSyncQuiet(), 4000);
 }
 function drawNav(k) {
   let g = null, h = '';
@@ -210,9 +210,15 @@ async function fetchAll(make, page = 1000) {
 }
 
 /* ---------- 업데이트 ---------- */
+/* 켜 둔 채로도 새 버전을 알아요(정서진 12-13 '앱 안 꺼도 업데이트 뜨게'): 10분마다 + 창으로 돌아올 때(3분에 한 번까지).
+   새 버전을 처음 찾으면 알림을 한 번 띄워요. 설치는 사람이 누를 때만(타이핑 중 저절로 다시 켜지지 않게). */
+let UPD_AT = 0, UPD_SEEN = '';
+const updSoon = () => { if (Date.now() - UPD_AT > 3 * 60e3) checkUpdate(); };
+window.addEventListener('focus', updSoon); document.addEventListener('visibilitychange', () => { if (!document.hidden) updSoon(); });
 async function checkUpdate() {
-  if (!DESK) return;
+  if (!DESK || !ME) return; UPD_AT = Date.now();
   try { const u = await invoke('app_update_check'); if (!u) return;
+    if (UPD_SEEN !== u.version) { UPD_SEEN = u.version; toast(`새 버전 v${u.version}이 나왔어요. 왼쪽 아래 'v${u.version} 설치'를 눌러 주세요.`, 9000); }
     const el = $('#upd'); el.innerHTML = `<button class="btn sm solid" style="height:22px">v${esc(u.version)} 설치</button>`;
     el.querySelector('button').onclick = async () => { if (await dialog({ title: `새 버전 v${u.version}`, text: (u.notes || '').trim() + '\n\n설치가 끝나면 프로그램이 다시 켜져요.', ok: '지금 설치' })) { toast('내려받는 중이에요…', 8000); try { await invoke('app_update_install'); } catch (e) { toast(String(e), 5000); } } };
   } catch {}
