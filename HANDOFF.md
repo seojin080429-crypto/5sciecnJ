@@ -11,6 +11,10 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 진짜 반 테스트 데이터 정리 (DB 064·065, Claude 2026-12-13)
+- 064 = 반별 기록 수 조사(읽기만, 배포 로그 알림). 065 = '테스트학생###' 240명, bc-ts의 직원·예시 이름 학생(홍길동·직원 이름), 진짜 반 수업 기록, 'test' 클리닉, 회차 없는 '테스트1' 시험지, 그 학생들 문자 기록 삭제. 연습 반(practice-*)·5eed 데이터와 목동(md-ch·md-cr) 실명 학생은 남김.
+- 지운 행 전부 ops.cleanup_backup_20261213(tbl, row jsonb)에 있음. Railway 볼륨 백업 before-test-data-cleanup-2026-12-13.
+
 ## 학생 관리 자세히 (v0.1.85, DB 058, Claude 2026-12-12)
 - students.status(active 재원/paused 휴원/left 퇴원)·enrolled_on·left_on·pause_until. 기존 active는 트리거로 status와 맞춤(active = 재원일 때만) → 휴원·퇴원은 출결·성적·숙제 명단에서 빠짐. 예전 코드가 active만 바꿔도 status가 따라감.
 - 상태 변경은 RPC set_student_status(sid,new_status,on_day,reason,until_day) 관리자 전용, 사유와 함께 student_events에 남김. student_events(등록·상태·학교/학년·반 들어감/빠짐 자동 + 메모) 관리자만(사유가 민감할 수 있어 조교 제외). student_contacts.parent_name·parent_relation(관리자 전용 표).
