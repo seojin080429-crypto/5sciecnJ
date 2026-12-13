@@ -72,7 +72,7 @@ async function buildHwpx(qs, opts = {}) {
     const figKey = n => { const f = t.figs?.[n - 1]; return images[`${key}f${n}`] ? { img: `${key}f${n}`, w_mm: Math.min(figMax, f.w_mm || 40), h_mm: (f.h_mm || 30) * Math.min(1, figMax / (f.w_mm || 40)) } : null; };
     // 타이핑이 없는 문제(예전 자르기 문제)는 원본 그림을 통째로 넣어요
     if (!q.typed && q.img) { const fb = await figBytes(q.img); if (fb) { images[`${key}img`] = fb; const w = Math.min(figMax, q.w_mm || 80); paras.push({ runs: [{ t: (opts.startNo || 1) + i + '. ', b: true }] }, { runs: [{ img: `${key}img`, w_mm: w, h_mm: (q.h_mm || 40) * w / (q.w_mm || 80) }] }); } }
-    else paras.push(...Hwpx.questionParas(t, { num: opts.noNum ? null : (opts.startNo || 1) + i, code: opts.codes === false ? null : q.code, withAnswer: !!opts.withAnswer, figKey, colChars }));
+    else paras.push(...Hwpx.questionParas(t, { num: opts.noNum ? null : (opts.startNo || 1) + i, code: opts.codes === false ? null : q.code, withAnswer: !!opts.withAnswer, figKey, colChars, pts: opts.showPts && opts.points ? opts.points[q.id] || null : null }));
     for (let g = 0; g < (miro ? (a4 ? 2 : 3) : 1); g++) paras.push({ runs: [] });   // 양식은 문제 사이를 넉넉히
   }
   if (opts.answerSheet || opts.solOnly) {

@@ -1,6 +1,6 @@
 // 화면 1: 홈 · PDF로 문제 올리기 · 확인 기다리는 문제 · 문제 확인/고치기 · 기존 한글 문제 옮기기
 'use strict';
-const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by, dup, dup_ok';
+const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by, dup, dup_ok, shared';
 const catTag = c => `<span class="tag ${esc(c)}">${esc(CAT[c] || c)}</span>`;
 const revTag = r => r?.pending ? `<span class="tag" title="${esc(r.pending.error || '')}">${(r.pending.tries || 0) >= 3 ? '타이핑 실패 · 다시 타이핑' : '타이핑 기다림'}</span>` : !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
 
@@ -152,16 +152,18 @@ async function driveSyncQuiet() {
 /* ---------- 홈 ---------- */
 VIEWS.home = async main => {
   const ok = live();
-  const [all, drafts, recent] = await Promise.all([
+  const [all, drafts, recent, shared] = await Promise.all([
     sb.from('bank_questions').select('category, status').limit(20000),
     sb.from('bank_questions').select('id', { count: 'exact', head: true }).eq('status', 'draft'),
     sb.from('bank_questions').select(Q_COLS).order('created_at', { ascending: false }).limit(6),
+    sb.from('bank_questions').select('id', { count: 'exact', head: true }).not('shared', 'is', null),
   ]);
   await aiDetect();
   if (!ok()) return;
   const rows = all.data || [], cnt = c => rows.filter(r => r.category === c).length;
   const tools = AI_TOOLS || [];
   main.innerHTML = `<div class="wrap">${head('5CIENCE', `${ME.name || ''} 님, 안녕하세요`, 'PDF를 올리면 AI가 한글로 타이핑하고 두 AI가 검수해요. 확인한 문제는 한글 파일로 저장되고 코드로 찾을 수 있어요.')}
+    ${shared?.count ? `<a class="card" href="#review" style="display:flex;gap:12px;align-items:center;margin-bottom:16px;border-color:var(--qb-color-yellow, #d9a400);text-decoration:none"><b>공통 검수 ${shared.count}문제</b><span class="dim">애매해서 같이 보기로 한 문제가 있어요. 눌러서 같이 검수해 주세요.</span></a>` : ''}
     <div class="grid g4">
       <div class="card stat"><b>${rows.length}</b><span>전체 문제</span></div>
       <div class="card stat"><b>${cnt('own')}</b><span>선생님 자체</span></div>
@@ -532,10 +534,14 @@ VIEWS.review = async main => {
   const r = await sb.from('bank_questions').select(Q_COLS).eq('status', 'draft').order('created_at').limit(500);
   if (!ok()) return;
   if (r.error) throw r.error;
-  const L = r.data || [], rank = q => ({ red: 0, yellow: 1, none: 2, ok: 3 })[q.review?.level || 'none'] ?? 2;
+  const sh = await sb.from('bank_questions').select(Q_COLS).not('shared', 'is', null).order('created_at').limit(300); if (!ok()) return;
+  const S = sh.data || [];   // 공통 검수(정서진 12-13): 맨 위에 따로
+  const L = (r.data || []).filter(q => !q.shared), rank = q => ({ red: 0, yellow: 1, none: 2, ok: 3 })[q.review?.level || 'none'] ?? 2;
   L.sort((a, b) => rank(a) - rank(b));
   const okN = L.filter(q => q.review?.level === 'ok').length;
   main.innerHTML = `<div class="wrap">${head('문제 넣기', '확인 기다리는 문제', '원본과 AI 타이핑을 나란히 보고 고친 뒤 "확인 끝"을 누르면 한글 파일이 만들어져요. 빨강 = 두 AI가 모두 지적, 노랑 = 하나만 지적.')}
+    ${S.length ? `<div class="card" style="border-color:var(--qb-color-yellow, #d9a400)"><h3>공통 검수 <small class="dim">${S.length}문제 · 애매해서 같이 보기로 한 문제예요. 열어서 의견을 남기거나 고쳐 주세요</small></h3>
+      <table class="tbl"><thead><tr><th>코드</th><th>상태</th><th>넘긴 사람</th><th>애매한 점</th><th>의견</th></tr></thead><tbody>${S.map(q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : '<span class="tag ok">확인 끝</span>'} ${revTag(q.review)}</td><td>${esc(q.shared.name || '')}<br><span class="faint cap">${fmtDate(q.shared.at)}</span></td><td>${esc(String(q.shared.note || '').slice(0, 80))}</td><td class="dim">${(q.shared.notes || []).length}개</td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="card">${L.length ? `<div class="bar" style="margin-bottom:10px"><button class="btn solid" id="okall"${okN ? '' : ' disabled'}>검수 통과 ${okN}문제 한 번에 확인 끝</button><button class="btn" id="okpick" disabled>고른 문제 확인 끝</button><span class="sp"></span><span class="msg" id="bmsg"></span></div>
       <table class="tbl"><thead><tr><th><input type="checkbox" id="ckall" aria-label="모두 고르기"></th><th>코드</th><th>상태</th><th>과목</th><th>단원</th><th>출처</th><th>넣은 날</th></tr></thead><tbody>${L.map(q => qRow(q).replace('<td class="qcode">', `<td class="ck"><input type="checkbox" data-ck="${q.id}" aria-label="고르기"></td><td class="qcode">`)).join('')}</tbody></table>` : '<p class="empty">확인 기다리는 문제가 없어요.</p>'}</div></div>`;
   main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = e => { if (e.target.closest('.ck')) return; location.hash = '#q/' + tr.dataset.id; });
@@ -600,8 +606,11 @@ VIEWS.q = async (main, [id]) => {
   main.innerHTML = `<div class="wrap wide">
     <div class="bar" style="margin-bottom:12px"><a class="btn sm" href="#${q.status === 'draft' ? 'review' : 'search'}">← 목록</a><span class="qcode" style="font-size:var(--qb-text-title)">${esc(q.code || '')}</span>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : '<span class="tag ok">확인 끝</span>'} ${revTag(rv)}
       ${origin ? `<span class="dim cap">원본 <a href="#q/${origin.id}" class="qcode">${esc(origin.code)}</a></span>` : ''}${(variants.data || []).length ? `<span class="dim cap">변형 ${(variants.data || []).map(v => `<a href="#q/${v.id}" class="qcode">${esc(v.code)}</a>`).join(' ')}</span>` : ''}
-      <span class="sp"></span>${q.category !== 'variant' ? `<button class="btn sm" id="mkvar">변형 만들기</button>` : ''}<button class="btn sm" id="dl">문제 한글 파일</button><button class="btn sm" id="dls">해설 한글 파일</button>${isAdmin() ? '<button class="btn sm danger" id="del">삭제</button>' : ''}</div>
+      <span class="sp"></span>${q.shared ? '' : '<button class="btn sm" id="shgo" title="검수가 애매하면 다른 조교·선생님도 같이 보게 넘겨요. 확인 기다리는 문제 맨 위에 보여요">공통 검수로 넘기기</button>'}${q.category !== 'variant' ? `<button class="btn sm" id="mkvar">변형 만들기</button>` : ''}<button class="btn sm" id="dl">문제 한글 파일</button><button class="btn sm" id="dls">해설 한글 파일</button>${isAdmin() ? '<button class="btn sm danger" id="del">삭제</button>' : ''}</div>
     ${q.dup?.length && !q.dup_ok ? `<div class="card" id="dupbox" style="padding:12px 16px;margin-bottom:12px;border-color:var(--qb-color-red)"><div class="bar"><b>중복 의심</b><span class="dim cap">이미 있는 문제와 거의 같아요:</span>${q.dup.map(d => `<a href="#q/${esc(d.id)}" class="qcode">${esc(d.code)}</a> <span class="dim cap">${d.sim}% 같음</span>`).join(' ')}<span class="sp"></span><button type="button" class="btn sm" id="dupok" title="다른 문제가 맞으면 눌러요. 다시 검사해도 표시하지 않아요">중복 아님</button>${isAdmin() ? '<button type="button" class="btn sm danger" id="dupdel">이 문제 지우기</button>' : ''}</div></div>` : ''}
+    ${q.shared ? `<div class="card" id="shbox" style="padding:12px 16px;margin-bottom:12px;border-color:var(--qb-color-yellow, #d9a400)"><div class="bar"><b>공통 검수</b><span class="dim cap">${esc(q.shared.name || '')} · ${fmtDate(q.shared.at)}</span><span class="sp"></span><button type="button" class="btn sm solid" id="shend">공통 검수 끝내기</button></div>
+      <p style="margin:8px 0">${esc(q.shared.note || '')}</p>${(q.shared.notes || []).map(n => `<p class="cap" style="margin:4px 0"><b>${esc(n.name || '')}</b> <span class="faint">${fmtDate(n.at)}</span> ${esc(n.text)}</p>`).join('')}
+      <div class="bar" style="margin-top:8px"><input id="shtxt" placeholder="의견 남기기 (예: 정답 ③이 맞아요, 그림 다시 봐 주세요)" style="flex:1;min-width:200px"><button type="button" class="btn sm" id="shadd">의견 남기기</button></div></div>` : ''}
     <div class="split">
       <div class="pane"><div class="card" style="padding:16px"><div class="bar"><h3 style="margin:0">${q.img && q.source_q ? '원본' : origin ? '원본 문제(변형 전)' : '미리보기'}</h3><span class="sp"></span><div class="seg" id="lv"><button class="on" data-v="orig">원본</button><button data-v="html">타이핑</button><button data-v="hwp">한글 모양</button></div></div>
         <div id="left" style="margin-top:12px"></div></div>
@@ -717,6 +726,14 @@ VIEWS.q = async (main, [id]) => {
     } catch (err) { msg.className = 'msg bad'; msg.textContent = '저장하지 못했어요: ' + (err.message || err); } });
   $('#dl').onclick = async () => { if (await saveFile(`${q.code || '문제'}.hwpx`, await buildProblemHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
   $('#dls').onclick = async () => { if (await saveFile(`${q.code || '문제'}_해설.hwpx`, await buildSolHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
+  // 공통 검수(정서진 12-13): 넘기기·의견·끝내기. 의견은 서버의 최신 값에 붙여요
+  const shSave = async fn => { const cur = await sb.from('bank_questions').select('shared').eq('id', q.id).single(); if (cur.error) return toast(cur.error.message, 5000);
+    const v = fn(cur.data.shared); const u = await sb.from('bank_questions').update({ shared: v }).eq('id', q.id); if (u.error) return toast(u.error.message, 5000); q.shared = v; route(); return true; };
+  $('#shgo')?.addEventListener('click', async () => { const note = await dialog({ title: '공통 검수로 넘기기', text: '다른 조교·선생님이 확인 기다리는 문제 맨 위에서 이 문제를 보고 같이 검수해요.', input: { label: '무엇이 애매한가요?', area: true, rows: 3, value: '' }, ok: '넘기기' });
+    if (note == null) return; if (await shSave(() => ({ by: ME.id, name: ME.name || '', at: new Date().toISOString(), note: String(note).trim().slice(0, 500), notes: [] }))) toast('공통 검수로 넘겼어요.'); });
+  $('#shadd')?.addEventListener('click', async () => { const t = $('#shtxt').value.trim(); if (!t) return;
+    await shSave(v => ({ ...(v || { by: ME.id, name: ME.name || '', at: new Date().toISOString(), note: '' }), notes: [...((v && v.notes) || []), { by: ME.id, name: ME.name || '', at: new Date().toISOString(), text: t.slice(0, 500) }] })); });
+  $('#shend')?.addEventListener('click', async () => { if (!await dialog({ title: '공통 검수 끝내기', text: '같이 검수를 마쳤으면 공통 검수 목록에서 빼요. 남긴 의견도 같이 지워져요.', ok: '끝내기' })) return; if (await shSave(() => null)) toast('공통 검수를 끝냈어요.'); });
   $('#dupok')?.addEventListener('click', async () => { const u = await sb.from('bank_questions').update({ dup: null, dup_ok: true }).eq('id', q.id); if (u.error) return toast(u.error.message, 5000); q.dup = null; q.dup_ok = true; $('#dupbox')?.remove(); if (DUP_IDX) DUP_IDX.rows = DUP_IDX.rows.map(x => x.id === q.id ? { ...x, dup_ok: true, dup: null } : x); toast('중복 아님으로 표시했어요.'); });
   $('#dupdel')?.addEventListener('click', () => $('#del')?.click());
   $('#del')?.addEventListener('click', async () => { if (!await dialog({ title: '문제 삭제', text: `${q.code} 문제를 지울까요? 한글 파일도 같이 지워져요(Drive 파일은 그대로 남아요).`, ok: '삭제', danger: true })) return;

@@ -18,6 +18,7 @@ a:hover { text-decoration: underline; }
 .nav a:hover { background: var(--qb-color-hairline); }
 .nav a.on { background: var(--qb-color-primary-soft); color: var(--qb-color-primary); font-weight: 600; }
 .nav a .n { margin-left: auto; font-size: var(--qb-text-eyebrow); color: var(--qb-color-ink-muted); }
+.nav a .n.sh { background: var(--qb-color-yellow-soft); color: var(--qb-color-yellow); border-radius: 999px; padding: 1px 7px; font-weight: 600; }
 .nav .grow { flex: 1; }
 .me { padding: var(--qb-space-xs); font-size: var(--qb-text-caption); color: var(--qb-color-ink-muted); display: flex; flex-direction: column; gap: var(--qb-space-xxs); border-top: 1px solid var(--qb-color-hairline); margin-top: var(--qb-space-xs); }
 .me b { color: var(--qb-color-ink); font-weight: 600; }

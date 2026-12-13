@@ -243,6 +243,7 @@ const Hwpx = (() => {
       if (seg.box) { out.push({ box: [{ align: 'CENTER', runs: [{ t: '< 보 기 >' }] }, ...seg.items.map(ln => ({ align: 'CHOICE', runs: lineRuns(ln, fk) }))] }); return; }
       const runs = lineRuns(seg.ln, fk);
       if (i === 0 && opts.num != null) runs.unshift({ t: opts.num + '. ', num: true });
+      if (i === 0 && opts.pts) runs.push({ t: ` [${opts.pts}점]` });   // 배점 표시(시험지 만들기)
       // 그림만 있는 줄은 가운데로
       const onlyImg = runs.length && runs.every(r => r.img != null || (r.t != null && !r.t.trim()));
       out.push(onlyImg ? { align: 'CENTER', runs: runs.filter(r => r.img != null) } : { runs });

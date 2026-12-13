@@ -182,13 +182,13 @@ function drawNav(k) {
   let g = null, h = '';
   for (const [key, grp, name] of NAV) {
     if (grp !== g) { if (grp) h += `<h6>${esc(grp)}</h6>`; g = grp; }
-    const badge = key === 'review' && NAV_BADGE.review ? `<span class="n">${NAV_BADGE.review}</span>` : key === 'paper' && PAPER.items.length ? `<span class="n">${PAPER.items.length}</span>` : '';
+    const badge = key === 'review' && (NAV_BADGE.review || NAV_BADGE.shared) ? `${NAV_BADGE.shared ? `<span class="n sh" title="공통 검수">공통 ${NAV_BADGE.shared}</span>` : ''}${NAV_BADGE.review ? `<span class="n"${NAV_BADGE.shared ? ' style="margin-left:6px"' : ''}>${NAV_BADGE.review}</span>` : ''}` : key === 'paper' && PAPER.items.length ? `<span class="n">${PAPER.items.length}</span>` : '';
     h += `<a href="#${key}" class="${key === k ? 'on' : ''}">${esc(name)}${badge}</a>`;
   }
   $('#navl').innerHTML = h;
 }
-const NAV_BADGE = { review: 0 };
-async function refreshBadge() { const r = await sb.from('bank_questions').select('id', { count: 'exact', head: true }).eq('status', 'draft'); if (!r.error) { NAV_BADGE.review = r.count || 0; drawNav(curKey()); } }
+const NAV_BADGE = { review: 0, shared: 0 };
+async function refreshBadge() { const [r, sh] = await Promise.all([sb.from('bank_questions').select('id', { count: 'exact', head: true }).eq('status', 'draft'), sb.from('bank_questions').select('id', { count: 'exact', head: true }).not('shared', 'is', null)]); if (!sh.error) NAV_BADGE.shared = sh.count || 0; if (!r.error) { NAV_BADGE.review = r.count || 0; drawNav(curKey()); } }
 const curKey = () => (location.hash.slice(1).split('/')[0] || 'home');
 function route() {
   if (!ME) return;
