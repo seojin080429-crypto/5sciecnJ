@@ -224,3 +224,32 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .wtab .x { border: 0; background: none; color: inherit; font-size: 15px; cursor: pointer; opacity: .6; padding: 0 4px; }
 .wtab .x:hover { opacity: 1; }
 .wadd { margin: 0 0 4px 4px; width: 30px; height: 30px; flex: none; border-radius: 8px; border: 1px solid var(--qb-color-hairline); background: var(--qb-color-surface); color: var(--qb-color-ink); font-size: 18px; cursor: pointer; }
+
+/* 시험지 만들기 단계 (views3.js) */
+.pwstep .pwdot { border: 1px solid var(--qb-color-hairline); background: var(--qb-color-surface); color: var(--qb-color-ink-muted); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: var(--qb-text-body-sm); cursor: pointer; }
+.pwstep .pwdot.on { color: var(--qb-color-primary); border-color: var(--qb-color-primary); }
+.pwstep .pwdot.cur { background: var(--qb-color-primary); border-color: var(--qb-color-primary); color: #fff; font-weight: 600; }
+.pwstep .pwline { width: 64px; height: 2px; background: var(--qb-color-hairline); }
+.pwstep .pwline.on { background: var(--qb-color-primary); }
+.pwgrid { display: grid; grid-template-columns: 300px 1fr; gap: var(--qb-space-md); align-items: start; }
+.pwgrid.r { grid-template-columns: minmax(340px, 420px) 1fr; }
+.pwside { position: sticky; top: 0; max-height: calc(100vh - 40px); overflow: auto; }
+.pwside h4 { margin: 14px 0 6px; font-size: var(--qb-text-body-sm); }
+.pwlist { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; margin-top: 6px; padding-right: 4px; }
+.pwnext { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 16px; }
+.pwc .body { max-height: 260px; }
+.pwforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pwform { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px; border: 1px solid var(--qb-color-hairline); border-radius: var(--qb-radius-lg); cursor: pointer; text-align: center; background: var(--qb-color-surface); }
+.pwform input { position: absolute; opacity: 0; pointer-events: none; }
+.pwform.on { border-color: var(--qb-color-primary); box-shadow: 0 0 0 2px var(--qb-color-primary-soft); }
+.pwform small { font-size: var(--qb-text-caption); }
+.pwthumb { width: 64px; height: 88px; background: #fff; border: 1px solid #ccc; border-radius: 3px; padding: 6px 5px; display: flex; flex-direction: column; gap: 3px; }
+.pwthumb.a3 { width: 76px; height: 104px; }
+.pwthumb i { display: block; height: 3px; background: #c8c8c8; border-radius: 2px; }
+.pwthumb i.t { height: 5px; background: #888; width: 70%; align-self: center; }
+.pwthumb i.h { height: 2px; background: #333; }
+.pwthumb i.s { width: 60%; }
+.pwthumb i.n { height: 10px; border: 1px solid #aaa; background: none; }
+.pwthumb .c2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; flex: 1; }
+.pwthumb .c2 span { display: flex; flex-direction: column; gap: 3px; }
+@media (max-width: 1100px) { .pwgrid, .pwgrid.r { grid-template-columns: 1fr; } .pwside { position: static; max-height: none; } }

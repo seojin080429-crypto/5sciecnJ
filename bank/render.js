@@ -56,6 +56,16 @@ function miroHead(o, nMc, nSa) {
   const body = [{ box: [{ align: 'PLAIN', runs: [{ t: '※ 시험 시 유의 사항', cp: 14 }] }, ...notice.map(t => ({ align: 'NOTE', runs: [{ t: '○ ' + t, cp: 13 }] }))] }, { runs: [] }];
   return { head, body };
 }
+/* 문제 아래 작은 줄: 문제 코드 · 출처 · 난이도 (시험지 만들기 '포함할 항목') */
+const DIFF_TXT = ['', '쉬움', '조금 쉬움', '보통', '조금 어려움', '어려움'];
+function qMeta(q, o) {
+  const L = [];
+  if (o.codes !== false && q.code) L.push(q.code);
+  if (o.showSrc) { const s = [q.year, q.school, q.source, q.book_page ? q.book_page + '쪽' : '', q.source_q ? q.source_q + '번' : ''].filter(Boolean).join(' '); if (s) L.push(s); }
+  if (o.showDiff && q.difficulty) L.push('난이도 ' + (DIFF_TXT[q.difficulty] || q.difficulty));
+  return L.length ? L.join(' · ') : null;
+}
+const todayTxt = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
 async function buildHwpx(qs, opts = {}) {
   const images = {}, paras = [], QR = [];   // QR = 문제마다 [첫 문단, 끝 문단] (paras 번호)
   // 양식: miro(A3) · miro4(같은 모양 A4) · plain(예전 간단)
@@ -64,8 +74,8 @@ async function buildHwpx(qs, opts = {}) {
   let head = null;
   if (miro) {
     const nSa = qs.filter(q => (q.kind || (q.typed?.choices?.length ? 'mc' : 'sa')) !== 'mc').length;
-    const m = miroHead(opts, qs.length - nSa, nSa); head = m.head; paras.push(...m.body);
-  } else if (opts.title) { paras.push({ align: 'CENTER', runs: [{ t: opts.title, title: true }] }); if (opts.sub) paras.push({ align: 'CENTER', runs: [{ t: opts.sub, code: true }] }); paras.push({ runs: [] }); }
+    const m = miroHead(opts.showDate ? { ...opts, sub: `${opts.sub || opts.title || ''}   (출제일 ${todayTxt()})` } : opts, qs.length - nSa, nSa); head = m.head; paras.push(...m.body);
+  } else if (opts.title) { paras.push({ align: 'CENTER', runs: [{ t: opts.title, title: true }] }); if (opts.showDate) paras.push({ align: 'RIGHT', runs: [{ t: '출제일 ' + todayTxt(), code: true }] }); if (opts.sub) paras.push({ align: 'CENTER', runs: [{ t: opts.sub, code: true }] }); paras.push({ runs: [] }); }
   for (let i = 0; i < (opts.solOnly ? 0 : qs.length); i++) {
     const q = qs[i], t = q.typed || { stem: '', choices: [] }, key = `q${i}`;
     for (let k = 0; k < (t.figs || []).length; k++) { const u = figUrl(t.figs[k]); if (!u) continue; const fb = await figBytes(u); if (fb) images[`${key}f${k + 1}`] = fb; }
@@ -73,9 +83,17 @@ async function buildHwpx(qs, opts = {}) {
     // 타이핑이 없는 문제(예전 자르기 문제)는 원본 그림을 통째로 넣어요
     const qStart = paras.length; QR.push([qStart]);
     if (!q.typed && q.img) { const fb = await figBytes(q.img); if (fb) { images[`${key}img`] = fb; const w = Math.min(figMax, q.w_mm || 80); paras.push({ runs: [{ t: (opts.startNo || 1) + i + '. ', b: true }] }, { runs: [{ img: `${key}img`, w_mm: w, h_mm: (q.h_mm || 40) * w / (q.w_mm || 80) }] }); } }
-    else paras.push(...Hwpx.questionParas(t, { num: opts.noNum ? null : (opts.startNo || 1) + i, code: opts.codes === false ? null : q.code, withAnswer: !!opts.withAnswer, figKey, colChars, pts: opts.showPts && opts.points ? opts.points[q.id] || null : null }));
+    else paras.push(...Hwpx.questionParas(t, { num: opts.noNum ? null : (opts.startNo || 1) + i, code: qMeta(q, opts), withAnswer: !!opts.withAnswer, figKey, colChars, pts: opts.showPts && opts.points ? opts.points[q.id] || null : null }));
     for (let k = qStart; k < paras.length - 1; k++) paras[k] = { ...paras[k], keep: true }; QR[QR.length - 1].push(paras.length - 1);   // 한 문제는 한 단에 같이(마지막 문단 빼고 '다음 문단과 함께')
     for (let g = 0; g < (miro ? (a4 ? 2 : 3) : 1); g++) paras.push({ runs: [] });   // 양식은 문제 사이를 넉넉히
+  }
+  if (opts.quick && !opts.solOnly && qs.length) {   // 빠른 정답: 번호·정답 표
+    paras.push({ pageBreak: true, align: 'CENTER', runs: [{ t: '빠른 정답', title: true }] }, { runs: [] });
+    const per = 5, rows = [];
+    for (let i = 0; i < qs.length; i += per) rows.push(Array.from({ length: per }, (_, j) => { const q = qs[i + j]; if (!q) return { paras: [{}], h: 900 };
+      const a = String(q.answer || q.typed?.answer || '').split('|').map(x => /^[1-7]$/.test(x.trim()) ? CIRC[+x.trim() - 1] : x).join(', ');
+      return { paras: [{ align: 'CENTER', runs: [{ t: `${(opts.startNo || 1) + i + j}. `, b: true }, { t: a || '-' }] }], h: 900 }; }));
+    paras.push({ full: (bw, cw) => [{ grid: { widths: Array(per).fill(Math.floor((cw - 200) / per)), bf: 3, pad: [100, 80], rows } }] }, { runs: [] });
   }
   if (opts.answerSheet || opts.solOnly) {
     paras.push({ pageBreak: !opts.solOnly, align: 'CENTER', runs: [{ t: '정답과 해설', title: true }] }, { runs: [] });
