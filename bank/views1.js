@@ -1,16 +1,59 @@
 // 화면 1: 홈 · PDF로 문제 올리기 · 확인 기다리는 문제 · 문제 확인/고치기 · 기존 한글 문제 옮기기
 'use strict';
-const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by';
+const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by, dup, dup_ok';
 const catTag = c => `<span class="tag ${esc(c)}">${esc(CAT[c] || c)}</span>`;
 const revTag = r => r?.pending ? `<span class="tag" title="${esc(r.pending.error || '')}">${(r.pending.tries || 0) >= 3 ? '타이핑 실패 · 다시 타이핑' : '타이핑 기다림'}</span>` : !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
 
 /* ---------- 저장 공통 ---------- */
 /* 문제 저장: 새 문제면 insert(코드는 서버가 붙임), done이면 한글 파일도 만들어 저장 */
+/* ---------- 중복 문제 검사 (정서진 12-13) ----------
+   본문+선지 글자에서 한글·영문·숫자만 남겨 3글자 조각으로 나누고, 겹치는 비율(Dice)이 85% 넘으면 '중복 의심'.
+   변형 문제(원본-변형, 같은 원본의 변형끼리)는 일부러 비슷하니 빼요. 글자가 너무 적은 문제(그림만 있는 문제)도 빼요. */
+const DUP_MIN = 0.85, DUP_LEN = 25;
+const dupNorm = t => String(t || '').toLowerCase().replace(/\[\[그림\d+\]\]/g, '').replace(/[^0-9a-z가-힣]/g, '').slice(0, 1500);
+function dupRow(q) { const n = dupNorm(q.body_text), g = new Set(); for (let i = 0; i + 3 <= n.length; i++) g.add(n.slice(i, i + 3)); return { id: q.id, code: q.code, origin_id: q.origin_id || null, dup_ok: !!q.dup_ok, dup: q.dup || null, n, g }; }
+const dupRelated = (a, b) => a.id === b.id || a.origin_id === b.id || b.origin_id === a.id || (!!a.origin_id && a.origin_id === b.origin_id);
+function dupSim(a, b) { if (!a.g.size || !b.g.size) return 0; const r = Math.min(a.n.length, b.n.length) / Math.max(a.n.length, b.n.length); if (r < 0.6) return 0;
+  const [x, y] = a.g.size < b.g.size ? [a.g, b.g] : [b.g, a.g]; let c = 0; for (const k of x) if (y.has(k)) c++; return 2 * c / (a.g.size + b.g.size); }
+function dupFind(me, rows) { if (me.n.length < DUP_LEN) return null; const out = [];
+  for (const o of rows) { if (o.n.length < DUP_LEN || dupRelated(me, o)) continue; const s = dupSim(me, o); if (s >= DUP_MIN) out.push({ id: o.id, code: o.code, sim: Math.round(s * 100) }); }
+  return out.length ? out.sort((a, b) => b.sim - a.sim).slice(0, 5) : null; }
+let DUP_IDX = null;
+async function dupIndex(force) {
+  if (DUP_IDX && !force && Date.now() - DUP_IDX.at < 10 * 60e3) return DUP_IDX;
+  const L = await fetchAll(() => sb.from('bank_questions').select('id, code, origin_id, body_text, dup, dup_ok').order('created_at'));
+  DUP_IDX = { at: Date.now(), rows: L.map(dupRow) }; return DUP_IDX;
+}
+/* 저장할 때 이 문제 하나를 검사해서 dup 칸에 적어요(실패해도 저장은 그대로) */
+async function dupCheckOne(q) {
+  try { const idx = await dupIndex(); const me = dupRow(q); idx.rows = idx.rows.filter(x => x.id !== q.id); idx.rows.push(me);
+    const d = q.dup_ok ? null : dupFind(me, idx.rows);
+    if (JSON.stringify(d) !== JSON.stringify(q.dup || null)) { const u = await sb.from('bank_questions').update({ dup: d }).eq('id', q.id); if (!u.error) q.dup = d; }
+  } catch (e) { console.warn('중복 검사 실패', e); }
+  return q;
+}
+/* 전체 검사: 조각 일부를 뽑아 후보끼리만 비교해요(문제가 많아도 빨라요) */
+async function dupScanAll(onStep = () => {}) {
+  const idx = await dupIndex(true), rows = idx.rows.filter(r => r.n.length >= DUP_LEN), by = new Map();
+  const pick = k => { let h = 0; for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) | 0; return (h & 7) === 0; };
+  rows.forEach((r, i) => { for (const k of r.g) if (pick(k)) { if (!by.has(k)) by.set(k, []); by.get(k).push(i); } });
+  let changed = 0, found = 0;
+  for (let i = 0; i < rows.length; i++) { const me = rows[i]; if (i % 200 === 0) { onStep(`${i}/${rows.length}`); await new Promise(r => setTimeout(r)); }
+    const cnt = new Map(); for (const k of me.g) { const L = by.get(k); if (L && L.length < 400) for (const j of L) if (j !== i) cnt.set(j, (cnt.get(j) || 0) + 1); }
+    const cand = [...cnt].filter(([, c]) => c >= 3).map(([j]) => rows[j]);
+    const d = me.dup_ok ? null : dupFind(me, cand); if (d) found++;
+    if (JSON.stringify(d) !== JSON.stringify(me.dup || null)) { const u = await sb.from('bank_questions').update({ dup: d }).eq('id', me.id); if (!u.error) { me.dup = d; changed++; } }
+  }
+  return { total: rows.length, found, changed };
+}
+const dupTag = q => q && q.dup?.length && !q.dup_ok ? `<span class="tag red" title="이미 있는 문제와 거의 같아요: ${esc(q.dup.map(d => `${d.code} ${d.sim}%`).join(', '))}">중복 의심</span>` : '';
+
 async function saveQuestion(row, { done = false, id = null } = {}) {
   if (row.typed) row.body_text = [row.typed.stem, ...(row.typed.choices || [])].join(' ').replace(/\[\[그림\d+\]\]/g, ' ').replace(/\s+/g, ' ').slice(0, 4000);
   const r = id ? await sb.from('bank_questions').update(row).eq('id', id).select('*').single() : await sb.from('bank_questions').insert(row).select('*').single();
   if (r.error) throw r.error;
   const q = r.data;
+  if (row.body_text != null) await dupCheckOne(q);
   if (done) await writeHwpx(q);
   return q;
 }
@@ -138,7 +181,7 @@ VIEWS.home = async main => {
       <table class="tbl" style="margin-top:8px"><tbody>${(recent.data || []).map(q => qRow(q)).join('') || '<tr><td class="empty">아직 문제가 없어요.</td></tr>'}</tbody></table></div></div>`;
   main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#q/' + tr.dataset.id);
 };
-const qRow = q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''} ${revTag(q.review)}</td><td>${esc(q.subject || '')}</td><td class="dim">${esc(unitsText(q))}</td><td class="dim">${esc(q.source || '')}${q.source_q ? ` ${q.source_q}번` : ''}</td><td class="dim">${fmtDate(q.created_at)}</td></tr>`;
+const qRow = q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''} ${revTag(q.review)} ${dupTag(q)}</td><td>${esc(q.subject || '')}</td><td class="dim">${esc(unitsText(q))}</td><td class="dim">${esc(q.source || '')}${q.source_q ? ` ${q.source_q}번` : ''}</td><td class="dim">${fmtDate(q.created_at)}</td></tr>`;
 
 /* ---------- PDF로 문제 올리기 ---------- */
 /* PDF 작업 목록: 작업마다 {id, title, items, running}. 여러 작업이 뒤에서 함께 돌고, AI는 모든 작업을 합쳐 동시에 2문제까지 해요. */
@@ -373,7 +416,7 @@ function newJob(title, list) {
   const job = { id: ++JOB_SEQ, title, running: true, items: list.map(n => ({ n, st: 'wait', msg: '기다리는 중' })) };
   JOBS.push(job); JOB_OPEN.clear(); JOB_OPEN.add(job.id); drawJob(); return job;
 }
-const doneMsg = (q, r) => `${q.code} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
+const doneMsg = (q, r) => `${q.code}${q.dup?.length && !q.dup_ok ? ` · 중복 의심(${q.dup[0].code})` : ''} · ${r.review.level === 'red' ? '빨강 확인 필요' : r.review.level === 'yellow' ? '노랑 확인' : r.review.level === 'ok' ? '검수 통과' : '검수 못 함'}`;
 /* 실패한 문제만 다시(12-13: Codex 승인 설정 때문에 실패한 문제들) */
 function jobRetry(id) { const j = JOBS.find(x => x.id === id); if (!j || j.running) return;
   const L = j.items.filter(x => x.st === 'err' && x.id); if (!L.length) return;
@@ -558,6 +601,7 @@ VIEWS.q = async (main, [id]) => {
     <div class="bar" style="margin-bottom:12px"><a class="btn sm" href="#${q.status === 'draft' ? 'review' : 'search'}">← 목록</a><span class="qcode" style="font-size:var(--qb-text-title)">${esc(q.code || '')}</span>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : '<span class="tag ok">확인 끝</span>'} ${revTag(rv)}
       ${origin ? `<span class="dim cap">원본 <a href="#q/${origin.id}" class="qcode">${esc(origin.code)}</a></span>` : ''}${(variants.data || []).length ? `<span class="dim cap">변형 ${(variants.data || []).map(v => `<a href="#q/${v.id}" class="qcode">${esc(v.code)}</a>`).join(' ')}</span>` : ''}
       <span class="sp"></span>${q.category !== 'variant' ? `<button class="btn sm" id="mkvar">변형 만들기</button>` : ''}<button class="btn sm" id="dl">문제 한글 파일</button><button class="btn sm" id="dls">해설 한글 파일</button>${isAdmin() ? '<button class="btn sm danger" id="del">삭제</button>' : ''}</div>
+    ${q.dup?.length && !q.dup_ok ? `<div class="card" id="dupbox" style="padding:12px 16px;margin-bottom:12px;border-color:var(--qb-color-red)"><div class="bar"><b>중복 의심</b><span class="dim cap">이미 있는 문제와 거의 같아요:</span>${q.dup.map(d => `<a href="#q/${esc(d.id)}" class="qcode">${esc(d.code)}</a> <span class="dim cap">${d.sim}% 같음</span>`).join(' ')}<span class="sp"></span><button type="button" class="btn sm" id="dupok" title="다른 문제가 맞으면 눌러요. 다시 검사해도 표시하지 않아요">중복 아님</button>${isAdmin() ? '<button type="button" class="btn sm danger" id="dupdel">이 문제 지우기</button>' : ''}</div></div>` : ''}
     <div class="split">
       <div class="pane"><div class="card" style="padding:16px"><div class="bar"><h3 style="margin:0">${q.img && q.source_q ? '원본' : origin ? '원본 문제(변형 전)' : '미리보기'}</h3><span class="sp"></span><div class="seg" id="lv"><button class="on" data-v="orig">원본</button><button data-v="html">타이핑</button><button data-v="hwp">한글 모양</button></div></div>
         <div id="left" style="margin-top:12px"></div></div>
@@ -673,6 +717,8 @@ VIEWS.q = async (main, [id]) => {
     } catch (err) { msg.className = 'msg bad'; msg.textContent = '저장하지 못했어요: ' + (err.message || err); } });
   $('#dl').onclick = async () => { if (await saveFile(`${q.code || '문제'}.hwpx`, await buildProblemHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
   $('#dls').onclick = async () => { if (await saveFile(`${q.code || '문제'}_해설.hwpx`, await buildSolHwpx({ ...q, typed: readForm() }))) toast('저장했어요.'); };
+  $('#dupok')?.addEventListener('click', async () => { const u = await sb.from('bank_questions').update({ dup: null, dup_ok: true }).eq('id', q.id); if (u.error) return toast(u.error.message, 5000); q.dup = null; q.dup_ok = true; $('#dupbox')?.remove(); if (DUP_IDX) DUP_IDX.rows = DUP_IDX.rows.map(x => x.id === q.id ? { ...x, dup_ok: true, dup: null } : x); toast('중복 아님으로 표시했어요.'); });
+  $('#dupdel')?.addEventListener('click', () => $('#del')?.click());
   $('#del')?.addEventListener('click', async () => { if (!await dialog({ title: '문제 삭제', text: `${q.code} 문제를 지울까요? 한글 파일도 같이 지워져요(Drive 파일은 그대로 남아요).`, ok: '삭제', danger: true })) return;
     const d = await sb.from('bank_questions').delete().eq('id', q.id); if (d.error) return toast(d.error.message, 5000); toast('지웠어요.'); location.hash = '#search'; });
   $('#mkvar')?.addEventListener('click', () => makeVariant(q));
