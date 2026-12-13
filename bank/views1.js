@@ -81,13 +81,17 @@ async function rewriteAfterRecode(ids) {
 }
 
 /* ---------- Drive 동기화 (선생님 PC) ---------- */
-/* Drive 폴더: 한글 파일과 그림을 나눠요(정서진 12-11). 5CIENCE 문제은행/한글|그림/<구분>/<과목> */
-const drivePath = (kind, q, sub) => ['5CIENCE 문제은행', kind, ...(sub ? [sub] : []), CAT_DIR[q.category] || '사설', q.subject || '과목 없음'];
+/* Drive 폴더(정서진 12-13): 'DB 파일/문제 DB/<과목>/한글'에 문제(<코드>.hwpx)와 해설(<코드>_해설.hwpx)을 나란히, 원본 그림(JPG)은 '…/<과목>/그림'.
+   시험지는 'DB 파일/시험지 DB/<과목>/한글/<시험지 이름>.hwpx'. 파일 종류(한글·그림)별로 한 번 더 나눠요. 구분(자체·사설·변형)은 문제 코드(T·P·V)로 알 수 있어요. */
+const DRIVE_ROOT = 'DB 파일';
+const drivePath = (kind, q) => [DRIVE_ROOT, '문제 DB', q.subject || '과목 없음', kind === '그림' ? '그림' : '한글'];
+const paperPath = p => [DRIVE_ROOT, '시험지 DB', p.subject || '과목 없음', '한글'];
 /* 예전(0.2.6까지) '5CIENCE 문제은행/<구분>/<과목>'에 올린 파일을 새 폴더로 한 번 옮겨요 */
 const LAYOUT_KEY = '5cience-bank-drive-layout';
 /* 0.2.11: 이미 올린 문제도 문제 파일·해설 파일로 나눠 다시 만들어요(한글/문제, 한글/해설). 그림은 그림 폴더로 옮겨요. 0.2.24: 〈보기〉 테두리 상자 모양으로 한 번 더 다시 만들어요. */
+/* 0.2.38: 'DB 파일/문제 DB/<과목>'으로 한 번 더 옮겨요(파일을 다시 만들며 옮겨서 예전 폴더는 비어요) */
 async function driveRelayout() {
-  if (localStorage.getItem(LAYOUT_KEY) === '4') return;
+  if (localStorage.getItem(LAYOUT_KEY) === '5') return;
   const L = await sb.from('bank_files').select('question_id, drive_file_id, sol_drive_file_id, img_file_id, sol_file_id').not('drive_file_id', 'is', null).limit(5000);
   if (L.error) return;
   let bad = 0;
@@ -95,13 +99,27 @@ async function driveRelayout() {
     const r = await sb.from('bank_questions').select('*').eq('id', f.question_id).maybeSingle(); const q = r.data; if (!q?.code) continue;
     try {
       const prob = b64.fromBytes(await buildProblemHwpx(q)), sol = b64.fromBytes(await buildSolHwpx(q));
-      const fid = await invoke('drive_put', { jwt: await jwt(), path: drivePath('한글', q, '문제'), name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: prob, fileId: f.drive_file_id });
-      const sfid = await invoke('drive_put', { jwt: await jwt(), path: drivePath('한글', q, '해설'), name: `${q.code}_해설.hwpx`, mime: 'application/hwp+zip', data: sol, fileId: f.sol_drive_file_id || null });
+      const fid = await invoke('drive_put', { jwt: await jwt(), path: drivePath('한글', q), name: `${q.code}.hwpx`, mime: 'application/hwp+zip', data: prob, fileId: f.drive_file_id });
+      const sfid = await invoke('drive_put', { jwt: await jwt(), path: drivePath('한글', q), name: `${q.code}_해설.hwpx`, mime: 'application/hwp+zip', data: sol, fileId: f.sol_drive_file_id || null });
       for (const col of ['img_file_id', 'sol_file_id']) if (f[col]) await invoke('drive_move', { jwt: await jwt(), path: drivePath('그림', q), fileId: f[col] });
       await sb.from('bank_files').update({ drive_file_id: fid, sol_drive_file_id: sfid }).eq('question_id', q.id);
     } catch (e) { bad++; console.warn('Drive 다시 만들기 실패', q.code, e); }
   }
-  if (!bad) localStorage.setItem(LAYOUT_KEY, '4');
+  if (!bad) localStorage.setItem(LAYOUT_KEY, '5');
+}
+/* 시험지(출제한 문제지)를 'DB 파일/시험지 DB/<과목>/<이름>.hwpx'로 올려요. 다른 PC에서 출제한 것도 선생님 PC가 만들어 올려요 */
+async function drivePapers() {
+  const L = await sb.from('bank_papers').select('*').is('drive_synced_at', null).limit(20);
+  if (L.error) return;
+  for (const p of L.data) {
+    try {
+      const qs = await pwFull(p.items || []); if (!qs.length) continue;
+      const bytes = await buildHwpx(qs, pwOptsOf(p.title, p.opts || {}, p.points || {}));
+      const name = `${String(p.title).replace(/[\\/:*?"<>|]/g, ' ').trim() || '시험지'}.hwpx`;
+      const fid = await invoke('drive_put', { jwt: await jwt(), path: paperPath(p), name, mime: 'application/hwp+zip', data: b64.fromBytes(bytes), fileId: p.drive_file_id || null });
+      await sb.from('bank_papers').update({ drive_file_id: fid, drive_synced_at: new Date().toISOString() }).eq('id', p.id).eq('updated_at', p.updated_at);
+    } catch (e) { console.warn('시험지 Drive 올리기 실패', p.title, e); }
+  }
 }
 let SYNCING = false, SYNC_AGAIN = false;
 async function driveSyncQuiet() {
@@ -112,6 +130,7 @@ async function driveSyncQuiet() {
     const st = await invoke('drive_status', { jwt: await jwt() }).catch(() => null);
     if (!st || !st.connected) return;
     await driveRelayout().catch(e => console.warn(e));
+    await drivePapers().catch(e => console.warn('시험지 올리기 실패', e));
     const todo = await sb.from('bank_files').select('question_id, drive_file_id, sol_drive_file_id, img_file_id, sol_file_id').is('drive_synced_at', null).limit(200);
     if (todo.error || !todo.data.length) return;
     const ids = todo.data.map(x => x.question_id);
@@ -120,7 +139,7 @@ async function driveSyncQuiet() {
     for (const f of todo.data) {
       const q = byId.get(f.question_id); if (!q?.code) continue;
       const one = await sb.from('bank_files').select('hwpx, updated_at').eq('question_id', q.id).single(); if (one.error || !one.data.hwpx) continue;
-      const path = drivePath('한글', q, '문제'), spath = drivePath('한글', q, '해설'), ipath = drivePath('그림', q);
+      const path = drivePath('한글', q), spath = drivePath('한글', q), ipath = drivePath('그림', q);
       try {
         const full = await sb.from('bank_questions').select('*').eq('id', q.id).single();
         const sol = full.data ? b64.fromBytes(await buildSolHwpx(full.data)) : null;
