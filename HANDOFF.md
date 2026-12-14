@@ -11,6 +11,9 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 자료 종류 '사설 문제집' (v0.1.90, Claude 2026-12-14)
+- index.html MAT_CATS에 추가만 함. materials.category는 자유 text라 DB 변경 없음. 문제은행(bank/)의 own/private/variant 분류는 별개라 건드리지 않음.
+
 ## 상담일지·학생 인적사항 (v0.1.89, DB 066, Claude 2026-12-14)
 - student_consultations에 target(student/parent/both)·method(meet/phone/message/online)·topic·counselor(트리거가 로그인한 사람 이름)·follow_up·follow_on·follow_done·updated_at 추가. 예전 기록은 칸이 빈 채로 보임. 권한은 028 그대로(관리자만).
 - student_info(student_id PK): megastudy_id, other_ids, birthday, gender, track, electives, goal, other_academy, siblings, referral, parent2_name/relation/phone, health, note. 관리자 전용 RLS(아이디·건강 정보라 조교 제외). index.html INFO_F 목록 하나로 입력칸·표시·내보내기를 만듦(항목 추가 시 INFO_F + SQL 칸 + backup.mjs).

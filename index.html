@@ -2074,7 +2074,7 @@ const matUnits = x => (Array.isArray(x?.units) && x.units.length ? x.units : [x?
 const stripExt = n => String(n || '').replace(/\.(hwp|hwpx|pdf|docx?|xlsx?|pptx?|zip|png|jpe?g)$/i, '');
 
 /* ===== 자료실 (구글 드라이브 링크) ===== */
-const MAT_CATS = ['주간지', '숙제', '수업 자료', '시험지', '해설', '양식', '기타'];
+const MAT_CATS = ['주간지', '숙제', '수업 자료', '사설 문제집', '시험지', '해설', '양식', '기타'];
 const MAT_WEEKLY = '주간지';
 const MAT_ETC = '기타';   /* 이 종류는 과목·단원을 적지 않아요 */ /* 이 종류는 과목·단원 대신 수업(반)·주차로 나눠요 */
 const clsIdx = id => { const i = CLASSES.findIndex(c => c.id === id); return i < 0 ? 999 : i; };
