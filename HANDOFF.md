@@ -11,6 +11,12 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 상담일지·학생 인적사항 (v0.1.89, DB 066, Claude 2026-12-14)
+- student_consultations에 target(student/parent/both)·method(meet/phone/message/online)·topic·counselor(트리거가 로그인한 사람 이름)·follow_up·follow_on·follow_done·updated_at 추가. 예전 기록은 칸이 빈 채로 보임. 권한은 028 그대로(관리자만).
+- student_info(student_id PK): megastudy_id, other_ids, birthday, gender, track, electives, goal, other_academy, siblings, referral, parent2_name/relation/phone, health, note. 관리자 전용 RLS(아이디·건강 정보라 조교 제외). index.html INFO_F 목록 하나로 입력칸·표시·내보내기를 만듦(항목 추가 시 INFO_F + SQL 칸 + backup.mjs).
+- 화면: 새 메뉴 #consults(consultsView), 공용 consultModal·consultCard·consultActions·studentInfoModal. 프로필에 '인적사항'·'상담일지' 섹션, 명부 수정 폼 '인적사항' 펼침. has066()로 DB 반영 전에는 예전 방식으로 보임.
+- 검증: 로컬 Postgres 16에 028 상담 표 + 066 두 번 적용(트리거·제약), 가짜 데이터 Playwright(tools/tutorial-video mock, 관리자, 라이트·다크). 조교 계정·운영 데이터 확인은 남음.
+
 ## 진짜 반 테스트 데이터 정리 (DB 064·065, Claude 2026-12-13)
 - 064 = 반별 기록 수 조사(읽기만, 배포 로그 알림). 065 = '테스트학생###' 240명, bc-ts의 직원·예시 이름 학생(홍길동·직원 이름), 진짜 반 수업 기록, 'test' 클리닉, 회차 없는 '테스트1' 시험지, 그 학생들 문자 기록 삭제. 연습 반(practice-*)·5eed 데이터와 목동(md-ch·md-cr) 실명 학생은 남김.
 - 지운 행 전부 ops.cleanup_backup_20261213(tbl, row jsonb)에 있음. Railway 볼륨 백업 before-test-data-cleanup-2026-12-13.

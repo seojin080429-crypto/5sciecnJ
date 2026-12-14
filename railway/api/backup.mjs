@@ -130,11 +130,16 @@ export async function buildSheets(db) {
   const bn = await q(db, `select n.student_id, n.title, n.items, n.created_at, n.opened_at, n.token, r.class_id from public.bank_notes n left join public.rounds r on r.id = n.round_id order by n.created_at`);
   if (bn) add('오답노트', [['만든 날', '지점', '반', '이름', '제목', '문제 수', '열어 본 시각', '링크'], ...bn.map(x => [kst(x.created_at).slice(0, 10), br(x.class_id), x.class_id ? cn(x.class_id) : '', sn(x.student_id), x.title || '', (x.items || []).length, kstText(x.opened_at).slice(0, 16), PUBLIC_BASE + '?n=' + x.token])], [11, 10, 16, 10, 24, 8, 17, 50]); else skipped.push('오답노트');
 
-  const cs = await q(db, `select class_id, student_id, to_char(day,'YYYY-MM-DD') as d, content from public.student_consultations order by day, created_at`);
+  const cs = await q(db, `select *, to_char(day,'YYYY-MM-DD') as d, to_char(follow_on,'YYYY-MM-DD') as fo from public.student_consultations order by day, created_at`);
+  const CT = { student: '학생', parent: '학부모', both: '학생·학부모' }, CM = { meet: '대면', phone: '전화', message: '문자·카톡', online: '온라인' };
   const ev = await q(db, `select student_id, to_char(day,'YYYY-MM-DD') as d, kind, content, by_name from public.student_events order by day, created_at`);
   const EV = { join: '등록', status: '상태', school: '학교·학년', class_in: '반 들어감', class_out: '반 빠짐', note: '메모' };
   if (ev) add('학생 이력', [['날짜', '이름', '학교', '종류', '내용', '남긴 사람'], ...ev.map(x => [x.d, sn(x.student_id), ss(x.student_id), EV[x.kind] || x.kind, x.content || '', x.by_name || ''])], [11, 10, 12, 10, 50, 10]); else skipped.push('학생 이력');
-  if (cs) add('상담 기록', [['날짜', '지점', '반', '이름', '학교', '내용'], ...cs.map(x => [x.d, br(x.class_id), cn(x.class_id), sn(x.student_id), ss(x.student_id), x.content || ''])], [11, 10, 16, 10, 12, 60]); else skipped.push('상담 기록');
+  if (cs) add('상담 기록', [['날짜', '지점', '반', '이름', '학교', '대상', '방법', '주제', '내용', '후속 조치', '후속 날짜', '후속 끝냄', '상담한 사람'], ...cs.map(x => [x.d, br(x.class_id), cn(x.class_id), sn(x.student_id), ss(x.student_id), CT[x.target] || '', CM[x.method] || '', x.topic || '', x.content || '', x.follow_up || '', x.fo || '', x.fo || x.follow_up ? (x.follow_done ? 'O' : '') : '', x.counselor || ''])], [11, 10, 16, 10, 12, 9, 9, 12, 60, 30, 11, 8, 10]); else skipped.push('상담 기록');
+  const si = await q(db, `select i.*, to_char(i.birthday,'YYYY-MM-DD') as bd from public.student_info i`);
+  if (si && si.length) add('인적사항', [['이름', '학교', '메가스터디 아이디', '다른 인강·사이트 아이디', '생년월일', '성별', '계열', '선택과목·희망 과목', '목표', '다른 학원·과외', '형제·자매', '등록 경로', '두 번째 보호자', '관계', '번호', '건강·주의사항', '관리자 메모'],
+    ...si.map(x => [sn(x.student_id), ss(x.student_id), x.megastudy_id || '', x.other_ids || '', x.bd || '', x.gender || '', x.track || '', x.electives || '', x.goal || '', x.other_academy || '', x.siblings || '', x.referral || '', x.parent2_name || '', x.parent2_relation || '', fmtPhone(x.parent2_phone), x.health || '', x.note || ''])], [10, 12, 16, 24, 11, 5, 7, 18, 18, 18, 16, 16, 10, 7, 14, 24, 30]);
+  else if (!si) skipped.push('인적사항');
 
   return { sheets, skipped };
 }
