@@ -11,6 +11,9 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 자료 등록 단원 선택사항 (v0.1.91, Claude 2026-12-14)
+- 단원 안 고르면 unit='단원 없음'(MAT_NOUNIT), units=[], unit_order=999. 과목은 원래 자유 입력(datalist)이라 안내 문구만 바꿈. DB 변경 없음.
+
 ## 자료 종류 '사설 문제집' (v0.1.90, Claude 2026-12-14)
 - index.html MAT_CATS에 추가만 함. materials.category는 자유 text라 DB 변경 없음. 문제은행(bank/)의 own/private/variant 분류는 별개라 건드리지 않음.
 
