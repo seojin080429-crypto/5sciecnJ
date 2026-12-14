@@ -16,7 +16,7 @@
 
 ## 상담일지·학생 인적사항 (v0.1.89, DB 066, Claude 2026-12-14)
 - student_consultations에 target(student/parent/both)·method(meet/phone/message/online)·topic·counselor(트리거가 로그인한 사람 이름)·follow_up·follow_on·follow_done·updated_at 추가. 예전 기록은 칸이 빈 채로 보임. 권한은 028 그대로(관리자만).
-- student_info(student_id PK): megastudy_id, other_ids, birthday, gender, track, electives, goal, other_academy, siblings, referral, parent2_name/relation/phone, health, note. 관리자 전용 RLS(아이디·건강 정보라 조교 제외). index.html INFO_F 목록 하나로 입력칸·표시·내보내기를 만듦(항목 추가 시 INFO_F + SQL 칸 + backup.mjs).
+- student_info(student_id PK): megastudy_id, other_ids, birthday, gender, track, electives, goal, other_academy, siblings, referral, parent2_name/relation/phone, health, note. 관리자 전용 RLS. 인강 아이디 두 칸만 067 RPC student_lecture_ids(sids)로 담당 반 조교도 읽음(정서진 12-14 "조교도 봐야해"): 조교 명부 '메가스터디 아이디' 칸·프로필 위쪽. index.html INFO_F 목록 하나로 입력칸·표시·내보내기를 만듦(항목 추가 시 INFO_F + SQL 칸 + backup.mjs).
 - 화면: 새 메뉴 #consults(consultsView), 공용 consultModal·consultCard·consultActions·studentInfoModal. 프로필에 '인적사항'·'상담일지' 섹션, 명부 수정 폼 '인적사항' 펼침. has066()로 DB 반영 전에는 예전 방식으로 보임.
 - 검증: 로컬 Postgres 16에 028 상담 표 + 066 두 번 적용(트리거·제약), 가짜 데이터 Playwright(tools/tutorial-video mock, 관리자, 라이트·다크). 조교 계정·운영 데이터 확인은 남음.
 

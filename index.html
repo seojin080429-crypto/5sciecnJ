@@ -3133,6 +3133,10 @@ const INFO_F = [
 const INFO_TRACKS = ['이과', '문과', '통합', '예체능', '미정'];
 let HAS066 = false;
 async function has066() { if (HAS066) return true; try { const r = await sb.from('student_info').select('student_id').limit(1); HAS066 = !r.error; } catch { HAS066 = false; } return HAS066; }
+/* 인강 아이디 (067): 조교도 담당 반 학생 것만 읽어요. { 학생id: {megastudy_id, other_ids} } */
+async function lectureIds(sids) { try { const r = await sb.rpc('student_lecture_ids', sids ? { sids } : {}); if (r.error) return {}; return Object.fromEntries((r.data || []).map(x => [x.student_id, x])); } catch { return {}; } }
+const copyId = v => navigator.clipboard?.writeText(v).then(() => toast('아이디를 복사했어요.'), () => toast('복사하지 못했어요.'));
+const lectureCell = x => x?.megastudy_id ? `<span class="num">${esc(x.megastudy_id)}</span> <button type="button" class="btn sm si-copy" data-copy="${esc(x.megastudy_id)}" title="아이디 복사">복사</button>${x.other_ids ? `<small class="dim st-memo">${esc(x.other_ids)}</small>` : ''}` : x?.other_ids ? `<small class="dim">${esc(x.other_ids)}</small>` : '<span class="dim">-</span>';
 /* 인적사항 입력칸 (명부 수정 폼·프로필 창에서 같이 써요) */
 function infoFields(v = {}) {
   const groups = [...new Set(INFO_F.map(x => x[5]))];
@@ -3170,7 +3174,7 @@ function studentInfoModal(s, cur) {
   return new Promise(res => {
     const v = document.createElement('div'); v.className = 'modal-veil';
     v.innerHTML = `<form class="modal wide si-modal" role="dialog" aria-modal="true" aria-label="인적사항" novalidate><h3>${esc(s.name)} 인적사항</h3>
-      <p class="help" style="margin:0">관리자만 보고 고칠 수 있어요. 빈칸은 그대로 두면 돼요. 학교·학년·연락처·특이사항은 학생 명부 '수정'에서 바꿔요.</p>
+      <p class="help" style="margin:0">관리자만 고칠 수 있어요. 인강 아이디는 담당 조교도 보고, 나머지는 관리자만 봐요. 빈칸은 그대로 두면 돼요. 학교·학년·연락처·특이사항은 학생 명부 '수정'에서 바꿔요.</p>
       <div class="si-body">${infoFields(cur || {})}</div><p class="msg" data-m role="status"></p>
       <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>취소</button><button class="btn solid" data-go>저장</button></div></form>`;
     const f = v.querySelector('form'), m = v.querySelector('[data-m]');
@@ -3310,7 +3314,7 @@ async function studentProfileView(main, sid) {
     const rounds = cids.length ? await fetchAll(() => sb.from('rounds').select('id,class_id,round_no,held_on,test_id,tests(*)').in('class_id', cids).order('held_on').order('id')) : [];
     let res = [];
     for (let i = 0; i < rounds.length; i += 80) { const ids = rounds.slice(i, i + 80).map(r => r.id); res = res.concat(await fetchAll(() => sb.from('results').select('round_id,student_id,answers,score,absent').in('round_id', ids).order('round_id').order('student_id'))); }
-    const [att, hw, cb, notes, logs, school, bnotes, contact, consults, msgs, events, info, rich] = await Promise.all([
+    const [att, hw, cb, notes, logs, school, bnotes, contact, consults, msgs, events, info, rich, lec] = await Promise.all([
       opt(() => fetchAll(() => sb.from('attendance').select('class_id,day,status').eq('student_id', sid).order('day').order('class_id')), []),
       opt(() => fetchAll(() => sb.from('homework_records').select('*').eq('student_id', sid).order('day').order('title')), []),
       opt(() => fetchAll(() => sb.from('clinic_bookings').select('session_id,status,note,clinic_sessions(id,class_id,day,start_time,end_time,title,place,staff_name)').eq('student_id', sid).order('session_id')), []),
@@ -3324,10 +3328,11 @@ async function studentProfileView(main, sid) {
       isAdmin ? opt(() => fetchAll(() => sb.from('student_events').select('*').eq('student_id', sid).order('day', { ascending: false }).order('created_at', { ascending: false })), null) : null,
       isAdmin ? opt(async () => { const r = await sb.from('student_info').select('*').eq('student_id', sid).maybeSingle(); if (r.error) throw r.error; return r.data || {}; }, null) : null,
       isAdmin ? has066() : false,
+      isAdmin ? null : lectureIds([sid]).then(m => m[sid] || null),
     ]);
     const byRound = {}; res.forEach(x => (byRound[x.round_id] ||= []).push(x));
     D = { rounds, byRound, att: att.filter(x => inMine(x.class_id)), hw: hw.filter(x => inMine(x.class_id)), cb: (cb || []).filter(x => x.clinic_sessions && (!x.clinic_sessions.class_id || inMine(x.clinic_sessions.class_id) || isAdmin)),
-      notes: notes.filter(x => inMine(x.class_id)), logs, school: school.filter(x => inMine(x.class_id)), bnotes: bnotes || [], contact, consults, msgs, events, info, rich };
+      notes: notes.filter(x => inMine(x.class_id)), logs, school: school.filter(x => inMine(x.class_id)), bnotes: bnotes || [], contact, consults, msgs, events, info, rich, lec };
   } catch (x) { if (alive()) main.innerHTML = head + `<p class="empty">기록을 불러오지 못했어요. ${E(x.message || '')}</p>`; return; }
   if (!alive()) return;
 
@@ -3398,6 +3403,7 @@ async function studentProfileView(main, sid) {
     const kpi = (label, v, sub) => `<div class="kpi"><span>${E(label)}</span><b class="num">${v}</b>${sub ? `<small class="sp-ksub">${sub}</small>` : ''}</div>`;
     const diff = myAvg != null && clsAvg != null ? myAvg - clsAvg : null;
     const par = [D.contact?.parent_name, D.contact?.parent_relation].filter(Boolean).join(' · ');
+    const lecTa = !isAdmin && D.lec ? `<div class="sp-meta"><span>메가스터디 아이디 ${D.lec.megastudy_id ? `<b class="num">${E(D.lec.megastudy_id)}</b> <button type="button" class="btn sm si-copy" data-copy="${E(D.lec.megastudy_id)}">복사</button>` : '-'}</span>${D.lec.other_ids ? `<span>다른 인강 <b>${E(D.lec.other_ids)}</b></span>` : ''}</div>` : '';
     const contact = isAdmin ? `<div class="sp-meta"><span>학생 번호 <b class="num">${E(fmtPhone(D.contact?.phone || '') || '-')}</b></span><span>학부모 번호 <b class="num">${E(fmtPhone(D.contact?.parent_phone || '') || '-')}</b>${par ? ` <small>(${E(par)})</small>` : ''}</span></div>` : '';
     const stNow = stOf(s), stMeta = stNow === 'paused' ? `<span style="color:${ST_L.paused[1]}">휴원${s.pause_until ? ` · 복귀 예정 <span class="num">${E(fmtDay(s.pause_until))}</span>` : ''}</span>` : stNow === 'left' ? `<span style="color:${ST_L.left[1]}">퇴원${s.left_on ? ` <span class="num">${E(fmtDay(s.left_on))}</span>` : ''}</span>` : '';
     const roundsTbl = tbl(['날짜', '반', '시험', '점수', '100점 환산', '반 평균', '석차', ''], [...C.rr].reverse().map(x => `<tr${x.p == null ? ' class="off"' : ''}><td>${day(x.r.held_on)}</td><td>${clsTag(x.r.class_id)}</td><td>${E(x.r.round_no)}회 · ${E(x.r.tests?.title || '')}</td>
@@ -3421,7 +3427,7 @@ async function studentProfileView(main, sid) {
       <section class="card sp-top"><div class="sp-id"><div class="sp-av" aria-hidden="true">${E(initial(s))}</div><div>
           <b class="sp-nm">${E(s.name)}${stPill(s)}</b>
           <div class="sp-meta"><span>${E(s.school || '학교 미등록')}</span><span>${E(s.grade || '학년 미등록')}</span><span>등록 <span class="num">${E(fmtDay(stDay(s)))}</span></span>${stMeta}</div>
-          ${contact}${s.memo ? `<p class="help st-note" style="margin-top:6px"><b>특이사항</b> ${E(s.memo)}</p>` : ''}
+          ${contact}${lecTa}${s.memo ? `<p class="help st-note" style="margin-top:6px"><b>특이사항</b> ${E(s.memo)}</p>` : ''}
           ${myAlerts.length ? `<div class="st-als" style="margin-top:8px" title="${E(ALERT_RULES)}">${alertBadges(myAlerts)}</div>` : ''}
           <div class="sp-cls">${cids.map(clsTag).join(' ') || '<span class="dim">수강 반 없음</span>'}</div></div></div>
         <div class="bar sp-acts">${back}${isAdmin ? `<button type="button" class="btn sm" id="sp-st">상태 바꾸기</button>` : ''}<button type="button" class="btn sm" id="sp-xl">${ico('down')}엑셀로 내려받기</button></div></section>
@@ -3446,7 +3452,7 @@ async function studentProfileView(main, sid) {
       ${sec('sp-hw', '숙제 검사', `${C.hw.length}건`, `<div class="sp-pills">${hwCount}</div>` + tbl(['날짜', '반', '숙제', '이행도'], [...C.hw].reverse().map(x => `<tr><td>${day(x.day)}</td><td>${clsTag(x.class_id)}</td><td>${E(x.title)}</td><td><b style="color:${HW_ST[hwSt(x)][1]}">${HW_ST[hwSt(x)][0]}</b></td></tr>`)))}
       ${sec('sp-clinic', '클리닉', `${C.cb.length}건`, tbl(['날짜', '시간', '반', '클리닉', '상태', '메모'], [...C.cb].sort((a, b) => sessionDay(b).localeCompare(sessionDay(a))).map(x => { const c = x.clinic_sessions; return `<tr${x.status === 'canceled' ? ' class="off"' : ''}><td>${day(c.day)}</td><td class="num">${E(String(c.start_time || '').slice(0, 5))}${c.end_time ? '~' + E(String(c.end_time).slice(0, 5)) : ''}</td><td>${clsCell(c.class_id)}</td><td>${E(c.title || '클리닉')}${c.place ? ` <small class="dim">${E(c.place)}</small>` : ''}</td><td><b>${E(clnLabel(x.status) || x.status)}</b></td><td class="sp-txt">${E(x.note || '')}</td></tr>`; })))}
       ${sec('sp-lesson', '수업 기록', `${ns.length}회`, tbl(['날짜', '반', '배운 내용', '피드백', '목표', '목표 이행', ''], lessonRows, '이 기간에 남긴 피드백·목표가 없어요.'))}
-      ${isAdmin ? sec('sp-info', '인적사항', '관리자만 보여요', D.info == null ? '<p class="empty">인적사항 표가 아직 DB에 없어요(066 반영 전).</p>'
+      ${isAdmin ? sec('sp-info', '인적사항', '관리자만 보여요 · 인강 아이디는 담당 조교도 봐요', D.info == null ? '<p class="empty">인적사항 표가 아직 DB에 없어요(066 반영 전).</p>'
           : `${infoEmpty(D.info) ? '<p class="empty">아직 적은 인적사항이 없어요. 메가스터디 아이디·생년월일·목표 등을 적어 두세요.</p>' : `<dl class="si-dl">${infoSummary(D.info)}</dl>`}<div class="bar"><button type="button" class="btn sm${infoEmpty(D.info) ? ' solid' : ''}" id="sp-info-ed">인적사항 ${infoEmpty(D.info) ? '적기' : '고치기'}</button>${D.info.updated_at ? `<small class="dim">마지막 수정 <span class="num">${E(fmtDay(D.info.updated_at))}</span></small>` : ''}</div>`) : ''}
       ${isAdmin ? sec('sp-consult', '상담일지', `관리자만 보여요${C.consults ? ` · ${C.consults.length}건` : ''}${D.consults && D.consults.some(x => x.follow_on && !x.follow_done) ? ` · 후속 남음 ${D.consults.filter(x => x.follow_on && !x.follow_done).length}` : ''}`, D.consults == null ? '<p class="empty">상담 기록 표가 아직 DB에 없어요.</p>'
           : `<div class="bar" style="margin-top:0"><button type="button" class="btn solid sm" id="sp-cadd"${cids.length ? '' : ' disabled'}>+ 상담 기록 쓰기</button><a class="btn sm" href="#consults">상담일지 전체</a><p class="msg">${cids.length ? '' : '수강 반이 있어야 기록할 수 있어요.'}</p></div>
@@ -3491,7 +3497,7 @@ async function studentProfileView(main, sid) {
     const csl = main.querySelector('.cs-list'); if (csl) consultActions(csl, D.consults, { student: me, rich: D.rich, after: () => { if (alive()) draw(); } });
     const ied = main.querySelector('#sp-info-ed');
     if (ied) ied.onclick = async () => { const r = await studentInfoModal(s, D.info); if (!r || !alive()) return; D.info = r; toast('인적사항을 저장했어요.'); draw(); };
-    main.querySelectorAll('.si-copy').forEach(b => b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('아이디를 복사했어요.'), () => toast('복사하지 못했어요.')));
+    main.querySelectorAll('.si-copy').forEach(b => b.onclick = () => copyId(b.dataset.copy));
   }
   async function spExcel(C, W) {
     try {
@@ -3525,24 +3531,25 @@ async function staffStudentsView(main) {
   main.innerHTML=head+'<p class="empty">불러오는 중…</p>';
   try{
     const classes=await myClasses(),ids=classes.map(c=>c.id);
-    const [students,en]=ids.length?await Promise.all([fetchAll(()=>sb.from('students').select('*').order('name').order('id')),fetchAll(()=>sb.from('enrollments').select('student_id,class_id').in('class_id',ids).order('student_id').order('class_id'))]):[[],[]];
+    const [students,en,lid]=ids.length?await Promise.all([fetchAll(()=>sb.from('students').select('*').order('name').order('id')),fetchAll(()=>sb.from('enrollments').select('student_id,class_id').in('class_id',ids).order('student_id').order('class_id')),lectureIds()]):[[],[],{}];
     if(!alive())return;
     const by={};en.forEach(e=>(by[e.student_id]||=[]).push(e.class_id));
     const mine=students.filter(x=>by[x.id]?.length);
     let fst='cur',onlyAl=false,alerts=null;
-    main.innerHTML=head+`<section class="card"><div class="mat-tools"><input type="search" id="ta-sq" placeholder="이름·학교 검색"><select id="ta-sc" data-cls><option value="">담당 반 전체</option>${classes.map(c=>`<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select></div>
+    main.innerHTML=head+`<section class="card"><div class="mat-tools"><input type="search" id="ta-sq" placeholder="이름·학교·인강 아이디 검색"><select id="ta-sc" data-cls><option value="">담당 반 전체</option>${classes.map(c=>`<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select></div>
       <div class="sp-frow st-frow"><span class="sp-lb">상태</span><div class="chips">${STF.map(([k,l])=>`<label class="chip"><input type="radio" name="ta-st" value="${k}"${k==='cur'?' checked':''}>${l} <small class="num">${mine.filter(s=>stfOk(k,s)).length}</small></label>`).join('')}</div>
       <label class="tog"><input type="checkbox" id="ta-al"> 주의 학생만 <small class="num" id="ta-aln"></small></label></div>
-      <p class="help" id="ta-n"></p><div class="tbl-wrap"><table class="tbl st"><thead><tr><th>이름</th><th>학교</th><th>학년</th><th>담당 반</th><th>상태</th><th>등록일</th></tr></thead><tbody id="ta-rows"></tbody></table></div>
+      <p class="help" id="ta-n"></p><div class="tbl-wrap"><table class="tbl st"><thead><tr><th>이름</th><th>학교</th><th>학년</th><th>담당 반</th><th>메가스터디 아이디</th><th>상태</th><th>등록일</th></tr></thead><tbody id="ta-rows"></tbody></table></div>
       <p class="help dim" style="margin-top:8px">주의 표시 기준: ${esc(ALERT_RULES)}.</p></section>`;
     const q=main.querySelector('#ta-sq'),c=main.querySelector('#ta-sc');
     const draw=()=>{
       if(alerts)main.querySelector('#ta-aln').textContent=mine.filter(s=>stfOk(fst,s)&&alerts[s.id]?.length).length||'';
-      const rows=mine.filter(x=>stfOk(fst,x)&&(!onlyAl||alerts?.[x.id]?.length)&&(!c.value||by[x.id].includes(c.value))&&matchQ(q.value,x.name,x.school,x.grade,x.memo));
+      const rows=mine.filter(x=>stfOk(fst,x)&&(!onlyAl||alerts?.[x.id]?.length)&&(!c.value||by[x.id].includes(c.value))&&matchQ(q.value,x.name,x.school,x.grade,x.memo,lid[x.id]?.megastudy_id,lid[x.id]?.other_ids));
       main.querySelector('#ta-n').textContent=rows.length+'명';
-      main.querySelector('#ta-rows').innerHTML=rows.map(x=>`<tr${stOf(x)==='left'?' class="off"':''}><td class="who"><b>${spLink(x.id,x.name)}</b>${alerts?.[x.id]?`<span class="st-als">${alertBadges(alerts[x.id])}</span>`:''}${x.memo?`<small class="st-memo">${esc(x.memo)}</small>`:''}</td><td>${esc(x.school||'-')}</td><td>${esc(x.grade||'-')}</td><td>${by[x.id].map(clsTag).join(' ')}</td><td><b style="color:${ST_L[stOf(x)][1]}">${stLabel(x)}</b>${stOf(x)==='paused'&&x.pause_until?`<small class="dim"> ~${esc(fmtDay(x.pause_until))}</small>`:''}</td><td class="num dim">${fmtDay(stDay(x))}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">학생이 없어요.</td></tr>';
+      main.querySelector('#ta-rows').innerHTML=rows.map(x=>`<tr${stOf(x)==='left'?' class="off"':''}><td class="who"><b>${spLink(x.id,x.name)}</b>${alerts?.[x.id]?`<span class="st-als">${alertBadges(alerts[x.id])}</span>`:''}${x.memo?`<small class="st-memo">${esc(x.memo)}</small>`:''}</td><td>${esc(x.school||'-')}</td><td>${esc(x.grade||'-')}</td><td>${by[x.id].map(clsTag).join(' ')}</td><td>${lectureCell(lid[x.id])}</td><td><b style="color:${ST_L[stOf(x)][1]}">${stLabel(x)}</b>${stOf(x)==='paused'&&x.pause_until?`<small class="dim"> ~${esc(fmtDay(x.pause_until))}</small>`:''}</td><td class="num dim">${fmtDay(stDay(x))}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">학생이 없어요.</td></tr>';
     };
     q.oninput=draw;c.onchange=draw;
+    main.querySelector('#ta-rows').addEventListener('click',e=>{const b=e.target.closest('.si-copy');if(b)copyId(b.dataset.copy);});
     main.querySelectorAll('input[name=ta-st]').forEach(i=>i.onchange=()=>{fst=i.value;draw();});
     main.querySelector('#ta-al').onchange=e=>{onlyAl=e.target.checked;draw();};
     draw();
@@ -3580,7 +3587,7 @@ async function studentsView(main) {
         <label class="f">관계<input name="parent_relation" maxlength="10" placeholder="어머니" list="rel-dl"></label></div>
       <label class="f" style="margin-top:14px">특이사항 <small class="dim">(조교도 봐요. 알레르기·학습 성향·주의할 점 등)</small><input name="memo" maxlength="500"></label>
       <div style="margin-top:14px"><p class="help" style="margin-bottom:4px">수강 반 (여러 개 고를 수 있어요)</p><div id="sf-cls"></div></div>
-      ${inf ? `<details class="si-more" id="sf-info"><summary>인적사항 <small class="dim">메가스터디 아이디·생년월일·계열·목표·두 번째 보호자 등 (관리자만 봐요)</small></summary><div id="sf-info-b"></div></details>` : ''}
+      ${inf ? `<details class="si-more" id="sf-info"><summary>인적사항 <small class="dim">메가스터디 아이디·생년월일·계열·목표·두 번째 보호자 등 (인강 아이디는 담당 조교도 봐요, 나머지는 관리자만)</small></summary><div id="sf-info-b"></div></details>` : ''}
       <div class="bar"><button class="btn solid" id="sf-go">저장</button><button type="button" class="btn" id="sf-x">닫기</button><p class="msg" id="sf-msg" role="status"></p></div>
       <datalist id="rel-dl">${['어머니','아버지','할머니','할아버지','기타'].map(g => `<option value="${g}">`).join('')}</datalist><datalist id="grades-dl">${['초6','중1','중2','중3','고1','고2','고3','N수'].map(g => `<option value="${g}">`).join('')}</datalist></form>
     <div class="card" id="up" hidden></div>
