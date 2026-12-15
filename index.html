@@ -2222,7 +2222,7 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
   const permission = await sb.rpc('is_materials_teacher'); if(!ok()) return;
   const isT = permission.data === true && !permission.error;
   const linked = new Set(); if (ME.role === 'admin') { const lt = await sb.from('tests').select('material_id').not('material_id', 'is', null); if (!ok()) return; (lt.data || []).forEach(x => linked.add(x.material_id)); }
-  const head = chapHead('수업 준비', '', '자료 목록', isT ? '등록한 자료를 종류·과목·단원별로 보고 고치거나 지워요. 주간지는 수업·주차별로 나눠 보여요.' : '선생님이 등록한 자료를 종류·단원별로 찾아 내려받아요. 주간지는 수업·주차별로 볼 수 있어요.');
+  const head = chapHead('수업 준비', '', '자료 목록', isT ? '등록한 자료를 종류·과목·단원·주차별로 보고 고치거나 지워요.' : '선생님이 등록한 자료를 종류·과목·단원·주차별로 찾아 내려받아요.');
   if (!keep) main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   let items; try { items = await matLoad(); } catch (e) { if (!ok()) return; if (keep) return toast('불러오지 못했어요: ' + e.message, 5000); main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
   if (!ok()) return;
@@ -2232,50 +2232,56 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
     <section class="card"><h2 class="h2">자료 목록 <small id="mat-n"></small></h2>
       <div class="chips" id="mat-cat" role="radiogroup" aria-label="자료 종류">${['', ...cats].map(c => `<label class="chip"><input type="radio" name="mc" value="${esc(c)}"${c === '' ? ' checked' : ''}>${esc(c || '전체')} <small>${c ? items.filter(x => x.category === c).length : items.length}</small></label>`).join('')}</div>
       <div class="mat-tools" style="margin-top:12px"><input type="search" id="mat-q" placeholder="제목·메모 검색" aria-label="자료 검색"></div>
-      <div class="row two" id="mat-su" style="margin:12px 0"><label class="f">과목<select id="mat-sub"><option value="">전체 과목</option></select></label><label class="f">단원<select id="mat-unit"><option value="">전체 단원</option></select></label></div>
-      <div class="row two" id="mat-cw" style="margin:12px 0" hidden><label class="f">수업<select id="mat-cls" data-cls aria-label="수업으로 거르기"><option value="">모든 수업</option></select></label><label class="f">주차<select id="mat-wk"><option value="">전체 주차</option></select></label></div><div id="mat-list" class="library-groups"></div>
+      <div class="row" id="mat-su" style="margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><label class="f">과목<select id="mat-sub"><option value="">전체 과목</option></select></label><label class="f" id="mat-unit-l">단원<select id="mat-unit"><option value="">전체 단원</option></select></label><label class="f">주차<select id="mat-wk"><option value="">전체 주차</option></select></label></div><div id="mat-list" class="library-groups"></div>
       <p class="help" style="margin-top:12px">내려받기가 안 되면 '드라이브 열기'로 드라이브에서 받아 주세요. 큰 파일은 구글이 바이러스 검사 안내를 한 번 더 보여 줘요.</p></section></div>`;
-  let cat = '', q = '', subject = '', unit = '', mcls = '', mwk = '';
-  if (keep) ({ cat, subject, unit, mcls, mwk } = keep), cat = cats.includes(cat) ? cat : '';
-  const subSel = main.querySelector('#mat-sub'), unitSel = main.querySelector('#mat-unit'), clsSel = main.querySelector('#mat-cls'), wkSel = main.querySelector('#mat-wk');
+  let cat = '', q = '', subject = '', unit = '', mwk = '';
+  /* 반마다 나누던 것은 없앴어요(정서진 2026-12-15 "자료를 반마다 구분하는거를 없애주고"). 주간지도 과목·주차로만 나눠요 */
+  if (keep) ({ cat, subject, unit, mwk } = keep), cat = cats.includes(cat) ? cat : '';
+  const subSel = main.querySelector('#mat-sub'), unitSel = main.querySelector('#mat-unit'), wkSel = main.querySelector('#mat-wk');
   const weekly = () => cat === MAT_WEEKLY;
-  const refreshCW = () => {
-    main.querySelector('#mat-su').hidden = weekly(); main.querySelector('#mat-cw').hidden = !weekly();
-    const ws = items.filter(x => x.category === MAT_WEEKLY);
-    const ids = [...new Set(ws.map(x => x.class_id || ''))].sort((a, b) => clsIdx(a) - clsIdx(b));
-    clsSel.innerHTML = '<option value="">모든 수업</option>' + ids.map(id => `<option value="${esc(id)}">${esc(id ? matCname(id) : '모든 반 공통')}</option>`).join('');
-    clsSel.value = mcls; if (clsSel.value !== mcls) mcls = '';
-    const wks = [...new Set(ws.filter(x => !mcls || (x.class_id || '') === mcls).map(x => x.week).filter(Boolean))].sort((a, b) => a - b);
-    clsSel.querySelectorAll('option[value]:not([value=""])').forEach(o => o.textContent = lessonName(o.value));
-    wkSel.innerHTML = '<option value="">전체 주차</option>' + wks.map(w => `<option value="${w}">${w}주차</option>`).join('');
-    wkSel.value = mwk; if (wkSel.value !== mwk) mwk = '';
-  };
-  clsSel.onchange = () => { mcls = clsSel.value; refreshCW(); draw(); };
-  wkSel.onchange = () => { mwk = wkSel.value; draw(); };
   const options = (el, values, label) => { el.innerHTML = '<option value="">' + label + '</option>' + [...new Set(values)].map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join(''); };
   const inCat = () => items.filter(x => !cat || x.category === cat);
+  const inSub = () => inCat().filter(x => !subject || x.subject === subject);
   const refreshSubs = () => { options(subSel, inCat().map(x => x.subject).sort((a, b) => a.localeCompare(b, 'ko')), '전체 과목'); subSel.value = subject; if (subSel.value !== subject) subject = ''; };
-  const refreshUnits = () => { options(unitSel, inCat().filter(x => !subject || x.subject === subject).sort((a, b) => a.unit_order - b.unit_order || a.unit.localeCompare(b.unit, 'ko')).flatMap(matUnits), '전체 단원'); unitSel.value = unit; if (unitSel.value !== unit) unit = ''; };
-  refreshSubs(); refreshUnits();
-  subSel.onchange = () => { subject = subSel.value; unit = ''; refreshUnits(); draw(); };
-  unitSel.onchange = () => { unit = unitSel.value; draw(); };
-  main.querySelector('#mat-cat').addEventListener('change', e => { cat = e.target.value; refreshSubs(); refreshUnits(); refreshCW(); draw(); });
+  const refreshUnits = () => {
+    main.querySelector('#mat-unit-l').hidden = weekly();   /* 주간지의 단원 칸은 'N주차'라서 주차 칸과 겹쳐요 */
+    options(unitSel, inSub().sort((a, b) => a.unit_order - b.unit_order || a.unit.localeCompare(b.unit, 'ko')).flatMap(matUnits), '전체 단원'); unitSel.value = unit; if (unitSel.value !== unit || weekly()) unit = '', unitSel.value = '';
+  };
+  const refreshWeeks = () => {
+    const wks = [...new Set(inSub().filter(x => !unit || matUnits(x).includes(unit)).map(x => x.week).filter(Boolean))].sort((a, b) => a - b);
+    wkSel.innerHTML = '<option value="">전체 주차</option>' + wks.map(w => `<option value="${w}">${w}주차</option>`).join('');
+    wkSel.value = mwk; if (wkSel.value !== mwk) mwk = '';
+    wkSel.closest('label').hidden = !wks.length;
+  };
+  refreshSubs(); refreshUnits(); refreshWeeks();
+  subSel.onchange = () => { subject = subSel.value; unit = ''; refreshUnits(); refreshWeeks(); draw(); };
+  unitSel.onchange = () => { unit = unitSel.value; refreshWeeks(); draw(); };
+  wkSel.onchange = () => { mwk = wkSel.value; draw(); };
+  main.querySelector('#mat-cat').addEventListener('change', e => { cat = e.target.value; refreshSubs(); refreshUnits(); refreshWeeks(); draw(); });
   main.querySelector('#mat-q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); draw(); });
+  const isW = x => x.category === MAT_WEEKLY;
+  const uKey = x => isW(x) ? '' : x.unit;   /* 주간지는 단원 대신 주차로 나눠요 */
+  const natT = (a, b) => a.title.localeCompare(b.title, 'ko', { numeric: true });
   function draw() {
-    const W = weekly();
-    const list = inCat().filter(x => (W ? (!mcls || (x.class_id || '') === mcls) && (!mwk || String(x.week) === mwk) : (!subject || x.subject === subject) && (!unit || matUnits(x).includes(unit))) && (!q || [x.title, x.note, x.subject, matUnits(x).join(' '), x.file_name, x.week ? x.week + '주차' : '', x.class_id ? matCname(x.class_id) : ''].join(' ').toLowerCase().includes(q)))
-      .sort(W ? (a, b) => clsIdx(a.class_id) - clsIdx(b.class_id) || (a.week || 99) - (b.week || 99) || b.created_at.localeCompare(a.created_at)
-        : (a, b) => a.subject.localeCompare(b.subject, 'ko') || a.unit_order - b.unit_order || a.unit.localeCompare(b.unit, 'ko') || b.created_at.localeCompare(a.created_at));
+    const list = inCat().filter(x => (!subject || x.subject === subject) && (!unit || matUnits(x).includes(unit)) && (!mwk || String(x.week) === mwk) && (!q || [x.title, x.note, x.subject, matUnits(x).join(' '), x.file_name, x.week ? x.week + '주차' : ''].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => a.subject.localeCompare(b.subject, 'ko') || (isW(a) ? 0 : a.unit_order) - (isW(b) ? 0 : b.unit_order) || uKey(a).localeCompare(uKey(b), 'ko') || (a.week || 999) - (b.week || 999) || (a.category === b.category ? 0 : MAT_CATS.indexOf(a.category) - MAT_CATS.indexOf(b.category)) || natT(a, b));
     main.querySelector('#mat-n').textContent = `${list.length}개`;
     const ul = main.querySelector('#mat-list');
     if (!list.length) { ul.innerHTML = `<p class="empty">${items.length ? '찾는 자료가 없어요.' : (isT ? "아직 등록한 자료가 없어요. '자료 등록'에서 올려 보세요." : '아직 올라온 자료가 없어요.')}</p>`; return; }
     const groups = new Map();
-    list.forEach(x => { const k = JSON.stringify(W ? [x.class_id, x.week] : [x.subject, unit || x.unit]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
-    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${W ? `${esc(lessonName(g[0].class_id, g[0].week))} 주간지${g[0].week ? '' : ' <span> · </span> 주차 없음'}` : (g[0].category === MAT_ETC && g[0].subject === MAT_ETC ? esc(MAT_ETC) : `${esc(g[0].subject)} <span> / </span> ${esc(unit || g[0].unit)}`)} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
+    list.forEach(x => { const k = JSON.stringify([x.subject, unit || uKey(x), x.week || 0]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
+    const gHead = x => {
+      if (x.category === MAT_ETC && x.subject === MAT_ETC) return esc(MAT_ETC) + (x.week ? ` <span> / </span> ${x.week}주차` : '');
+      const u = unit || uKey(x), parts = [esc(x.subject)];
+      if (u && (u !== MAT_NOUNIT || !x.week)) parts.push(esc(u));
+      if (x.week) parts.push(`${x.week}주차`);
+      return parts.join(' <span> / </span> ');
+    };
+    ul.innerHTML = [...groups.values()].map(g => `<section class="library-group"><h3>${gHead(g[0])} <small>${g.length}개</small></h3><div class="library-grid">${g.map(x => {
       const d = driveInfo(x.url); if (!d) return '';
       const size = x.file_size == null ? '' : (Number(x.file_size) / 1048576).toFixed(2) + ' MB';
       const preview = d.kind === 'file' ? d.open.replace(/\/view(?=\?|$)/, '/preview') : d.open;
-      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? (x.week ? `<span class="pill">${x.week}주차</span>` : '') : (x.category === MAT_ETC && x.subject === MAT_ETC ? '' : `<span class="pill">${esc(x.subject)}</span>`) + `${(x.category === MAT_ETC && x.subject === MAT_ETC ? [] : matUnits(x)).map(u => `<span class="pill">${esc(u)}</span>`).join('')}${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}${bundleLine(x)}<div class="library-meta"><span>${esc(x.class_id ? matCname(x.class_id) : '모든 반')}</span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener"${pvEmbed(x.url) ? ' data-inapp' : ''}>미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<button class="btn sm" data-a="bundle">묶기</button><a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
+      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? `<span class="pill">${esc(x.subject)}</span>` + (x.week ? `<span class="pill">${x.week}주차</span>` : '') : (x.category === MAT_ETC && x.subject === MAT_ETC ? '' : `<span class="pill">${esc(x.subject)}</span>`) + `${(x.category === MAT_ETC && x.subject === MAT_ETC ? [] : matUnits(x)).map(u => `<span class="pill">${esc(u)}</span>`).join('')}${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}${bundleLine(x)}<div class="library-meta"><span></span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener"${pvEmbed(x.url) ? ' data-inapp' : ''}>미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<button class="btn sm" data-a="bundle">묶기</button><a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
     }).join('')}</div></section>`).join('');
   }
   /* 묶음(045): 같은 bundle_id 자료끼리. 답지에서 찾은 정답은 묶음 안 어느 파일 것이든 써요 */
@@ -2303,11 +2309,11 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
   if (keep) {
     const r = main.querySelector(`#mat-cat input[value="${CSS.escape(cat)}"]`); if (r) r.checked = true;
     const qi = main.querySelector('#mat-q'); qi.value = keep.qRaw || ''; q = qi.value.trim().toLowerCase();
-    refreshSubs(); refreshUnits(); refreshCW();
+    refreshSubs(); refreshUnits(); refreshWeeks();
   }
   draw();
   if (keep) window.scrollTo(0, Math.min(keep.y, document.documentElement.scrollHeight));
-  const state = () => ({ cat, subject, unit, mcls, mwk, qRaw: main.querySelector('#mat-q').value, y: window.scrollY });
+  const state = () => ({ cat, subject, unit, mwk, qRaw: main.querySelector('#mat-q').value, y: window.scrollY });
   const reload = () => filesView(main, state());
   main.querySelector('#mat-list').addEventListener('click', async e => {
     if (e.target.closest('a[data-a="edit"]')) { MAT_KEEP = state(); return; }
@@ -2346,7 +2352,7 @@ async function filesNewView(main, editId) {
   const ok = live();
   const permission = await sb.rpc('is_materials_teacher'); if (!ok()) return;
   const isT = permission.data === true && !permission.error;
-  const head = chapHead('수업 준비', '', editId ? '자료 수정' : '자료 등록', editId ? '등록한 자료의 분류와 공개 반을 고쳐요. 원본은 Google Drive에 그대로 있어요.' : 'Google Drive에서 여러 파일을 고르고 종류·과목·단원·반을 정해 등록해요. 원본은 Drive에 그대로 있어요.');
+  const head = chapHead('수업 준비', '', editId ? '자료 수정' : '자료 등록', editId ? '등록한 자료의 종류·과목·단원·주차를 고쳐요. 원본은 Google Drive에 그대로 있어요.' : 'Google Drive에서 여러 파일을 고르고 종류·과목·단원·반을 정해 등록해요. 원본은 Drive에 그대로 있어요.');
   if (!isT) { main.innerHTML = head + `<div class="lock">${ico('lock')}<b>자료실 선생님 계정만 등록할 수 있어요</b><p>자료는 '자료 목록'에서 볼 수 있어요.</p></div>`; return; }
   if (!editId && !DESK) { main.innerHTML = head + `<div class="lock">${ico('up')}<b>새 자료 등록은 5CIENCE 데스크톱 앱에서 해요</b><p>웹에서는 '자료 목록'의 수정·삭제만 할 수 있어요.</p></div>`; return; }
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
@@ -2382,7 +2388,7 @@ async function filesNewView(main, editId) {
   const f = main.querySelector('#mf'), msg = (t, k) => { const el = main.querySelector('#mf-msg'); el.textContent = t; el.className = 'msg ' + (k || ''); };
   const isWeekly = () => f.elements.category.value === MAT_WEEKLY;
   const isEtc = () => f.elements.category.value === MAT_ETC;   /* 기타는 과목·단원 없이 등록 */
-  const multi = () => !editing && isWeekly();
+  const multi = () => false;   /* 반마다 등록은 없앴어요(정서진 2026-12-15) */
   const mcSel = new Set();
   let selUnits = editing ? matUnits(editing).filter(u => u && u !== MAT_NOUNIT) : [];
   /* 고른 단원은 선생님 과목 단원 순서대로 저장해요. 단원 순서 칸은 없앴고, 첫 단원의 순서를 자동으로 넣어요 */
@@ -2391,14 +2397,14 @@ async function filesNewView(main, editId) {
   const wkVal = () => f.elements.week.value ? Number(f.elements.week.value) : null;
   const base = (cid = f.class_id.value || null) => {
     const w = wkVal(), wkField = w != null || (editing && 'week' in editing) ? { week: w } : {};
-    if (isWeekly()) { const c = CLASSES.find(x => x.id === cid); return { subject: c?.subject || MAT_WEEKLY, unit: `${w}주차`, units: [`${w}주차`], unit_order: w, category: MAT_WEEKLY, note: f.note.value.trim() || null, class_id: cid, week: w }; }
+    if (isWeekly()) return { subject: f.subject.value.trim(), unit: `${w}주차`, units: [`${w}주차`], unit_order: w, category: MAT_WEEKLY, note: f.note.value.trim() || null, class_id: null, week: w };
     if (isEtc()) return { subject: MAT_ETC, unit: MAT_ETC, units: [MAT_ETC], unit_order: 999, category: MAT_ETC, note: f.note.value.trim() || null, class_id: null, week: null };
     const us = sortedUnits();
     return { subject: f.subject.value.trim(), unit: us[0] || MAT_NOUNIT, units: us, unit_order: us.length ? firstOrder(us) : 999, category: f.elements.category.value || '기타', note: f.note.value.trim() || null, class_id: null, ...wkField };
   };
   const valid = () => {
     if (isWeekly()) {
-      if (multi() ? !mcSel.size : !f.class_id.value) { msg('주간지를 쓸 수업(반)을 골라 주세요.', 'bad'); return false; }
+      if (!f.subject.value.trim()) { msg('주간지 과목을 적어 주세요.', 'bad'); return false; }
       if (!wkVal()) { msg('몇 주차 주간지인지 골라 주세요.', 'bad'); return false; }
       return true;
     }
@@ -2408,8 +2414,9 @@ async function filesNewView(main, editId) {
   const suggestWeek = cid => { if (!wkVal() && cid) { const w = weekOf(cid, today()); if (w && w <= 30) f.elements.week.value = String(w); } };
   const layout = () => {
     const W = isWeekly();
-    main.querySelector('#mf-su').hidden = W || isEtc(); main.querySelector('#mf-uhelp').hidden = W || isEtc();
-    main.querySelector('#mf-mc').hidden = !multi(); main.querySelector('#mf-cl').hidden = !(W && !multi());   /* '보여 줄 반'은 없앴어요(정서진 2026-12-09). 주간지 수정 때만 수업 고르기로 써요 */
+    main.querySelector('#mf-su').hidden = isEtc(); main.querySelector('#mf-uhelp').hidden = W || isEtc();
+    f.unit.closest('label').hidden = W; main.querySelector('#mf-ulist').closest('.f').hidden = W;   /* 주간지는 과목과 주차만 */
+    main.querySelector('#mf-mc').hidden = true; main.querySelector('#mf-cl').hidden = true;   /* '보여 줄 반'은 없앴어요(정서진 2026-12-09). 주간지 수정 때만 수업 고르기로 써요 */
     main.querySelector('#mf-wk').hidden = isEtc();
     main.querySelector('#mf-wk-l').textContent = W ? '주차' : '주차 (선택)';
     f.elements.week.options[0].textContent = W ? '주차 선택' : '주차 없음';
@@ -2474,7 +2481,7 @@ async function filesNewView(main, editId) {
     const docs = r.files.filter(d => d.id && driveInfo(d.url) && ['drive.google.com', 'docs.google.com'].includes(new URL(d.url).hostname));
     for (const d of docs) if (!picked.some(p => p.id === d.id)) picked.push({ id: d.id, name: d.name, url: d.url, mime: d.mime_type, size: d.size ?? null, can_share: d.can_share, title: stripExt(d.name), up });
     drawPicked();
-    msg(`${docs.length}개를 골랐어요. ${isWeekly() ? '수업과 주차' : '종류·과목(단원은 선택)'}을 정하고 등록해 주세요.` + (r.skipped.length ? ' 뺀 항목: ' + r.skipped.join(' / ') : ''), r.skipped.length ? 'bad' : 'ok');
+    msg(`${docs.length}개를 골랐어요. ${isWeekly() ? '과목과 주차' : '종류·과목(단원은 선택)'}을 정하고 등록해 주세요.` + (r.skipped.length ? ' 뺀 항목: ' + r.skipped.join(' / ') : ''), r.skipped.length ? 'bad' : 'ok');
   };
   main.querySelector('#gd-pick').onclick = async () => {
     const r = await driveBrowser(); if (!ok() || !r) return;
