@@ -66,6 +66,18 @@ VIEWS.paper = async (main, [stepArg]) => {
   const step = PAPER.step;
   const top = (lead) => `<div class="wrap wide">${head('문제 쓰기', '시험지 만들기', lead)}${pwStepper(step)}`;
   const go = n => { PAPER.step = n; paperSave(); location.hash = '#paper/' + n; };
+  // 위쪽 단계 표시를 누르면: 앞 단계는 바로 돌아가고, 다음 단계는 아래 '다음' 버튼과 같은 확인을 거쳐 넘어가요 (정서진 12-15)
+  if (!main._pwStepClick) {
+    main._pwStepClick = true;
+    main.addEventListener('click', e => {
+      const b = e.target.closest('.pwstep [data-step]'); if (!b) return;
+      const k = +b.dataset.step, cur = PAPER.step;
+      if (k === cur) return;
+      if (k < cur) { PAPER.step = k; paperSave(); location.hash = '#paper/' + k; return; }
+      const nx = main.querySelector('#next');
+      if (nx) nx.click(); else toast('아래 버튼으로 다음 단계로 가 주세요.');
+    });
+  }
   if (step === 1) return pwStep1(main, ok, top, go);
   if (step === 2) return pwStep2(main, ok, top, go);
   return pwStep3(main, ok, top, go);
