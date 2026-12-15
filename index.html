@@ -1511,7 +1511,7 @@ function route() {
   if (k === 'issues') return issuesView(main, sub[0]);
   if (k === 'home') return homeView(main);
   if (k === 'tutorial') return tutorialView(main);
-  if (k === 'files' && navOf('files')[5]) return filesView(main);   // DB(004) 반영 후 메뉴 값을 1로
+  if (k === 'files' && navOf('files')[5]) { const kp = /^#files-new\/./.test(ROUTE_PREV || '') ? MAT_KEEP : null; MAT_KEEP = null; return filesView(main, kp); }   // 수정 후 돌아오면 보던 자리로   // DB(004) 반영 후 메뉴 값을 1로
   if (k === 'files-new') return filesNewView(main, sub[0]);
   if (k === 'students') return acadGuard(main, k, () => sub[0] ? studentProfileView(main, sub[0]) : ME.role === 'admin' ? studentsView(main) : staffStudentsView(main));
   if (k === 'consults') return acadGuard(main, k, () => consultsView(main));
@@ -2216,14 +2216,15 @@ async function matLoad() {
   BRANCHES = br.data || []; CLASSES = cl.data || [];
   return m.data || [];
 }
-async function filesView(main) {
+let MAT_KEEP = null;   // 자료 '수정'으로 갈 때 목록 거르기·스크롤 위치
+async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 그릴 때 거르기·스크롤 위치 유지
   const ok = live();
   const permission = await sb.rpc('is_materials_teacher'); if(!ok()) return;
   const isT = permission.data === true && !permission.error;
   const linked = new Set(); if (ME.role === 'admin') { const lt = await sb.from('tests').select('material_id').not('material_id', 'is', null); if (!ok()) return; (lt.data || []).forEach(x => linked.add(x.material_id)); }
   const head = chapHead('수업 준비', '', '자료 목록', isT ? '등록한 자료를 종류·과목·단원별로 보고 고치거나 지워요. 주간지는 수업·주차별로 나눠 보여요.' : '선생님이 등록한 자료를 종류·단원별로 찾아 내려받아요. 주간지는 수업·주차별로 볼 수 있어요.');
-  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  let items; try { items = await matLoad(); } catch (e) { if (ok()) main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
+  if (!keep) main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  let items; try { items = await matLoad(); } catch (e) { if (!ok()) return; if (keep) return toast('불러오지 못했어요: ' + e.message, 5000); main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
   if (!ok()) return;
   const cats = [...new Set([...MAT_CATS, ...items.map(x => x.category)])].filter(c => items.some(x => x.category === c));
   main.innerHTML = head + `<div class="stack">
@@ -2235,6 +2236,7 @@ async function filesView(main) {
       <div class="row two" id="mat-cw" style="margin:12px 0" hidden><label class="f">수업<select id="mat-cls" data-cls aria-label="수업으로 거르기"><option value="">모든 수업</option></select></label><label class="f">주차<select id="mat-wk"><option value="">전체 주차</option></select></label></div><div id="mat-list" class="library-groups"></div>
       <p class="help" style="margin-top:12px">내려받기가 안 되면 '드라이브 열기'로 드라이브에서 받아 주세요. 큰 파일은 구글이 바이러스 검사 안내를 한 번 더 보여 줘요.</p></section></div>`;
   let cat = '', q = '', subject = '', unit = '', mcls = '', mwk = '';
+  if (keep) ({ cat, subject, unit, mcls, mwk } = keep), cat = cats.includes(cat) ? cat : '';
   const subSel = main.querySelector('#mat-sub'), unitSel = main.querySelector('#mat-unit'), clsSel = main.querySelector('#mat-cls'), wkSel = main.querySelector('#mat-wk');
   const weekly = () => cat === MAT_WEEKLY;
   const refreshCW = () => {
@@ -2298,8 +2300,17 @@ async function filesView(main) {
     return (ME.role === 'admin' && src && !linked.has(src.id) ? `<a class="btn sm solid" href="#tests/m/${esc(src.id)}">정답 입력</a>` : '')
       + (isT && DESK ? `<button class="btn sm" data-a="ak">${x.answer_key ? '정답 다시 찾기' : '정답 찾기'}</button>` : '');
   }
+  if (keep) {
+    const r = main.querySelector(`#mat-cat input[value="${CSS.escape(cat)}"]`); if (r) r.checked = true;
+    const qi = main.querySelector('#mat-q'); qi.value = keep.qRaw || ''; q = qi.value.trim().toLowerCase();
+    refreshSubs(); refreshUnits(); refreshCW();
+  }
   draw();
+  if (keep) window.scrollTo(0, Math.min(keep.y, document.documentElement.scrollHeight));
+  const state = () => ({ cat, subject, unit, mcls, mwk, qRaw: main.querySelector('#mat-q').value, y: window.scrollY });
+  const reload = () => filesView(main, state());
   main.querySelector('#mat-list').addEventListener('click', async e => {
+    if (e.target.closest('a[data-a="edit"]')) { MAT_KEEP = state(); return; }
     const pa = e.target.closest('a[data-inapp]');
     if (pa) { const x = items.find(i => i.id === pa.closest('[data-id]').dataset.id); if (x) { e.preventDefault(); openPreview(x, sibs(x)); } return; }
     const pv = e.target.closest('[data-pv]');
@@ -2313,19 +2324,19 @@ async function filesView(main) {
       catch (err) { toast(err.message, 6000); }
       draw(); return;
     }
-    if (b.dataset.a === 'bundle' && isT) { const r = await bundlePick(x, items); if (r) { toast(r); filesView(main); } return; }
+    if (b.dataset.a === 'bundle' && isT) { const r = await bundlePick(x, items); if (r) { toast(r); reload(); } return; }
     if (b.dataset.a === 'unbundle' && isT) {
       const ss = sibs(x);
       const { error } = await sb.from('materials').update({ bundle_id: null }).in('id', ss.length === 1 ? [x.id, ss[0].id] : [x.id]);
       if (error) return toast('바꾸지 못했어요: ' + error.message, 4000);
-      toast('묶음에서 뺐어요'); filesView(main); return;
+      toast('묶음에서 뺐어요'); reload(); return;
     }
     if (b.dataset.a === 'copy') { try { await navigator.clipboard.writeText(x.url); toast('드라이브 링크를 복사했어요'); } catch { window.prompt('링크를 복사해 주세요.', x.url); } return; }
     if (b.dataset.a === 'del' && isT) {
       if (!await dialog({ title: '자료 삭제', text: `'${x.title}'을(를) 목록에서 지울까요? 드라이브의 원본 파일은 그대로 남아요.`, ok: '삭제', danger: true })) return;
       const { error } = await sb.from('materials').delete().eq('id', x.id);
       if (error) return toast('지우지 못했어요: ' + error.message, 4000);
-      toast('자료를 지웠어요'); filesView(main);
+      toast('자료를 지웠어요'); reload();
     }
   });
 }
