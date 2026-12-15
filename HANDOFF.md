@@ -11,6 +11,13 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+
+## 월간 리포트 성적 추이 골라 보기 (v0.1.100, DB 075, Claude 2026-12-15)
+- 정서진: "월간은 여러 성적 추이를 좀 더 자세하게", "보고 싶은 통계들을 선택해서… 언제부터 언제까지를 위에서 정하고 보는 거지".
+- 075 get_monthly_trend(token) anon: 리포트 달 포함 12개월 시험(반 평균·석차, 같은 test_id 전체 평균·석차, 문항 답·단원)·출결·숙제·클리닉·lesson_logs 주차. 다른 학생 이름·답안은 안 돌려줌.
+- monthlyPage: 히어로 아래 #mtCard(monthTrendCard). 기간 select(12개월)+최근 3/6/12개월, 단위 월별/주차별(lesson_logs.week, 없으면 월요일 주)/시험별, 통계 칩 TREND_METRICS(localStorage rp.trend.v1에 저장). multiChart(여러 줄), 표, 단원×묶음 정답률. 075 없으면 get_monthly_report 값으로 대신.
+- 요약 카드(monthShotCard): 두 달 이상 점수가 있으면 '월별 성적 추이'(TM.months 최근 6개월 평균·반 평균, 반 내 위치 변화).
+- 검증: 가짜 sb + Playwright(라이트·다크·390px, 월별·주차별·시험별, 075 없음 대체). 로컬 Postgres 16에서 075 함수 실행 확인. 실제 서버·실데이터 확인은 안 함.
 ## 시험 성적표를 주간 리포트로 합치기 + 다른 주차 리포트 목록 (v0.1.99, DB 074, Claude 2026-12-15)
 - 정서진: 시험 성적표(?r)와 주간 리포트(?w)를 따로 둘 필요 없다 → "주간리포트로 합치자". 이어서 "자세히 보기 밑에 전주차 리포트 보기 링크".
 - weeklyPage: 그 주 시험 토큰으로 loadReportData(get_report+get_report_all, 캐시) → 히어로 6칸(점수·반/전체 석차·틀린 문항·출결·숙제)+틀린 번호, 요약 탭 주간 리포트/성적표/약점 복습, weekShotCard에 '이번 주 테스트'(정오표·오답 표). 자세히 보기 안에 reportPage(tok, el, {embed:true})로 문항별 결과·통계.

@@ -410,6 +410,26 @@ label.btn{cursor:pointer}
 .mr-weak{margin:0 0 12px;font-size:14px;color:var(--ink-2)}.mr-weak b{color:var(--danger);font-weight:500}
 .mr-learn{white-space:pre-wrap}
 .mr-tbl td.num{white-space:nowrap}
+.mr-tbl tr.mr-cur td{background:var(--sunken)}
+.mr-sub{margin:0 0 6px;font-size:14px;font-weight:600}
+.mt-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:6px 0 12px}
+.mt-range{display:flex;align-items:center;gap:8px;font-size:14px}.mt-range>span{font-family:var(--mono);font-size:12px;color:var(--ink-3)}.mt-range em{font-style:normal;color:var(--ink-3)}
+.mt-range select{width:auto;min-width:0}
+.mt-quick{display:flex;gap:6px;flex-wrap:wrap}
+.mt-unit{display:inline-flex;gap:4px;padding:4px;border-radius:var(--r-md);background:var(--sunken)}
+.mt-unit button{border:0;background:none;color:var(--ink-2);font:inherit;font-size:14px;padding:6px 12px;border-radius:var(--r-sm);cursor:pointer}
+.mt-unit button[aria-checked="true"]{background:var(--surface,var(--bg));color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
+.mt-picks{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.mt-chip{border:1px solid var(--line);background:none;color:var(--ink-2);font:inherit;font-size:14px;padding:6px 12px;border-radius:999px;cursor:pointer}
+.mt-chip[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);font-weight:600}
+.mt-chip[aria-pressed="true"]::before{content:"✓ "}
+.mt-range-txt{margin:0 0 8px}
+.mt-say{margin:0 0 12px;font-size:14px;color:var(--ink-2)}.mt-say b{color:var(--ink);font-weight:600}
+.mt-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px 22px;margin-bottom:14px}
+.mt-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--ink-2);margin-top:2px}.mt-leg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.mt-chart .lb{font-size:12px}
+.mt-card .mr-tbl th,.mt-card .mr-tbl td{white-space:nowrap}
+@media (max-width:520px){.mt-range{width:100%}.mt-range select{flex:1}}.mr-sub small{font-weight:400;color:var(--ink-3);margin-left:6px}
 .rp-extra{margin:10px 0 0;font-size:14px;color:var(--ink-2);white-space:pre-wrap}.rp-extra b{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--ink-3);font-weight:400;margin-right:8px}
 .mr-cmt{margin:0;white-space:pre-wrap;line-height:1.7;font-size:15px}
 .mr-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
@@ -5460,11 +5480,181 @@ async function clinicVotePage() {
   };
 }
 
+/* ---------- 월간 리포트 성적 추이 골라 보기 (정서진 2026-12-15, DB 075) ----------
+   "월간은 여러 성적 추이를 좀 더 자세하게" + "보고 싶은 통계를 선택해서, 언제부터 언제까지를 위에서 정하고 보는 거지"
+   tr = get_monthly_trend(token): 12개월 시험(반·전체 평균·석차·문항 답)·출결·숙제·클리닉·수업 주차.
+   함수가 없으면(DB 075 전) get_monthly_report 값(시험 6개월, 나머지는 이번 달)으로 대신해요. */
+const TREND_METRICS = [
+  ['me', '내 점수', 'score'], ['cls', '반 평균', 'score'], ['all', '전체 평균', 'score'], ['vs', '반 평균 대비', 'diff'],
+  ['top', '반 석차', 'rank'], ['allTop', '전체 석차', 'rank'],
+  ['att', '출석률', 'rate'], ['hw', '숙제 양호율', 'rate'], ['clinic', '클리닉 참석', 'count'], ['unit', '단원별 정답률', 'unit']];
+const TREND_KEY = 'rp.trend.v1';
+function monthTrendData(tr, d, y, mo) {
+  const src = tr || { tests: d.tests, attendance: d.attendance, homework: d.homework, clinic: d.clinic, weeks: d.lessons };
+  const mean = a => a.length ? a.reduce((p, q) => p + q, 0) / a.length : null;
+  const norm = t => !t.absent && t.score != null && +t.full > 0 ? 100 * t.score / t.full : null;
+  const cNorm = t => t.avg != null && +t.full > 0 ? 100 * t.avg / t.full : null;
+  const aNorm = t => t.all_avg != null && +t.full > 0 && +t.all_n > +t.n ? 100 * t.all_avg / t.full : null;
+  const tests = (src.tests || []).slice().sort((a, b) => String(a.held_on).localeCompare(String(b.held_on)) || (a.round_no || 0) - (b.round_no || 0));
+  const att = src.attendance || [], hw = src.homework || [], cl = src.clinic || [];
+  const OK = ['present', 'late', 'early'];
+  /* 한 묶음(달·주·시험)의 통계 */
+  const agg = (T, A, H, C) => {
+    const took = T.filter(t => norm(t) != null), units = {};
+    T.forEach(t => { if (t.absent || !Array.isArray(t.key) || !Array.isArray(t.units)) return; const a = t.answers || [];
+      t.key.forEach((k, j) => unitTally(units, qUnitsOf(t.units, j), isRight(k, a[j] || ''))); });
+    const rk = took.filter(t => t.rank && t.n > 1), ak = took.filter(t => t.all_rank && +t.all_n > +t.n);
+    const me = mean(took.map(norm)), cls = mean(took.map(cNorm).filter(v => v != null)), all = mean(took.map(aNorm).filter(v => v != null));
+    return { n: T.length, took: took.length, absent: T.filter(t => t.absent).length, me, cls, all, vs: me != null && cls != null ? me - cls : null,
+      top: rk.length ? mean(rk.map(t => t.rank / t.n * 100)) : null, allTop: ak.length ? mean(ak.map(t => t.all_rank / t.all_n * 100)) : null,
+      rankTxt: rk.length === 1 ? `${rk[0].rank}/${rk[0].n}` : '', allTxt: ak.length === 1 ? `${ak[0].all_rank}/${ak[0].all_n}` : '',
+      attN: A.length, attOk: A.filter(a => OK.includes(a.status)).length, att: A.length ? A.filter(a => OK.includes(a.status)).length / A.length * 100 : null,
+      hwN: H.length, good: H.filter(h => hwSt(h) === 'good').length, hw: H.length ? H.filter(h => hwSt(h) === 'good').length / H.length * 100 : null,
+      clinic: C.length ? C.filter(c => c.status === 'attended').length : null, clinicN: C.length, units, has: T.length + A.length + H.length + C.length > 0 };
+  };
+  const mk = s => String(s).slice(0, 7), months = [];
+  for (let i = 11; i >= 0; i--) {
+    const dt = new Date(y, mo - 1 - i, 1), key = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}`, f = x => mk(x) === key;
+    months.push({ key, label: `${dt.getMonth() + 1}월`, long: `${dt.getFullYear()}년 ${dt.getMonth() + 1}월`,
+      ...agg(tests.filter(t => f(t.held_on)), att.filter(a => f(a.day)), hw.filter(h => f(h.day)), cl.filter(c => f(c.day))) });
+  }
+  const firstIdx = months.findIndex(m => m.has);
+  return { months: months.slice(Math.max(firstIdx < 0 ? 11 : firstIdx, 6)), all12: months, first: firstIdx < 0 ? 11 : firstIdx,
+    tests, att, hw, cl, weeks: src.weeks || [], agg, norm, cNorm, hasAll: tests.some(t => +t.all_n > +t.n), full: !!tr };
+}
+/* 여러 줄 꺾은선. series = [{name, vals, color, dash}] */
+function multiChart(xs, series, { min = 0, max = 100, invert = false, fmt = v => fmtScore(v) } = {}) {
+  const narrow = window.innerWidth < 560, W = narrow ? 340 : 460, H = narrow ? 200 : 220, L = 34, R = 16, T = 22, B = 30, n = xs.length;
+  const px = i => L + 10 + (W - L - R - 20) * (n === 1 ? .5 : i / (n - 1)), span = Math.max(1, max - min);
+  const py = v => { const r = (v - min) / span; return invert ? T + (H - T - B) * r : H - B - (H - T - B) * r; };
+  const step = Math.max(1, Math.ceil(n / (narrow ? 5 : 8))), lab = i => n <= (narrow ? 6 : 9) || i === n - 1 || i % step === 0;
+  const g = [min, (min + max) / 2, max];
+  return `<svg class="trend mt-chart" viewBox="0 0 ${W} ${H}" role="img">
+    ${g.map(v => `<line class="g" x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}"/><text class="ax" x="${L - 6}" y="${py(v) + 4}" text-anchor="end">${Math.round(v)}</text>`).join('')}
+    ${series.map(s => { const p = s.vals.map((v, i) => v != null ? `${px(i)},${py(v)}` : null).filter(Boolean);
+      return (p.length > 1 ? `<polyline points="${p.join(' ')}" style="stroke:${s.color};stroke-width:${s.dash ? 1.8 : 2.6}${s.dash ? ';stroke-dasharray:5 4' : ''}"/>` : '')
+        + s.vals.map((v, i) => v == null ? '' : `<circle cx="${px(i)}" cy="${py(v)}" r="${s.dash ? 2.5 : 3.8}" style="fill:${s.color}"/>${s.label && lab(i) ? `<text class="lb" x="${px(i)}" y="${py(v) + (invert ? 16 : -8)}" text-anchor="middle" style="fill:${s.color}">${esc(fmt(v))}</text>` : ''}`).join(''); }).join('')}
+    ${xs.map((x, i) => i % step && i !== n - 1 ? '' : `<text class="ax" x="${px(i)}" y="${H - 8}" text-anchor="middle">${esc(x)}</text>`).join('')}</svg>
+    <div class="mt-leg">${series.map(s => `<span><i style="background:${s.color};${s.dash ? 'opacity:.6' : ''}"></i>${esc(s.name)}</span>`).join('')}</div>`;
+}
+/* 화면 위 '성적 추이' 카드: 기간·단위·통계를 고르면 아래 그래프와 표가 바로 바뀌어요 */
+function monthTrendCard(M, { md, lvl }) {
+  const months = M.all12;
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(TREND_KEY) || 'null'); } catch { return null; } })();
+  const st = { from: Math.max(M.first, 6), to: 11, unit: 'month', pick: new Set(saved?.pick || ['me', 'cls', 'top']) };
+  if (saved?.unit) st.unit = saved.unit;
+  const opt = sel => months.map((m, i) => `<option value="${i}"${i === sel ? ' selected' : ''}${m.has ? '' : ' class="mt-none"'}>${m.long}${m.has ? '' : ' (기록 없음)'}</option>`).join('');
+  const html = `<section class="card rp-card mt-card" id="mtCard"><h2 class="h2">성적 추이 <small>기간과 보고 싶은 통계를 골라 보세요</small></h2>
+    <div class="mt-ctl">
+      <label class="mt-range"><span>기간</span><select data-from aria-label="시작 달">${opt(st.from)}</select><em>~</em><select data-to aria-label="끝 달">${opt(st.to)}</select></label>
+      <div class="mt-quick">${[[3, '최근 3개월'], [6, '최근 6개월'], [12, '최근 1년']].map(([k, l]) => `<button type="button" class="btn sm" data-q="${k}">${l}</button>`).join('')}</div>
+      <div class="seg mt-unit" role="radiogroup" aria-label="단위">${[['month', '월별'], ['week', '주차별'], ['test', '시험별']].map(([k, l]) => `<button type="button" role="radio" data-u="${k}" aria-checked="${st.unit === k}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="mt-picks" role="group" aria-label="보고 싶은 통계">${TREND_METRICS.filter(([k]) => M.hasAll || !['all', 'allTop'].includes(k)).map(([k, l]) => `<button type="button" class="mt-chip" data-m="${k}" aria-pressed="${st.pick.has(k)}">${l}</button>`).join('')}</div>
+    <div class="mt-body"></div></section>`;
+  const draw = card => {
+    const body = card.querySelector('.mt-body'), a = Math.min(st.from, st.to), b = Math.max(st.from, st.to);
+    const keys = new Set(months.slice(a, b + 1).map(m => m.key)), inR = s => keys.has(String(s).slice(0, 7));
+    const T = M.tests.filter(t => inR(t.held_on)), A = M.att.filter(x => inR(x.day)), H = M.hw.filter(x => inR(x.day)), C = M.cl.filter(x => inR(x.day));
+    /* 묶음 만들기 */
+    let rows;
+    if (st.unit === 'month') rows = months.slice(a, b + 1).map(m => ({ x: m.label, x2: m.long, cur: m === months[11], ...m }));
+    else if (st.unit === 'test') rows = T.map(t => ({ x: md(t.held_on), x2: `${md(t.held_on)} ${t.title || ''}`, t, ...M.agg([t], [], [], []) }));
+    else {
+      const wk = {}; M.weeks.forEach(w => { if (w.week) wk[w.day] = w.week; });
+      const mon = s => { const dt = new Date(s + 'T00:00:00'); dt.setDate(dt.getDate() - (dt.getDay() + 6) % 7); return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`; };
+      const days = [...new Set([...T.map(t => t.held_on), ...A.map(x => x.day), ...H.map(x => x.day), ...C.map(x => x.day)])].sort(), g = [];
+      days.forEach(dy => { const m0 = mon(dy), k = wk[dy] ? 'w' + wk[dy] + '@' + m0 : 'd' + m0; let r = g.find(z => z.k === k || (z.m0 === m0)); if (!r) g.push(r = { k, m0, w: wk[dy], days: [] }); if (!r.w && wk[dy]) r.w = wk[dy]; r.days.push(dy); });
+      rows = g.map(r => { const f = s => r.days.includes(s); return { x: r.w ? `${r.w}주차` : `${md(r.m0)}주`, x2: `${r.w ? r.w + '주차 · ' : ''}${r.days.map(md).join(', ')}`,
+        ...M.agg(T.filter(t => f(t.held_on)), A.filter(x => f(x.day)), H.filter(x => f(x.day)), C.filter(x => f(x.day))) }; });
+    }
+    const P = st.pick, on = k => P.has(k);
+    if (!P.size) { body.innerHTML = '<p class="empty">위에서 보고 싶은 통계를 하나 이상 골라 주세요.</p>'; return; }
+    if (!rows.length) { body.innerHTML = '<p class="empty">고른 기간에 기록이 없어요. 기간을 넓혀 보세요.</p>'; return; }
+    const xs = rows.map(r => r.x), col = { me: 'var(--accent)', cls: 'var(--ink-3)', all: '#9b6bd6', top: 'var(--accent)', allTop: '#9b6bd6', att: 'var(--ok)', hw: '#e0912b' };
+    const ser = ks => ks.filter(on).map(k => ({ name: TREND_METRICS.find(x => x[0] === k)[1], vals: rows.map(r => r[k]), color: col[k], dash: k === 'cls' || k === 'all' && on('me'), label: k === 'me' || k === 'top' || (k === 'all' && !on('me')) || (k === 'cls' && !on('me')) || k === 'att' || k === 'hw' || (k === 'allTop' && !on('top')) }));
+    const has = k => rows.some(r => r[k] != null);
+    const f = v => v == null ? '-' : fmtScore(v), pc = v => v == null ? '-' : `상위 ${Math.max(1, Math.round(v))}%`;
+    const dc = (v, unit = '점') => v == null || isNaN(v) ? '-' : `<b class="num" style="color:${v > 0 ? 'var(--ok)' : v < 0 ? 'var(--danger)' : 'var(--ink-2)'}">${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtScore(Math.abs(v))}${unit}</b>`;
+    const charts = [];
+    const sc = ser(['me', 'cls', 'all']); if (sc.length && sc.some(s => s.vals.filter(v => v != null).length >= 1) && ['me', 'cls', 'all'].some(has)) charts.push(['점수', '100점 환산', multiChart(xs, sc)]);
+    if (on('vs') && has('vs')) { const v = rows.map(r => r.vs).filter(x => x != null), lim = Math.max(10, Math.ceil(Math.max(...v.map(Math.abs)) / 10) * 10);
+      charts.push(['반 평균 대비', '0보다 위면 반 평균보다 높아요', multiChart(xs, [{ name: '반 평균 대비', vals: rows.map(r => r.vs), color: 'var(--accent)', label: 1 }], { min: -lim, max: lim, fmt: x => (x > 0 ? '+' : '') + fmtScore(x) })]); }
+    const rc = ser(['top', 'allTop']); if (rc.length && ['top', 'allTop'].some(has)) charts.push(['석차 위치', '상위 % · 위로 갈수록 높은 등수', multiChart(xs, rc, { invert: true, fmt: v => `${Math.max(1, Math.round(v))}%` })]);
+    const hc = ser(['att', 'hw']); if (hc.length && ['att', 'hw'].some(has)) charts.push(['출석 · 숙제', '%', multiChart(xs, hc, { fmt: v => Math.round(v) + '%' })]);
+    const cols = [];
+    if (on('me')) cols.push(['내 점수', r => r.me == null ? (r.absent ? '결시' : '-') : `<b>${f(r.me)}</b>${st.unit !== 'test' && r.took > 1 ? ` <small class="help">${r.took}회</small>` : ''}`]);
+    if (on('me')) cols.push(['직전 대비', (r, i) => { const pv = rows.slice(0, i).reverse().find(z => z.me != null); return r.me != null && pv ? dc(r.me - pv.me) : '-'; }]);
+    if (on('cls')) cols.push(['반 평균', r => f(r.cls)]);
+    if (on('all')) cols.push(['전체 평균', r => f(r.all)]);
+    if (on('vs')) cols.push(['반 평균 대비', r => dc(r.vs)]);
+    if (on('top')) cols.push(['반 석차', r => r.top == null ? '-' : st.unit === 'test' && r.rankTxt ? `${r.rankTxt} <small class="help">${pc(r.top)}</small>` : pc(r.top)]);
+    if (on('allTop')) cols.push(['전체 석차', r => r.allTop == null ? '-' : st.unit === 'test' && r.allTxt ? `${r.allTxt} <small class="help">${pc(r.allTop)}</small>` : pc(r.allTop)]);
+    if (on('att')) cols.push(['출석률', r => r.att == null ? '-' : `<b>${Math.round(r.att)}%</b> <small class="help">${r.attOk}/${r.attN}</small>`]);
+    if (on('hw')) cols.push(['숙제 양호율', r => r.hw == null ? '-' : `<b>${Math.round(r.hw)}%</b> <small class="help">${r.good}/${r.hwN}</small>`]);
+    if (on('clinic')) cols.push(['클리닉 참석', r => r.clinicN ? `${r.clinic}/${r.clinicN}회` : '-']);
+    const first = st.unit === 'test' ? ['날짜', '시험'] : [st.unit === 'month' ? '달' : '주'];
+    const tbl = cols.length ? `<div class="tbl-wrap"><table class="tbl mr-tbl"><thead><tr>${[...first, ...cols.map(c => c[0])].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) =>
+      `<tr${r.cur ? ' class="mr-cur"' : ''}>${st.unit === 'test' ? `<td class="num">${r.x}</td><td>${esc(r.t.title || '')} <small class="help">${lvl(r.t)}</small></td>` : `<td><b>${esc(r.x)}</b>${st.unit === 'week' ? ` <small class="help">${esc(r.x2.split(' · ').pop())}</small>` : ''}</td>`}${cols.map(c => `<td class="num">${c[1](r, i)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    /* 요약 문장: 처음 → 끝 */
+    const sc2 = rows.filter(r => r.me != null), s0 = sc2[0], s1 = sc2[sc2.length - 1], say = [];
+    if (s0 && s1 && s0 !== s1) {
+      say.push(`${esc(s0.x)} <b class="num">${f(s0.me)}점</b> → ${esc(s1.x)} <b class="num">${f(s1.me)}점</b> (${dc(s1.me - s0.me)})`);
+      const r0 = rows.find(r => r.top != null), r1 = rows.slice().reverse().find(r => r.top != null);
+      if (r0 && r1 && r0 !== r1) say.push(`반 석차 ${pc(r0.top)} → ${pc(r1.top)}`);
+      const up = sc2.slice(1).filter((r, i) => r.me > sc2[i].me).length;
+      if (sc2.length >= 3) say.push(`${sc2.length - 1}번 중 ${up}번 올랐어요`);
+    }
+    /* 단원별 정답률: 단원 × 묶음 (최근 6칸) */
+    let unitHtml = '';
+    if (on('unit')) {
+      const ur = rows.filter(r => Object.keys(r.units || {}).length).slice(-6);
+      if (!ur.length) unitHtml = '<p class="empty">고른 기간 시험지에 단원이 등록돼 있지 않아요.</p>';
+      else {
+        const names = {}; ur.forEach(r => Object.values(r.units).forEach(u => { const x = names[u.name] ||= { name: u.name, n: 0, ok: 0, wn: 0, wok: 0 }; x.n += u.n; x.ok += u.ok; x.wn += u.wn; x.wok += u.wok; }));
+        const list = Object.values(names).sort((p, q) => unitWRate(p) - unitWRate(q) || q.n - p.n).slice(0, 15);
+        const cell = u => u ? `<td class="num"><b style="color:${u.ok / u.n < .6 ? 'var(--danger)' : 'inherit'}">${Math.round(u.ok / u.n * 100)}%</b> <small class="help">${u.ok}/${u.n}</small></td>` : '<td class="num" style="color:var(--ink-3)">-</td>';
+        unitHtml = `<div class="tbl-wrap"><table class="tbl mr-tbl"><thead><tr>${['단원', ...ur.map(r => r.x), '합계', '변화'].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${list.map(u => {
+          const seen = ur.filter(r => r.units[u.name]), p = x => x.ok / x.n * 100, ch = seen.length >= 2 ? p(seen[seen.length - 1].units[u.name]) - p(seen[seen.length - 2].units[u.name]) : null;
+          return `<tr><td>${esc(u.name)}${isWeakUnit(u) ? ' <span class="tag" style="color:var(--danger)">약함</span>' : ''}</td>${ur.map(r => cell(r.units[u.name])).join('')}<td class="num">${Math.round(u.ok / u.n * 100)}%</td><td class="num">${ch == null ? '-' : dc(Math.round(ch), '%p')}</td></tr>`; }).join('')}</tbody></table></div>
+          <p class="help" style="margin-top:8px">변화 = 마지막으로 본 때와 그 전의 정답률 차이 · 60% 아래는 빨간색</p>`;
+      }
+      unitHtml = `<h3 class="mr-sub" style="margin-top:18px">단원별 정답률</h3>${unitHtml}`;
+    }
+    const nTxt = `${months[a].long} ~ ${months[b].long} · 테스트 ${T.filter(t => norm(t) != null).length}회${T.some(t => t.absent) ? ` (결시 ${T.filter(t => t.absent).length})` : ''}`;
+    body.innerHTML = `<p class="help mt-range-txt">${nTxt}</p>${say.length ? `<p class="mt-say">${say.join(' · ')}</p>` : ''}
+      ${charts.length ? `<div class="mt-charts">${charts.map(([h, s, c]) => `<div><p class="mr-sub">${h} <small>${s}</small></p>${c}</div>`).join('')}</div>` : (cols.length && !on('clinic') ? '<p class="empty">고른 통계는 그래프로 그릴 기록이 아직 없어요.</p>' : '')}
+      ${tbl}${unitHtml}
+      ${st.unit === 'test' && (on('att') || on('hw') || on('clinic')) ? '<p class="help" style="margin-top:8px">출석·숙제·클리닉은 시험별로 나눌 수 없어서 월별·주차별에서 보여요.</p>' : ''}
+      ${!M.full ? '<p class="help" style="margin-top:8px">지난 달 출결·숙제와 전체 학생 비교는 서버 업데이트 뒤에 나와요.</p>' : ''}`;
+    body.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
+  };
+  const norm = M.norm;
+  const bind = root => {
+    const card = root.querySelector('#mtCard'); if (!card) return;
+    const save = () => { try { localStorage.setItem(TREND_KEY, JSON.stringify({ pick: [...st.pick], unit: st.unit })); } catch {} };
+    const fromS = card.querySelector('[data-from]'), toS = card.querySelector('[data-to]');
+    card.addEventListener('change', e => { if (e.target === fromS) st.from = +fromS.value; if (e.target === toS) st.to = +toS.value;
+      if (st.from > st.to) { [st.from, st.to] = [st.to, st.from]; fromS.value = st.from; toS.value = st.to; } draw(card); });
+    card.addEventListener('click', e => {
+      const q = e.target.closest('[data-q]'), u = e.target.closest('[data-u]'), m = e.target.closest('[data-m]');
+      if (q) { st.to = 11; st.from = 12 - +q.dataset.q; fromS.value = st.from; toS.value = st.to; }
+      else if (u) { st.unit = u.dataset.u; card.querySelectorAll('[data-u]').forEach(x => x.setAttribute('aria-checked', x === u)); save(); }
+      else if (m) { const k = m.dataset.m; st.pick.has(k) ? st.pick.delete(k) : st.pick.add(k); m.setAttribute('aria-pressed', st.pick.has(k)); save(); }
+      else return;
+      draw(card);
+    });
+    draw(card);
+  };
+  return { html, bind };
+}
 /* tok·root를 주면 운영실 '학부모 화면 미리보기' 창 안에 같은 화면을 그려요 */
 async function monthlyPage(tok = MONTH_TOKEN, root = null) {
   const app = root || document.getElementById('app'), MONTH_TOKEN = tok;
   if (!root) document.title = '월간 리포트 · 오준석T';
   app.innerHTML = '<div class="boot">리포트를 불러오는 중…</div>';
+  /* 12개월 추이(DB 075)는 같이 불러오고, 함수가 없으면 월간 리포트 값만으로 그려요 */
+  const trP = sb.rpc('get_monthly_trend', { t: MONTH_TOKEN }).then(r => r.error ? null : r.data, () => null);
   const { data, error } = await sb.rpc('get_monthly_report', { t: MONTH_TOKEN });
   if (error || !data) {
     app.innerHTML = `<div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<div class="lock" style="margin-top:24px">${ico('lock')}<b>리포트를 찾지 못했어요</b><p>링크가 잘못됐거나 기록이 지워졌어요. 학원에 문의해 주세요.</p></div></div></div>`;
@@ -5472,6 +5662,7 @@ async function monthlyPage(tok = MONTH_TOKEN, root = null) {
   }
   const d = data, ac = d.academy || {};
   const [y, mo] = String(d.month).split('-').map(Number);
+  const TM = monthTrendData(await trP, d, y, mo), tmCur = TM.all12[11];
   const lessons = (d.lessons || []).filter(l => l.learned || l.level);
   const att = d.attendance || [], hw = d.homework || [], tests = d.tests || [], cur = tests.filter(t => t.in_month), prev = tests.filter(t => !t.in_month);
   const pct = (a, b) => b ? Math.round(a / b * 100) : null;
@@ -5497,16 +5688,13 @@ async function monthlyPage(tok = MONTH_TOKEN, root = null) {
     k.forEach((kk, i) => unitTally(uni, qUnitsOf(t.units, i), isRight(kk, a[i] || ''))); });
   const uList = Object.values(uni).sort((a, b) => a.ok / a.n - b.ok / b.n || unitWRate(a) - unitWRate(b) || b.n - a.n).slice(0, 10);
   const weak = Object.values(uni).filter(u => isWeakUnit(u)).sort((a, b) => unitWRate(a) - unitWRate(b) || b.wn - a.wn).slice(0, 3);
-  const pts = tests.filter(t => t.absent || t.score != null);
-  const scoreChart = pts.length >= 2 ? lineChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) })), { label: v => fmtScore(v) }) : '';
-  const rpts = tests.filter(t => t.rank && t.n);
-  const rankChart = rpts.length >= 2 ? lineChart(rpts.map(t => ({ x: md(t.held_on), v: t.rank, tag: `${t.rank}/${t.n}` })), { min: 1, max: Math.max(2, ...rpts.map(t => +t.n)), invert: true, label: (v, p) => p.tag }) : '';
   const tbl = (h, rows) => `<div class="tbl-wrap"><table class="tbl mr-tbl"><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
   const card = (title, small, body) => `<section class="card rp-card"><h2 class="h2">${title}${small ? ` <small>${small}</small>` : ''}</h2>${body}</section>`;
   const kpi = (label, v, unit, note) => `<div><span>${label}</span><b class="num">${v == null ? '-' : v}${v == null ? '' : `<small>${unit}</small>`}</b>${note ? `<em class="mr-note">${note}</em>` : ''}</div>`;
   const CL = { booked: '예약', attended: '참석', absent: '불참' };
   const hwPill = h => { const [l, c] = HW_ST[hwSt(h)] || ['-', 'var(--ink-3)']; return `<span style="color:${c}">${l}</span>`; };
   const info = [['이름', d.student], ['학년', d.grade], ['학교', d.school], ['학원', [ac.academy, d.branch].filter(Boolean).join(' ')], ['수업', d.class_name || d.class]].filter(x => x[1]);
+  const trendCard = monthTrendCard(TM, { md, lvl });
 
   app.innerHTML = `<div class="rp"><div class="rp-in">
     <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
@@ -5524,20 +5712,21 @@ async function monthlyPage(tok = MONTH_TOKEN, root = null) {
       </div>
       <div class="mr-cmp">
         ${vsCls != null ? `<span>반 평균 대비 <b class="num" style="color:${vsCls >= 0 ? 'var(--ok)' : 'var(--danger)'}">${sign(vsCls)}점</b></span>` : ''}
+        ${tmCur.me != null && tmCur.all != null ? `<span>전체 평균 대비 <b class="num" style="color:${tmCur.me >= tmCur.all ? 'var(--ok)' : 'var(--danger)'}">${sign(tmCur.me - tmCur.all)}점</b></span>` : ''}
+        ${tmCur.allTop != null ? `<span>전체 학생 중 <b class="num">상위 ${Math.max(1, Math.round(tmCur.allTop))}%</b></span>` : ''}
         ${diff != null ? `<span>지난 달 대비 <b class="num" style="color:${diff >= 0 ? 'var(--ok)' : 'var(--danger)'}">${sign(diff)}점</b></span>` : ''}
         ${best ? `<span>이번 달 최고 <b class="num">${fmtScore(norm(best))}점</b> (${md(best.held_on)})</span>` : ''}
         ${hw.length ? `<span>숙제 제출률 <b class="num">${hwSub}%</b></span>` : ''}
       </div>
       <p class="help" style="margin-top:12px">테스트 점수는 100점 만점으로 환산했어요. 기록이 없는 항목은 '-'로 나와요.</p>
     </section>
+    ${trendCard.html}
     ${d.comment ? card('선생님 한마디', ac.teacher ? esc(ac.teacher) + ' 선생님' : '', `<p class="mr-cmt">${esc(d.comment)}</p>`) : ''}
     ${card('수업 기록', '오늘 배운 내용 · 복습 테스트 난이도', lessons.length ? tbl(['날짜', '주차', '배운 내용', '난이도'], lessons.map(l => `<tr><td class="num">${md(l.day)}</td><td class="num">${l.week ? l.week + '주차' : '-'}</td><td class="mr-learn">${esc(l.learned || '-')}</td><td>${LEVEL[l.level] || (cur.find(t => t.held_on === l.day) ? lvl(cur.find(t => t.held_on === l.day)) : '-')}</td></tr>`)) : '<p class="empty">이번 달 수업 기록이 아직 없어요.</p>')}
     ${card('출결', `기록 ${att.length}회`, att.length ? `<div class="mr-chips">${ATT.map(([k, l]) => cnt(k) ? `<span class="tag">${l} <b class="num">${cnt(k)}</b></span>` : '').join('')}</div>
       <div class="mr-days">${att.map(a => `<span class="mr-day" style="--c:${ATT_C[a.status] || 'var(--ink-3)'}"><i></i><span class="num">${md(a.day)}</span> ${esc(attLabel(a.status))}</span>`).join('')}</div>` : '<p class="empty">출결 기록이 없어요.</p>')}
     ${card('복습 테스트', `${cur.length}회`, cur.length ? tbl(['날짜', '시험', '난이도', '점수', '반 평균', '석차', ''], cur.map(t => `<tr><td class="num">${md(t.held_on)}</td><td>${esc(t.title || '')}</td><td>${lvl(t)}</td><td class="num">${t.absent ? '결시' : t.score == null ? '-' : `<b>${fmtScore(+t.score)}</b> / ${fmtScore(+t.full)}`}</td><td class="num">${t.avg ?? '-'}</td><td class="num">${t.rank ? `${t.rank} / ${t.n}` : '-'}</td><td>${t.token && !t.absent && t.score != null ? `<a class="btn sm" href="${reportUrl(t.token)}">성적표 확인하기</a>` : ''}</td></tr>`)) : '<p class="empty">이번 달에 본 테스트가 없어요.</p>')}
     ${card('숙제 이행도', hw.length ? `양호 ${hwN('good')} · 미흡 ${hwN('poor')} · 미제출 ${hwN('missing')}` : '', hw.length ? `<div class="mr-hwbar">${['good', 'poor', 'missing'].map(k => hwN(k) ? `<i style="flex:${hwN(k)};background:${HW_ST[k][1]}" title="${HW_ST[k][0]} ${hwN(k)}"></i>` : '').join('')}</div>` + tbl(['날짜', '숙제', '이행도'], hw.map(h => `<tr><td class="num">${md(h.day)}</td><td>${esc(h.title)}</td><td>${hwPill(h)}</td></tr>`)) : '<p class="empty">숙제 기록이 없어요.</p>')}
-    ${card('점수 추이', '최근 6개월 · 파란 선 = 내 점수, 점선 = 반 평균 (100점 환산)', scoreChart || '<p class="empty">테스트를 두 번 이상 보면 그래프가 나와요.</p>')}
-    ${card('등수 추이', '반 석차 · 위로 갈수록 높은 등수', rankChart || '<p class="empty">테스트를 두 번 이상 보면 그래프가 나와요.</p>')}
     ${card('단원별 정답률', '이번 달 테스트 기준 · 낮은 순', uList.length ? `${weak.length ? `<p class="mr-weak">약한 단원 <b>${weak.map(u => esc(u.name)).join(', ')}</b></p>` : '<p class="mr-weak">정답률 60% 아래인 단원이 없어요.</p>'}<div class="wbs">${uList.map(u => `<div class="wb unit"><span class="wb-no">${esc(u.name)}</span><span class="wb-bar"><i style="width:${Math.round(u.ok / u.n * 100)}%;background:${u.ok / u.n < .6 ? 'var(--danger)' : 'var(--accent)'}"></i></span><span class="num wb-v">${Math.round(u.ok / u.n * 100)}%</span><span class="num wb-me">${u.ok}/${u.n}문항</span></div>`).join('')}</div>` : '<p class="empty">시험지에 단원이 등록되면 여기에 나와요.</p>')}
     ${card('클리닉 참여', (d.clinic || []).length ? `참석 ${d.clinic.filter(c => c.status === 'attended').length} / ${d.clinic.length}회` : '', (d.clinic || []).length ? tbl(['날짜', '내용', '상태'], d.clinic.map(c => `<tr><td class="num">${md(c.day)} ${esc(c.time || '')}</td><td>${esc(c.title || '클리닉')}</td><td>${CL[c.status] || ''}</td></tr>`)) : '<p class="empty">이번 달 클리닉 기록이 없어요.</p>')}
     ${(d.school_exams || []).length ? card('학교 시험', '', tbl(['날짜', '과목', '시험', '점수'], d.school_exams.map(x => `<tr><td class="num">${md(x.day)}</td><td>${esc(x.subject)}</td><td>${esc(x.title)}</td><td class="num"><b>${fmtScore(+x.score)}</b> / ${fmtScore(+x.max)}</td></tr>`))) : ''}
@@ -5546,8 +5735,9 @@ async function monthlyPage(tok = MONTH_TOKEN, root = null) {
   /* 사진으로 다운로드 (카드형 한 장) */
   let extraP;
   const monthCard = async () => { const extra = await (extraP ||= sb.rpc('get_monthly_extra', { t: MONTH_TOKEN }).then(r => r.error ? null : r.data, () => null));
-    return monthShotCard({ d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra }); };
+    return monthShotCard({ d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra, TM }); };
   app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => [await monthCard(), shotFile('monthly', d.month)]);
+  trendCard.bind(app);
   rpSummary(app, { root, cards: [['month', '월간 리포트', monthCard, shotFile('monthly', d.month)]] });
   /* 휴대폰에서 표가 세로로 접힐 때 칸 이름을 앞에 붙여요 */
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
@@ -6146,14 +6336,20 @@ function weekShotCard({ d, wk, last, hwSum, norm, cNorm, md, main = null, mx = n
 }
 /* 월간 리포트 링크(?m) 사진 */
 function monthShotCard(m) {
-  const { d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra } = m;
+  const { d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra, TM } = m;
   const last = new Date(y, mo, 0).getDate(), md = s => { const [, a, b] = String(s).split('-'); return `${+a}/${+b}`; };
   const first = took[0], lastT = took[took.length - 1];
   const vs = diff != null ? ['지난 달 대비', sgn(diff), '점'] : first && lastT && first !== lastT ? ['첫 시험 대비', sgn(norm(lastT) - norm(first)), '점'] : ['응시', took.length, '회'];
   const kpis = [['월간 평균', myAvg == null ? null : fmtScore(myAvg), '점'], vs, ['출석', att.length ? attOk : null, `/${att.length}회`], ['숙제 양호', hw.length ? hwN('good') : null, `/${hw.length}회`]];
   const pts = tests.filter(t => t.absent || t.score != null).slice(-8);
   const growth = first && lastT && first !== lastT ? `${fmtScore(norm(first))} → ${fmtScore(norm(lastT))}점` : '';
-  const trend = shotCard('월간 점수 추이', '100점 환산', pts.length >= 2 ? shotChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) }))) + shotLegend(growth) : '<p class="shot-p">테스트를 두 번 이상 보면 그래프가 나와요.</p>');
+  /* 두 달 이상 점수가 있으면 월별 평균 추이 + 반 내 위치 변화, 아니면 이번 달 시험별 */
+  const ms = TM ? TM.months.filter(x => x.me != null) : [];
+  const pcT = v => `상위 ${Math.max(1, Math.round(v))}%`;
+  const mTxt = ms.length >= 2 ? [`${ms[0].label} ${fmtScore(ms[0].me)} → ${ms[ms.length - 1].label} ${fmtScore(ms[ms.length - 1].me)}점`, ms[0].top != null && ms[ms.length - 1].top != null ? `반 내 ${pcT(ms[0].top)} → ${pcT(ms[ms.length - 1].top)}` : ''].filter(Boolean).join(' · ') : '';
+  const trend = ms.length >= 2
+    ? shotCard('월별 성적 추이', `최근 ${TM.months.length}개월 평균 · 100점 환산`, shotChart(TM.months.map(x => ({ x: x.label, v: x.me, v2: x.cls }))) + `<div class="shot-leg"><span><i style="background:#4f86a6"></i>내 월 평균</span><span style="color:#8a94a3">- - - 반 평균</span>${mTxt ? `<b>${esc(mTxt)}</b>` : ''}</div>`)
+    : shotCard('월간 점수 추이', '100점 환산', pts.length >= 2 ? shotChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) }))) + shotLegend(growth) : '<p class="shot-p">테스트를 두 번 이상 보면 그래프가 나와요.</p>');
   const units = shotCard('단원별 정답률', uList.length ? `이번 달 ${uList.reduce((a, u) => a + u.n, 0)}문항 기준` : '', uList.length ? shotBars(uList.slice(0, 7)) : '<p class="shot-p">시험지에 단원이 등록되면 여기에 나와요.</p>');
   const rows = lessons.length ? lessons.slice(0, 7).map(l => { const t = cur.find(z => z.held_on === l.day && norm(z) != null);
       return [l.week ? `${l.week}주차` : md(l.day), [l.learned, t ? `테스트 ${fmtScore(norm(t))}점` : ''].filter(Boolean).join(' · ') || '-']; })
