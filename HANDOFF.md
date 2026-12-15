@@ -11,6 +11,14 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 시험 성적표를 주간 리포트로 합치기 + 다른 주차 리포트 목록 (v0.1.99, DB 074, Claude 2026-12-15)
+- 정서진: 시험 성적표(?r)와 주간 리포트(?w)를 따로 둘 필요 없다 → "주간리포트로 합치자". 이어서 "자세히 보기 밑에 전주차 리포트 보기 링크".
+- weeklyPage: 그 주 시험 토큰으로 loadReportData(get_report+get_report_all, 캐시) → 히어로 6칸(점수·반/전체 석차·틀린 문항·출결·숙제)+틀린 번호, 요약 탭 주간 리포트/성적표/약점 복습, weekShotCard에 '이번 주 테스트'(정오표·오답 표). 자세히 보기 안에 reportPage(tok, el, {embed:true})로 문항별 결과·통계.
+- reportPage는 ?r 예전 링크용으로 그대로(#rp-extra/#rp-note id → .rp-extra-box/.rp-note-box).
+- 074: get_weekly_report_list(token) anon — 같은 반·학생의 수업일(lesson_logs·출결·시험, 오늘까지) weekly_reports 행 만들고 목록 반환. get_weekly_report 재정의: 같은 주차(start_day 기준) 시험도 today=true+토큰.
+- 발송: 링크 고르기에서 '시험 성적표' 없앰(combo week/month, test 템플릿은 그 회차 held_on의 주간 리포트, 행 없으면 ?r). 
+- 검증: 가짜 rpc + Playwright 400px(요약·성적표·약점 탭, 자세히, 다른 주차 목록). 실데이터·다크·실기기 확인 안 함.
+
 ## 자료실 반 구분 없애기·주차별 나누기 (v0.1.98, DB 073, Claude 2026-12-15)
 - 정서진: "자료를 반마다 구분하는거를 없애주고", 복습 Test가 '단원 없음' 한 묶음에 주차가 섞여 나오던 것 "주차가 구분이 안돼있는거야 고쳐".
 - 073: 같은 링크 주간지 중복 줄 하나만 남김(tests.material_id 옮김), 072 주간지 과목을 파일 이름 앞 과목으로, 모든 materials.class_id = null.

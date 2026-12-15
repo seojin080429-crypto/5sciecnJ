@@ -386,6 +386,9 @@ label.btn{cursor:pointer}
 /* ---------- 학부모 성적표 ---------- */
 .rp{min-height:100vh;background:var(--bg);padding:28px 16px 48px}
 .rp-in{max-width:640px;margin:0 auto;display:grid;gap:14px}
+.rp-emb{display:grid;gap:14px}
+.rp-wl{display:grid;gap:6px}.rp-wl-i{display:grid;grid-template-columns:72px 1fr auto;align-items:center;gap:10px;padding:11px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);color:var(--ink);text-decoration:none}
+.rp-wl-i:hover{border-color:var(--accent)}.rp-wl-i b{font-weight:600}.rp-wl-i span{color:var(--ink-2);font-size:14px}.rp-wl-i i{font-style:normal;color:var(--ink-3)}.rp-score.six{grid-template-columns:repeat(3,1fr)}@media (max-width:520px){.rp-score.six{grid-template-columns:1fr 1fr}}
 .rp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;font-size:14px;color:var(--ink-2)}
 .rp-logo img{height:40px;width:auto}
 .rp-title{margin:0;font-size:32px;font-weight:600;letter-spacing:-.03em;line-height:1.15}
@@ -5549,11 +5552,13 @@ async function monthlyPage(tok = MONTH_TOKEN, root = null) {
   /* 휴대폰에서 표가 세로로 접힐 때 칸 이름을 앞에 붙여요 */
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
 }
-/* 학부모용 주차별(수업별) 리포트: ?w=<token> (DB 056). 수업 종합 리포트·수업 리포트 버튼에 들어가요.
-   시험이 없는 주에도 배운 내용·출결·숙제·선생님 피드백·클리닉·최근 테스트 흐름이 보여요. */
+/* 학부모용 주간 리포트: ?w=<token> (DB 056). 수업 종합 리포트·수업 리포트·시험 결과 안내 버튼에 들어가요.
+   시험이 없는 주에도 배운 내용·출결·숙제·선생님 피드백·클리닉·최근 테스트 흐름이 보여요.
+   그 주 복습 테스트가 있으면 성적표(?r)를 따로 보내지 않고 여기 합쳐요 (정서진 2026-12-15):
+   첫 카드에 점수·반/전체 석차·틀린 문항, '자세히 보기'에 문항별 결과·통계, 요약 탭에 성적표·약점 복습 카드. */
 async function weeklyPage(tok = WEEK_TOKEN, root = null) {
   const app = root || document.getElementById('app'), WEEK_TOKEN = tok;
-  if (!root) document.title = '주차 리포트 · 오준석T';
+  if (!root) document.title = '주간 리포트 · 오준석T';
   app.innerHTML = '<div class="boot">리포트를 불러오는 중…</div>';
   const { data, error } = await sb.rpc('get_weekly_report', { t: WEEK_TOKEN });
   if (error || !data) {
@@ -5567,6 +5572,10 @@ async function weeklyPage(tok = WEEK_TOKEN, root = null) {
   const norm = t => !t.absent && t.score != null && +t.full > 0 ? 100 * t.score / t.full : null;
   const cNorm = t => t.avg != null && +t.full > 0 ? 100 * t.avg / t.full : null;
   const today = tests.filter(t => t.today), last = today[today.length - 1];
+  /* 그 주 시험의 성적표 데이터 (문항별 답·전체 석차) */
+  const reps = (await Promise.all(today.filter(t => t.token).map(t => loadReportData(t.token).then(r => r && { t, d: r })))).filter(Boolean);
+  const main = reps.find(r => r.t === last) || reps[reps.length - 1] || null, mx = main ? reportShotData(main.d) : null;
+  const AL = main?.d.all, mWrong = mx && !main.d.absent ? mx.wrong : null;
   const lvl = t => LEVEL[t.level] || LEVEL[autoLevel(cNorm(t))] || '-';
   const hwN = k => hw.filter(h => hwSt(h) === k).length;
   const ATT_C = { present: 'var(--ok)', late: '#e0912b', early: '#e0912b', absent: 'var(--danger)', excused: 'var(--ink-3)' };
@@ -5579,7 +5588,7 @@ async function weeklyPage(tok = WEEK_TOKEN, root = null) {
   const attK = d.attendance;
   const pts = tests.filter(t => norm(t) != null);
   const chart = pts.length >= 2 ? lineChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) })), { label: v => fmtScore(v) }) : '';
-  const testRow = t => `<tr><td class="num">${md(t.held_on)}</td><td>${esc(t.title || '')}${t.today ? ' <span class="tag">오늘</span>' : ''}</td><td>${lvl(t)}</td><td class="num">${t.absent ? '결시' : t.score == null ? '-' : `<b>${fmtScore(+t.score)}</b> / ${fmtScore(+t.full)}`}</td><td class="num">${t.avg ?? '-'}</td><td class="num">${t.rank ? `${t.rank} / ${t.n}` : '-'}</td></tr>`;
+  const testRow = t => `<tr><td class="num">${md(t.held_on)}</td><td>${esc(t.title || '')}${t.today ? ' <span class="tag">이번 주</span>' : ''}</td><td>${lvl(t)}</td><td class="num">${t.absent ? '결시' : t.score == null ? '-' : `<b>${fmtScore(+t.score)}</b> / ${fmtScore(+t.full)}`}</td><td class="num">${t.avg ?? '-'}</td><td class="num">${t.rank ? `${t.rank} / ${t.n}` : '-'}</td></tr>`;
   const goalLines = s => txt(s).split(/\n+/).map(x => x.trim()).filter(Boolean);
 
   app.innerHTML = `<div class="rp"><div class="rp-in">
@@ -5588,14 +5597,23 @@ async function weeklyPage(tok = WEEK_TOKEN, root = null) {
     <section class="card rp-hero">
       <p class="eyebrow">${esc(d.class || '')} · ${y}년 ${mo}월 ${dd}일(${wdOf(d.day)})</p>
       <h1 class="rp-title">${esc(d.student || '')}</h1>
-      <p class="rp-test">${wk} 수업 리포트</p>
+      <p class="rp-test">${wk} 주간 리포트</p>
       <dl class="mr-info">${info.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      ${main && !main.d.absent ? `<div class="rp-score six">
+        <div><span>복습 테스트</span><b class="num">${fmtScore(+main.d.score)}<small>/${fmtScore(mx.full)}</small></b><em class="mr-note">반 평균 ${mx.st.avg ?? '-'}</em></div>
+        <div><span>반 석차</span><b class="num">${mx.st.rank ?? '-'}<small>/${mx.st.n ?? '-'}명</small></b></div>
+        ${AL?.rank ? `<div><span>전체 석차</span><b class="num">${AL.rank}<small>/${AL.n}명</small></b><em class="mr-note">같은 시험 본 학생 전체</em></div>` : `<div><span>맞은 문항</span><b class="num">${main.d.correct ?? '-'}<small>/${mx.n}</small></b></div>`}
+        <div><span>틀린 문항</span><b class="num">${mWrong.length}<small>개</small></b></div>
+        <div><span>출결</span><b style="color:${ATT_C[attK] || 'inherit'}">${attK ? esc(attLabel(attK)) : '-'}</b></div>
+        <div><span>숙제 이행도</span><b>${hwSum ? esc(hwSum) : '-'}</b></div>
+      </div>
+      ${mWrong.length ? `<p class="rp-extra" style="margin-top:12px"><b>틀린 문항</b>${mWrong.map(q => q.no + '번').join(', ')}</p>` : '<p class="rp-extra" style="margin-top:12px"><b>틀린 문항</b>없어요. 모두 맞혔어요!</p>'}` : `
       <div class="rp-score">
         <div><span>출결</span><b style="color:${ATT_C[attK] || 'inherit'}">${attK ? esc(attLabel(attK)) : '-'}</b></div>
         <div><span>복습 테스트</span>${last ? (last.absent ? '<b>결시</b>' : last.score == null ? '<b>-</b>' : `<b class="num">${fmtScore(+last.score)}<small>/${fmtScore(+last.full)}</small></b><em class="mr-note">반 평균 ${last.avg ?? '-'}</em>`) : '<b>-</b><em class="mr-note">이번 수업은 시험이 없었어요</em>'}</div>
         <div><span>숙제 이행도</span><b>${hwSum ? esc(hwSum) : '-'}</b></div>
         <div><span>반 석차</span>${last?.rank ? `<b class="num">${last.rank}<small>/${last.n}</small></b>` : '<b>-</b>'}</div>
-      </div>
+      </div>`}
       <p class="help" style="margin-top:12px">기록이 없는 항목은 '-'로 나와요.</p>
     </section>
     ${card('오늘 수업', wk, txt(l.learned) || txt(l.next_task) || txt(l.notice) ? `<div class="stack">
@@ -5606,29 +5624,47 @@ async function weeklyPage(tok = WEEK_TOKEN, root = null) {
       ${txt(note.feedback) ? `<p class="mr-cmt">${esc(note.feedback)}</p>` : ''}
       ${prev && txt(prev.goal) ? `<div><b>지난 목표</b> <small class="help">${md(prev.day)} · ${esc(lessonGoalLabels[prev.goal_status] || '')}</small><ul>${goalLines(prev.goal).map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
       ${txt(note.goal) ? `<div><b>다음 목표</b><ul>${goalLines(note.goal).map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}</div>`) : ''}
-    ${card('복습 테스트', today.length ? `오늘 ${today.length}회` : '오늘은 시험 없음', today.length ? tbl(['날짜', '시험', '난이도', '점수', '반 평균', '석차'], today.map(testRow)) + today.filter(t => t.token).map(t => `<p style="margin:10px 0 0"><a class="btn sm" style="white-space:normal;max-width:100%;height:auto" href="${esc(reportUrl(t.token))}">${today.length > 1 ? esc(t.title || '시험') + ' ' : ''}자세한 성적표 보기 ›</a></p>`).join('') : '<p class="empty">이번 수업에는 복습 테스트가 없었어요.</p>')}
+    ${reps.length ? reps.map((r, i) => `<div class="rp-emb" data-emb="${i}"></div>`).join('') : card('복습 테스트', today.length ? `이번 주 ${today.length}회` : '이번 주는 시험 없음', today.length ? tbl(['날짜', '시험', '난이도', '점수', '반 평균', '석차'], today.map(testRow)) : '<p class="empty">이번 주에는 복습 테스트가 없었어요.</p>')}
     ${card('숙제 이행도', hw.length ? `양호 ${hwN('good')} · 미흡 ${hwN('poor')} · 미제출 ${hwN('missing')}` : '', hw.length ? tbl(['숙제', '이행도'], hw.map(h => { const [lb, c] = HW_ST[hwSt(h)] || ['-', 'var(--ink-3)']; return `<tr><td>${esc(h.title || '')}</td><td><span style="color:${c}">${lb}</span></td></tr>`; })) : '<p class="empty">이번 수업 숙제 기록이 없어요.</p>')}
     ${card('최근 테스트 흐름', '최근 4회 · 파란 선 = 내 점수, 점선 = 반 평균 (100점 환산)', tests.length ? (chart || '') + tbl(['날짜', '시험', '난이도', '점수', '반 평균', '석차'], tests.slice().reverse().map(testRow)) : '<p class="empty">아직 본 테스트가 없어요.</p>')}
     ${card('클리닉', '지난 1주', clinic.length ? tbl(['날짜', '내용', '상태'], clinic.map(c => `<tr><td class="num">${md(c.day)} ${esc(c.time || '')}</td><td>${esc(c.title || '클리닉')}</td><td>${CL[c.status] || ''}</td></tr>`)) : '<p class="empty">지난 1주 클리닉 기록이 없어요.</p>')}
+    <section class="card rp-card rp-wlist"><h2 class="h2">다른 주차 리포트 <small>지난 수업 리포트도 볼 수 있어요</small></h2><div class="rp-wlist-box"><p class="empty">목록을 불러오는 중…</p></div></section>
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
   </div></div>`;
   /* 사진으로 다운로드 (카드형 한 장, ?r·?m과 같은 모양) */
-  const weekCard = async () => weekShotCard({ d, wk, last, hwSum, norm, cNorm, md });
+  /* 다른 주차 리포트 링크 (DB 074, 없으면 칸을 숨겨요) */
+  sb.rpc('get_weekly_report_list', { t: WEEK_TOKEN }).then(({ data: ls, error: le }) => {
+    const box = app.querySelector('.rp-wlist-box'); if (!box) return;
+    const other = !le && Array.isArray(ls) ? ls.filter(x => !x.current) : [];
+    if (le || !Array.isArray(ls)) { box.closest('.rp-wlist').hidden = true; return; }
+    box.innerHTML = other.length ? `<div class="rp-wl">${other.map(x => `<a class="rp-wl-i${x.day > d.day ? ' nx' : ''}" href="${esc(weekUrl(x.token))}"${root ? ' target="_blank" rel="noopener"' : ''}><b>${x.week ? x.week + '주차' : md(x.day)}</b><span>${md(x.day)}(${wdOf(x.day)})${x.test ? ' · 테스트' : ''}</span><i>›</i></a>`).join('')}</div>`
+      : '<p class="empty">아직 다른 날 리포트가 없어요.</p>';
+  }, () => { const c = app.querySelector('.rp-wlist'); if (c) c.hidden = true; });
+  /* 그 주 시험 결과(문항별 결과·통계)를 '자세히 보기' 안에 그대로 */
+  reps.forEach((r, i) => { const el = app.querySelector(`[data-emb="${i}"]`); if (el) reportPage(r.t.token, el, { embed: true }).catch(e => { el.innerHTML = `<p class="empty">시험 결과를 그리지 못했어요: ${esc(e.message || e)}</p>`; }); });
+  const weekCard = async () => weekShotCard({ d, wk, last, hwSum, norm, cNorm, md, main, mx });
   app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => [await weekCard(), shotFile('weekly', d.day)]);
-  rpSummary(app, { root, cards: [['week', `${wk} 리포트`, weekCard, shotFile('weekly', d.day)]] });
+  const L = () => main ? reportLesson(main.t.token) : null;
+  rpSummary(app, { root, cards: [['week', '주간 리포트', weekCard, shotFile('weekly', d.day)],
+    ...(main && !main.d.absent ? [['score', '성적표', async () => shotScoreCard(main.d, mx, await L()), shotFile('score', main.d.held_on)]] : []),
+    ...(mWrong?.length ? [['weak', '약점 복습', async () => shotWeakCard(main.d, mx, await L()), shotFile('practice', main.d.held_on)]] : [])] });
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
 }
 const REPORT_DEFAULT = { academy: '오준석 과학연구소', teacher: '오준석', contact: '', sms: '[{학원}] {이름} 학생의 {반} {회차}회차 성적표가 나왔어요.\n점수 {점수}점 (반 평균 {평균}점)\n자세히 보기: {링크}' };
 
-async function reportPage(tok = REPORT_TOKEN, root = null) {
+/* 성적표 데이터(?r 토큰): 같은 시험지를 본 전체 학생 기준 석차·문항별 답 (DB 069, 없으면 반 기준만). 토큰마다 한 번만 불러요 */
+const RP_DATA = {};
+const loadReportData = tok => RP_DATA[tok] ||= Promise.all([sb.rpc('get_report', { t: tok }), sb.rpc('get_report_all', { t: tok }).then(r => r, () => ({}))])
+  .then(([{ data, error }, allRes]) => { if (error || !data) return null; if (!allRes?.error && allRes?.data?.n) data.all = allRes.data; return data; }, () => null);
+
+/* 시험 성적표. 학부모 링크 ?r(예전에 보낸 링크도 계속 열려요)와, 주간 리포트(?w) '자세히 보기' 안의 시험 결과(embed)에 같이 써요 */
+async function reportPage(tok = REPORT_TOKEN, root = null, { embed = false } = {}) {
   const app = root || document.getElementById('app'), REPORT_TOKEN = tok;
   if (!root) document.title = '성적표 · 오준석T';
-  app.innerHTML = '<div class="boot">성적표를 불러오는 중…</div>';
-  /* 같은 시험지를 본 전체 학생 기준 석차·문항별 답 (DB 069, 없으면 반 기준만) */
-  const [{ data, error }, allRes] = await Promise.all([sb.rpc('get_report', { t: REPORT_TOKEN }), sb.rpc('get_report_all', { t: REPORT_TOKEN }).then(r => r, () => ({}))]);
-  if (data && !allRes?.error && allRes?.data?.n) data.all = allRes.data;
-  if (error || !data) {
-    app.innerHTML = `<div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<div class="lock" style="margin-top:24px">${ico('lock')}<b>성적표를 찾지 못했어요</b><p>링크가 잘못됐거나 기록이 지워졌어요. 학원에 문의해 주세요.</p></div></div></div>`;
+  app.innerHTML = `<div class="boot">${embed ? '시험 결과' : '성적표'}를 불러오는 중…</div>`;
+  const data = await loadReportData(REPORT_TOKEN);
+  if (!data) {
+    app.innerHTML = embed ? '<p class="empty">시험 결과를 불러오지 못했어요.</p>' : `<div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<div class="lock" style="margin-top:24px">${ico('lock')}<b>성적표를 찾지 못했어요</b><p>링크가 잘못됐거나 기록이 지워졌어요. 학원에 문의해 주세요.</p></div></div></div>`;
     return;
   }
   const d = data, t = d.test || {}, key = t.answers || [], n = key.length, ac = d.academy || {};
@@ -5655,21 +5691,13 @@ async function reportPage(tok = REPORT_TOKEN, root = null) {
   const scoreChart = hist.length >= 2 ? lineChart(hist.map(h => ({ x: `${h.round_no}회`, v: h.absent ? null : +h.score, v2: h.avg != null ? +h.avg : null })), { max: Math.max(100, ...hist.map(h => +h.score || 0)), label: v => fmtScore(v) }) : '';
   const rankChart = hist.filter(h => h.rank).length >= 2 ? lineChart(hist.map(h => ({ x: `${h.round_no}회`, v: h.rank || null, tag: h.rank ? `${h.rank}/${h.n}` : '' })), { min: 1, max: Math.max(...hist.map(h => +h.n || 1)), invert: true, label: (v, p) => p.tag }) : '';
 
-  app.innerHTML = `<div class="rp"><div class="rp-in">
-    <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
-    <div class="rp-shot-bar"><button type="button" class="btn solid sm rp-shot">${ico('save')}사진으로 다운로드</button></div>
-    <section class="card rp-hero">
-      <p class="eyebrow">${esc(d.class || '')} · ${d.round_no}회차 · ${fmtDay(d.held_on)}</p>
-      <h1 class="rp-title">${esc(d.student)}</h1>${sub ? `<p class="rp-sub">${esc(sub)}</p>` : ''}
-      <p class="rp-test">${esc(t.title || '')}</p><div id="rp-extra"></div><div id="rp-note"></div>
-      ${d.absent ? `<p class="rp-absent">이번 회차는 결시했어요. 다음 수업 때 보충 일정을 안내해 드릴게요.</p>` : `
+  const scoreHtml = `${d.absent ? `<p class="rp-absent">이번 회차는 결시했어요. 다음 수업 때 보충 일정을 안내해 드릴게요.</p>` : `
       <div class="rp-score">
         <div><span>내 점수</span><b class="num">${fmtScore(d.score)}<small>/${fmtScore(full)}</small></b><em class="mr-note">맞은 문항 ${d.correct ?? '-'}/${n}</em></div>
         <div><span>평균</span><b class="num">${st.avg ?? '-'}</b><em class="mr-note">반 평균${AL?.avg != null ? ` · 전체 ${AL.avg}` : ''}</em></div>
         <div><span>반 석차</span><b class="num">${st.rank ?? '-'}<small>/${st.n ?? '-'}명</small></b><em class="mr-note">우리 반 안에서</em></div>
-        <div><span>전체 석차</span>${AL?.rank ? `<b class="num">${AL.rank}<small>/${AL.n}명</small></b><em class="mr-note">${wide ? `같은 시험 본 ${AL.classes || ''}개 반` : '같은 시험 본 학생 전체'}</em>` : '<b class="num">-</b>'}</div></div>`}
-    </section>
-    <div class="rp-tabs" role="tablist"><button role="tab" class="on" data-tab="res" aria-selected="true">문항별 결과</button><button role="tab" data-tab="stat" aria-selected="false">통계</button></div>
+        <div><span>전체 석차</span>${AL?.rank ? `<b class="num">${AL.rank}<small>/${AL.n}명</small></b><em class="mr-note">${wide ? `같은 시험 본 ${AL.classes || ''}개 반` : '같은 시험 본 학생 전체'}</em>` : '<b class="num">-</b>'}</div></div>`}`;
+  const tabsHtml = `<div class="rp-tabs" role="tablist"><button role="tab" class="on" data-tab="res" aria-selected="true">문항별 결과</button><button role="tab" data-tab="stat" aria-selected="false">통계</button></div>
     <div data-pane="res"><section class="card rp-card"><h2 class="h2">문항별 결과 <small>틀린 문항 ${d.absent ? '-' : n - (d.correct || 0)}개</small></h2><div class="rp-q">${qList}</div></section></div>
     <div data-pane="stat" hidden class="stack" style="gap:14px">
       <section class="card rp-card"><h2 class="h2">문제별 오답률 <small>반 전체가 틀린 비율 · 빨간 줄은 내가 틀린 문항</small></h2><div class="wbs">${wrongBars}</div></section>
@@ -5678,23 +5706,35 @@ async function reportPage(tok = REPORT_TOKEN, root = null) {
       <section class="card rp-card"><h2 class="h2">자주 틀리는 단원 <small>이 반에서 본 시험 ${hist.length}회 기준</small></h2>
         ${uList.length ? `<div class="wbs">${uList.map(u => `<div class="wb unit"><span class="wb-no">${esc(u.name)}</span><span class="wb-bar"><i style="width:${Math.round(u.wrong / u.n * 100)}%"></i></span><span class="num wb-v">${Math.round(u.wrong / u.n * 100)}%</span><span class="num wb-me">${u.wrong}/${u.n}문항</span></div>`).join('')}</div>`
           : `<p class="empty">${Object.keys(uni).length ? '틀린 단원이 없어요. 잘했어요!' : '시험지에 단원이 등록되면 여기에 나와요.'}</p>`}</section>
-    </div>
+    </div>`;
+  if (embed) app.innerHTML = `<section class="card rp-card"><p class="eyebrow">${d.round_no}회차 · ${fmtDay(d.held_on)}</p><h2 class="h2" style="margin-top:4px">${esc(t.title || '복습 테스트')}</h2>
+      <div class="rp-extra-box"></div><div class="rp-note-box"></div>${scoreHtml}</section>${tabsHtml}`;
+  else app.innerHTML = `<div class="rp"><div class="rp-in">
+    <header class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc(ac.academy || '')}</span></header>
+    <div class="rp-shot-bar"><button type="button" class="btn solid sm rp-shot">${ico('save')}사진으로 다운로드</button></div>
+    <section class="card rp-hero">
+      <p class="eyebrow">${esc(d.class || '')} · ${d.round_no}회차 · ${fmtDay(d.held_on)}</p>
+      <h1 class="rp-title">${esc(d.student)}</h1>${sub ? `<p class="rp-sub">${esc(sub)}</p>` : ''}
+      <p class="rp-test">${esc(t.title || '')}</p><div class="rp-extra-box"></div><div class="rp-note-box"></div>
+      ${scoreHtml}
+    </section>
+    ${tabsHtml}
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
   </div></div>`;
   /* 그날 배운 내용·난이도 (DB 020이 없으면 조용히 건너뛰어요) */
   sb.rpc('get_report_extra', { t: REPORT_TOKEN }).then(({ data: x }) => {
-    const box = document.getElementById('rp-extra'); if (!box) return;
+    const box = app.querySelector('.rp-extra-box'); if (!box) return;
     const lv = LEVEL[x?.level] || (st.avg != null && full > 0 ? LEVEL[autoLevel(100 * st.avg / full)] : '');
     box.innerHTML = (x?.learned ? `<p class="rp-extra"><b>오늘 배운 내용</b>${esc(x.learned)}</p>` : '') + (lv ? `<p class="rp-extra"><b>시험 난이도</b>${lv}${x?.level ? '' : ' (반 평균 기준)'}</p>` : '');
   }, () => {});
   /* 문제은행에서 만든 오답노트가 있으면 바로 가는 버튼 (DB 057이 없거나 노트가 없으면 안 보여요) */
   sb.rpc('get_report_note', { t: REPORT_TOKEN }).then(({ data: tok }) => {
-    const box = document.getElementById('rp-note'); if (!box || !tok) return;
+    const box = app.querySelector('.rp-note-box'); if (!box || !tok) return;
     box.innerHTML = `<a class="btn solid" style="margin-top:14px;display:flex;justify-content:center" href="?n=${encodeURIComponent(tok)}">${d.absent || (d.correct ?? 0) >= n ? '심화 문제 풀러 가기' : '오답노트로 틀린 문제 다시 풀기'} ›</a>`;
   }, () => {});
-  app.querySelector('.rp-shot').onclick = e => reportShotMenu(e.currentTarget, d, REPORT_TOKEN);
+  if (!embed) app.querySelector('.rp-shot').onclick = e => reportShotMenu(e.currentTarget, d, REPORT_TOKEN);
   /* 첫 화면 카드: 성적표 · 학습 리포트 · 약점 복습 (결시면 학습 리포트부터) */
-  { const x = reportShotData(d), L = () => reportLesson(REPORT_TOKEN);
+  if (!embed) { const x = reportShotData(d), L = () => reportLesson(REPORT_TOKEN);
     rpSummary(app, { root, cards: [
       ...(d.absent ? [] : [['score', '성적표', async () => shotScoreCard(d, x, await L()), shotFile('score', d.held_on)]]),
       ['learn', '학습 리포트', async () => shotLearnCard(d, x, await L()), shotFile('learning', d.held_on)],
@@ -6071,12 +6111,20 @@ function reportShotMenu(btn, d, tok = REPORT_TOKEN) {
   document.body.appendChild(v);
 }
 /* 주차 리포트 링크(?w) 사진: 그날 수업·출결·숙제·테스트·선생님 피드백 */
-function weekShotCard({ d, wk, last, hwSum, norm, cNorm, md }) {
+function weekShotCard({ d, wk, last, hwSum, norm, cNorm, md, main = null, mx = null }) {
   const l = d.lesson || {}, note = d.note || {}, prev = d.prev_note, hw = d.homework || [], tests = d.tests || [], clinic = d.clinic || [];
-  const kpis = [['출결', d.attendance ? attLabel(d.attendance) : null, ''],
+  /* 그 주 시험이 있으면 첫 줄은 시험 성적 (점수·반 석차·전체 석차·출결) */
+  const md0 = main && !main.d.absent ? main.d : null, AL = md0?.all;
+  const kpis = md0 ? [['복습 TEST', fmtScore(+md0.score), `/${fmtScore(mx.full)}`], ['반 석차', mx.st.rank ?? null, mx.st.rank ? `/${mx.st.n}명` : ''],
+    AL?.rank ? ['전체 석차', AL.rank, `/${AL.n}명`] : ['반 평균', mx.st.avg ?? null, '점'], ['출결', d.attendance ? attLabel(d.attendance) : null, '']] : [['출결', d.attendance ? attLabel(d.attendance) : null, ''],
     ['복습 TEST', !last ? null : last.absent ? '결시' : last.score == null ? null : fmtScore(+last.score), last && !last.absent && last.score != null ? `/${fmtScore(+last.full)}` : ''],
     ['숙제 이행', hwSum, ''], ['반 석차', last?.rank || null, last?.rank ? `/${last.n}명` : '']];
   const lessonRows = [['배운 내용', l.learned], ['다음 과제', l.next_task], ['공지', l.notice]].filter(([, v]) => String(v || '').trim());
+  /* 이번 주 테스트: 정오표 + 틀린 문항 (번호·단원·내 답→정답·정답률) */
+  const wl = md0 ? mx.wrong.slice(0, 6) : [];
+  const testCard = md0 ? shotCard('이번 주 테스트', `${md0.round_no}회차 · 틀린 문항 ${mx.wrong.length}개`, `<div class="shot-ox">${mx.qs.map(q => `<div class="${q.ok ? '' : 'x'}">${pad2(q.no)}${q.ok ? '<i></i>' : '<i>✕</i>'}</div>`).join('')}</div>
+      ${wl.length ? `<table class="shot-tbl" style="margin-top:14px"><thead><tr><th>문항</th><th>단원</th><th>내 답 → 정답</th><th>정답률</th></tr></thead><tbody>${wl.map(q => `<tr><td>${q.no}번</td><td>${esc(q.unit || '-')}</td><td>${esc(q.mine || '-')} → ${esc(q.key)}</td><td style="white-space:nowrap">반 ${Math.round(q.rate * 100)}%${q.arate != null ? `<br><span style="color:#6b7685">전체 ${Math.round(q.arate * 100)}%</span>` : ''}</td></tr>`).join('')}</tbody></table>${mx.wrong.length > wl.length ? `<p class="shot-dim">외 ${mx.wrong.length - wl.length}문항</p>` : ''}`
+        : '<p class="shot-p" style="margin-top:12px">틀린 문항이 없어요. 모두 맞혔어요!</p>'}`) : '';
   const today = shotCard('오늘 수업', wk, lessonRows.length ? `<div class="shot-rows">${lessonRows.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(String(b).trim())}</span></div>`).join('')}</div>` : '<p class="shot-p">수업 기록이 아직 없어요.</p>');
   const pts = tests.filter(t => norm(t) != null);
   const trend = shotCard('최근 테스트 흐름', '100점 환산', pts.length >= 2 ? shotChart(pts.map(t => ({ x: md(t.held_on), v: norm(t), v2: cNorm(t) }))) + shotLegend(last && last.avg != null ? `반 평균 ${last.avg}` : '')
@@ -6092,9 +6140,9 @@ function weekShotCard({ d, wk, last, hwSum, norm, cNorm, md }) {
   const hwCard = hw.length ? shotCard('숙제 이행도', '', `<div class="shot-rows">${hw.map(h => `<div><b>${esc(HWL[hwSt(h)] || '-')}</b><span>${esc(h.title || '숙제')}</span></div>`).join('')}</div>`) : '';
   const CL = { booked: '예약', attended: '참석', absent: '불참' };
   const clCard = clinic.length ? shotCard('클리닉', '지난 1주', `<div class="shot-rows">${clinic.map(c => `<div><b>${md(c.day)}</b><span>${esc(c.title || '클리닉')} · ${CL[c.status] || ''}</span></div>`).join('')}</div>`) : '';
-  return shotFrame({ ac: d.academy, title: `${wk} 수업 리포트`, en: 'WEEKLY LESSON REPORT', date: shotDate(d.day), student: d.student,
+  return shotFrame({ ac: d.academy, title: `${wk} 주간 리포트`, en: 'WEEKLY REPORT', date: shotDate(d.day), student: d.student,
     sub: [d.grade, d.school, d.class].filter(Boolean).join(' · '), badge: wk, kpis,
-    body: `<div class="shot-grid"><div class="shot-col">${today}${trend}</div><div class="shot-col">${fbCard || shotCard('선생님 피드백', '', '<p class="shot-p">이번 수업 피드백은 아직 없어요.</p>')}${hwCard}${clCard}</div></div>` });
+    body: `<div class="shot-grid"><div class="shot-col">${testCard}${today}${trend}</div><div class="shot-col">${fbCard || shotCard('선생님 피드백', '', '<p class="shot-p">이번 수업 피드백은 아직 없어요.</p>')}${hwCard}${clCard}</div></div>` });
 }
 /* 월간 리포트 링크(?m) 사진 */
 function monthShotCard(m) {
@@ -6162,10 +6210,10 @@ const NOTICE_TPL = [
     fields: [['when', '일시', 'text', '예: 12월 9일(화) 오후 6시'], ['where', '장소', 'text', '예: 부천관 3강의실'], ['content', '내용', 'area', '예: 3회차 오답 클리닉'], ['note', '참고', 'area']],
     title: v => `${v.이름} 학생 클리닉·보강 안내`, blocks: () => [], sections: () => [],
     body: v => [_head(v, '클리닉·보강 안내'), '', `${v.이름} 학생의 클리닉·보강 일정을 안내드립니다.`, '', `■ 일시: ${_d(v.when)}`, `■ 장소: ${_d(v.where)}`, '', '■ 내용', _d(v.content), '', '■ 참고', _d(v.note)] },
-  { id: 'test', icon: 'chart', name: '시험 결과 안내', desc: '점수와 성적표 링크를 학생마다 보내요',
+  { id: 'test', icon: 'chart', name: '시험 결과 안내', desc: '점수와 주간 리포트 링크를 학생마다 보내요',
     fields: [['round', '회차', 'round'], ['summary', '결과 요약', 'area', '예: 반 전체가 산화수 문항에서 많이 틀렸어요'], ['note', '안내 사항', 'area']],
     title: v => `${v.이름} 학생 시험 결과 안내`, blocks: v => [['반', v.반], ['시험', v.시험], ['점수', v.점수 === '결시' ? '결시' : v.점수 !== '' && v.점수 != null ? `${v.점수}점 (반 평균 ${v.평균}점)` : '']],
-    sections: v => [['결과 요약', v.summary], ['안내 사항', v.note], ['성적표 자세히 보기', v.링크], ['오답노트 (틀린 문제 다시 풀기)', v.오답노트]] },
+    sections: v => [['결과 요약', v.summary], ['안내 사항', v.note], ['주간 리포트 자세히 보기', v.링크], ['오답노트 (틀린 문제 다시 풀기)', v.오답노트]] },
 ];
 /* 문제은행에서 만든 오답노트 링크 (bank_notes, DB 048) */
 const noteUrl = tok => PUBLIC_BASE + '?n=' + linkTok(tok);
@@ -6465,7 +6513,7 @@ async function smsView(main, rid) {
     return {};
   };
   const valsFor = s => ({ ...st.v, 지점: branchTag(st.cls), 수업명: CLASSES.find(c => c.id === st.cls)?.name || '', 이름: s ? s.name : '홍길동', 반: clsName(st.cls), 시험: st.test ? `${rd()?.round_no}회차 ${st.test.title}` : '', 평균: avg(),
-    ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : ''),
+    ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: st.tpl === 'test' ? (st.test ? linkFor(s)?.url || '' : '') : s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : ''),
     오답노트: s ? (st.notes?.[s.id] ? noteUrl(st.notes[s.id]) : '') : (Object.keys(st.notes || {}).length ? noteUrl('…') : ''), ...extraVals(s) });
   const targets = () => st.target === 'both' ? ['student','parent'] : [st.target];
   const phoneOf = (s,target) => digits(target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone);
@@ -6483,15 +6531,18 @@ async function smsView(main, rid) {
     drawLink();
   }
   /* 성적표 링크: 학부모가 '리포트 확인하기'를 누르면 열리는 화면 */
-  const LINK_KIND = { week: ['주차 리포트', '그날 수업 한 번: 출결·숙제·복습 테스트·배운 내용·선생님 피드백'], month: ['월간 리포트', '한 달 전체: 출석률·과제율·시험 추이·약한 단원·선생님 한마디'], test: ['시험 성적표', '고른 복습 테스트 한 회: 점수·석차·틀린 문항'] };
-  const linkOpts = () => ({ combo: ['week', 'month', ...(st.test ? ['test'] : [])], lesson: ['week', 'month'], monthly: ['month'], test: ['test'] }[st.tpl] || []);
+  const LINK_KIND = { week: ['주간 리포트', '그 주 수업: 시험 점수·석차·틀린 문항, 출결·숙제·배운 내용·선생님 피드백'], month: ['월간 리포트', '한 달 전체: 출석률·과제율·시험 추이·약한 단원·선생님 한마디'], test: ['시험 성적표', '고른 복습 테스트 한 회: 점수·석차·틀린 문항'] };
+  /* 시험 성적표(?r)는 주간 리포트에 합쳤어요 (정서진 2026-12-15). 예전에 보낸 ?r 링크는 계속 열려요 */
+  const linkOpts = () => ({ combo: ['week', 'month'], lesson: ['week', 'month'], monthly: ['month'], test: ['week'] }[st.tpl] || []);
+  const weekDayOf = () => st.tpl === 'test' ? rd()?.held_on || '' : st.v.day;
   const curLink = () => { const o = linkOpts(); return o.includes(st.link[st.tpl]) ? st.link[st.tpl] : o[0] || ''; };
   const monthOfDay = () => /^\d{4}-\d{2}/.test(st.v.day || '') ? `${+st.v.day.slice(5, 7)}월` : '이번 달';
   /* 학생 한 명에게 갈 성적표 링크 (시험을 안 본 학생은 주차 리포트로) */
   function linkFor(s) {
     let k = curLink(); if (!k) return null;
     if (k === 'test' && s && !st.res[s.id]) k = 'week';
-    const wk = st.cls && st.v.day ? weekOf(st.cls, st.v.day) : null;
+    const wd = weekDayOf(), wk = st.cls && wd ? weekOf(st.cls, wd) : null;
+    if (k === 'week' && st.tpl === 'test' && s && !st.cwr[s.id] && st.res[s.id]) return { kind: 'test', url: reportUrl(st.res[s.id].report_token), label: '시험 성적표', tok: st.res[s.id].report_token };   // 주간 리포트 행을 못 만들었을 때만
     if (k === 'week') return { kind: k, url: weekUrl(s && st.cwr[s.id] ? st.cwr[s.id].token : '…'), label: wk ? `${wk}주차 리포트` : '이번 주 리포트', tok: s && st.cwr[s.id]?.token };
     if (k === 'month') { const r = st.tpl === 'monthly' ? s && st.mr[s.id] : s && st.cmr[s.id];
       return { kind: k, url: monthUrl(r ? r.token : '…'), label: st.tpl === 'monthly' ? `${/^\d{4}-\d{2}$/.test(st.v.month || '') ? +st.v.month.slice(5) + '월' : '이번 달'} 월간 리포트` : `${monthOfDay()} 월간 리포트`, tok: r?.token }; }
@@ -6502,7 +6553,7 @@ async function smsView(main, rid) {
     if (!o.length) { $('nlink').innerHTML = '<p class="help nl-none">이 안내에는 성적표 링크가 들어가지 않아요.</p>'; return; }
     $('nlink').innerHTML = `<div class="nl"><p class="tpl-gh">성적표 링크 <small>학부모가 '리포트 확인하기'를 누르면 열리는 화면이에요</small></p>
       <div class="nl-opts" role="radiogroup" aria-label="성적표 링크">${o.map(x => `<label class="nl-opt${x === k ? ' on' : ''}"><input type="radio" name="nlink" value="${x}"${x === k ? ' checked' : ''}${o.length === 1 ? ' disabled' : ''}><b>${LINK_KIND[x][0]}</b><small>${LINK_KIND[x][1]}</small></label>`).join('')}</div>
-      ${st.tpl === 'combo' && !st.test ? '<p class="help">3단계에서 복습 테스트를 고르면 \'시험 성적표\'도 고를 수 있어요.</p>' : ''}${k === 'test' && st.tpl === 'combo' ? '<p class="help">그날 시험을 보지 않은 학생에게는 주차 리포트가 가요.</p>' : ''}</div>`;
+      ${k === 'week' && (st.tpl === 'test' || st.test) ? '<p class="help">시험 성적(점수·석차·틀린 문항·문항별 결과)은 주간 리포트 첫 화면에 같이 나와요.</p>' : ''}</div>`;
   }
   /* 지금 설정을 한 문장으로: 무엇을 · 누구에게 · 어떻게 */
   function drawFlow() {
@@ -6665,12 +6716,13 @@ async function smsView(main, rid) {
   /* 수업 종합 리포트·수업 리포트의 '리포트 확인하기' 버튼: 그 수업 날짜의 주차별 리포트 링크 (DB 056, 없으면 행을 만들어요) */
   async function loadComboWeek() {
     st.cwr = {};
-    if (!st.cls || !/^\d{4}-\d{2}-\d{2}$/.test(st.v.day || '')) return;
+    const day = weekDayOf();
+    if (!st.cls || !/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return;
     const ids = st.studs.filter(x => st.pick.has(x.id)).map(x => x.id);
-    let { data, error } = await sb.from('weekly_reports').select('id, student_id, token').eq('class_id', st.cls).eq('day', st.v.day);
+    let { data, error } = await sb.from('weekly_reports').select('id, student_id, token').eq('class_id', st.cls).eq('day', day);
     if (error) { console.warn('weekly_reports', error.message); return; } data = data || [];
     const miss = ids.filter(id => !data.some(x => x.student_id === id));
-    if (miss.length) { const r = await sb.from('weekly_reports').upsert(miss.map(id => ({ class_id: st.cls, student_id: id, day: st.v.day })), { onConflict: 'class_id,student_id,day', ignoreDuplicates: true }).select('id, student_id, token');
+    if (miss.length) { const r = await sb.from('weekly_reports').upsert(miss.map(id => ({ class_id: st.cls, student_id: id, day })), { onConflict: 'class_id,student_id,day', ignoreDuplicates: true }).select('id, student_id, token');
       if (!r.error) data = data.concat(r.data || []); }
     data.forEach(x => st.cwr[x.student_id] = x);
   }
@@ -6708,6 +6760,7 @@ async function smsView(main, rid) {
         (res || []).forEach(x => st.res[x.student_id] = x); st.test = t;
         if (st.tpl === 'test' && (t?.bank_items || []).length) { const { data: nt } = await sb.from('bank_notes').select('student_id, token').eq('round_id', r.id); (nt || []).forEach(x => st.notes[x.student_id] = x.token); }
       }
+      if (st.tpl === 'test') await loadComboWeek();
       if (st.tpl === 'combo') await Promise.all([loadDay(), loadComboMonth(), loadComboWeek()]);
       if (st.tpl === 'lesson') await Promise.all([loadComboMonth(), loadComboWeek()]);
       if (st.tpl === 'monthly') await loadMonth();
@@ -6753,7 +6806,7 @@ async function smsView(main, rid) {
       const at=new Date().toISOString(),rids=[...new Set(valid.map(x=>st.mr[x.s.id]?.id).filter(Boolean))];
       if(rids.length){const r=await sb.from('monthly_reports').update({sent_at:at}).in('id',rids);if(r.error)toast(r.error.message,4000);}
     }
-    if(st.tpl==='combo'||st.tpl==='lesson'){   // 고른 성적표 링크(주차·월간)에 보낸 시각
+    if(st.tpl==='combo'||st.tpl==='lesson'||st.tpl==='test'){   // 고른 성적표 링크(주간·월간)에 보낸 시각
       const at=new Date().toISOString(),kind=x=>linkFor(x.s)?.kind;
       const wids=[...new Set(valid.filter(x=>kind(x)==='week').map(x=>st.cwr[x.s.id]?.id).filter(Boolean))],mids=[...new Set(valid.filter(x=>kind(x)==='month').map(x=>st.cmr[x.s.id]?.id).filter(Boolean))];
       if(wids.length){const r=await sb.from('weekly_reports').update({sent_at:at}).in('id',wids);if(r.error)console.warn(r.error.message);}
