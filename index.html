@@ -628,7 +628,7 @@ details.card>summary::-webkit-details-marker{display:none}
 /* ---------- 학생 선택 창 ---------- */
 .dv{width:min(880px,100%);height:min(680px,88vh);grid-template-rows:auto auto auto 1fr auto;padding:20px 20px 16px;gap:10px}
 .dv-head,.dv-bar,.dv-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dv-head h3{flex:1}.dv-bar .dv-q{flex:1;min-width:180px;height:34px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--hair);background:var(--surface);color:var(--ink)}
-.dv-tabs{flex:none}.dv-crumb{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font:12px var(--mono);color:var(--ink-2)}.dv-crumb button{border:0;background:none;color:var(--link);font:inherit;cursor:pointer;padding:2px 4px;border-radius:4px}.dv-crumb button:hover{background:var(--sunken)}
+.dv-tabs{flex:none}.dv-nav{display:flex;align-items:center;gap:8px}.dv-back{flex:none}.dv-crumb{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font:12px var(--mono);color:var(--ink-2)}.dv-crumb button{border:0;background:none;color:var(--link);font:inherit;cursor:pointer;padding:2px 4px;border-radius:4px}.dv-crumb button:hover{background:var(--sunken)}
 .dv-list{overflow:auto;border:1px solid var(--line);border-radius:var(--r-md);min-height:0}.dv-row{display:grid;grid-template-columns:28px 1fr 110px 90px;gap:10px;align-items:center;width:100%;padding:9px 12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
 .dv-row:hover{background:var(--sunken)}.dv-row.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}.dv-ck{width:20px;height:20px;border:1px solid var(--hair);border-radius:5px;display:grid;place-items:center;font-size:13px;color:var(--accent)}.dv-row[data-f="1"] .dv-ck{border:0}.dv-ck svg{width:18px;height:18px}
 .dv-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dv-meta{font:12px var(--mono);color:var(--ink-3);text-align:right}.dv-foot .dv-n{flex:1}.dv-more{margin:10px auto;display:block}
@@ -2549,19 +2549,33 @@ function driveBrowser() {
       <div class="dv-head"><h3>Google Drive에서 고르기</h3><button type="button" class="btn sm" data-x aria-label="닫기">닫기</button></div>
       <div class="dv-bar"><div class="seg dv-tabs" role="tablist">${[['mine', '내 드라이브'], ['shared', '공유 문서함'], ['recent', '최근']].map(([k, l], i) => `<label class="seg-opt"><input type="radio" name="dvp" value="${k}"${i ? '' : ' checked'}><span>${l}</span></label>`).join('')}</div>
         <input type="search" class="dv-q" placeholder="파일 이름 검색" aria-label="파일 이름 검색"></div>
-      <nav class="dv-crumb" aria-label="폴더 위치"></nav>
+      <div class="dv-nav"><button type="button" class="btn sm dv-back" disabled aria-label="뒤로 가기" title="뒤로 가기 (Backspace)">${ico('back')}뒤로</button><nav class="dv-crumb" aria-label="폴더 위치"></nav></div>
       <div class="dv-list" role="list"></div>
       <div class="dv-foot"><span class="help dv-n">파일을 눌러 고르고, 폴더를 눌러 들어가요.</span><button type="button" class="btn" data-x>취소</button><button type="button" class="btn solid dv-ok" disabled>추가</button></div></div>`;
     document.body.appendChild(v);
     const $ = s => v.querySelector(s), list = $('.dv-list'), chosen = new Map();
     let place = 'mine', path = [], query = '', next = null, seq = 0;
+    /* 뒤로 가기: 폴더 들어가기·위치 누르기·탭 바꾸기·검색 전 자리를 쌓아 두고 하나씩 되돌려요 */
+    const hist = [];
+    const remember = () => { hist.push({ place, path: path.slice(), query }); if (hist.length > 100) hist.shift(); };
+    const goBack = () => {
+      const h = hist.pop(); if (!h) return;
+      place = h.place; path = h.path; query = h.query; $('.dv-q').value = query;
+      v.querySelectorAll('.dv-tabs input').forEach(i => { i.checked = i.value === place; });
+      crumb(); load();
+    };
     const close = val => { v.remove(); document.removeEventListener('keydown', onKey); resolve(val); };
-    const onKey = e => { if (e.key === 'Escape') close(null); };
+    const onKey = e => {
+      if (e.key === 'Escape') close(null);
+      else if ((e.key === 'Backspace' && !e.target.closest?.('input,textarea')) || (e.altKey && e.key === 'ArrowLeft')) { e.preventDefault(); goBack(); }
+    };
     document.addEventListener('keydown', onKey);
     v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
+    v.addEventListener('mouseup', e => { if (e.button === 3) { e.preventDefault(); goBack(); } });   // 마우스 옆 '뒤로' 버튼
     const count = () => { $('.dv-n').textContent = chosen.size ? `${chosen.size}개 골랐어요: ${[...chosen.values()].slice(0, 3).join(', ')}${chosen.size > 3 ? ' 외' : ''}` : '파일을 눌러 고르고, 폴더를 눌러 들어가요.'; const b = $('.dv-ok'); b.disabled = !chosen.size; b.textContent = chosen.size ? `${chosen.size}개 추가` : '추가'; };
     const crumb = () => {
       const root = { shared: '공유 문서함', recent: '최근' }[place] || '내 드라이브';
+      $('.dv-back').disabled = !hist.length;
       $('.dv-crumb').innerHTML = query ? `<span>‘${esc(query)}’ 검색 결과</span>` : [`<button type="button" data-c="-1">${root}</button>`, ...path.map((p, i) => `<button type="button" data-c="${i}">${esc(p.name)}</button>`)].join('<span>›</span>');
     };
     const row = x => `<button type="button" class="dv-row${chosen.has(x.id) ? ' on' : ''}" data-id="${esc(x.id)}" data-f="${x.folder ? 1 : ''}" data-name="${esc(x.name)}" role="listitem">
@@ -2581,13 +2595,14 @@ function driveBrowser() {
     list.addEventListener('click', e => {
       if (e.target.closest('.dv-more')) return load(true);
       const r = e.target.closest('.dv-row'); if (!r) return;
-      if (r.dataset.f) { path.push({ id: r.dataset.id, name: r.dataset.name }); query = ''; $('.dv-q').value = ''; crumb(); return load(); }
+      if (r.dataset.f) { remember(); path.push({ id: r.dataset.id, name: r.dataset.name }); query = ''; $('.dv-q').value = ''; crumb(); return load(); }
       if (chosen.has(r.dataset.id)) chosen.delete(r.dataset.id); else if (chosen.size < 50) chosen.set(r.dataset.id, r.dataset.name); else toast('한 번에 50개까지 고를 수 있어요');
       r.classList.toggle('on', chosen.has(r.dataset.id)); r.querySelector('.dv-ck').textContent = chosen.has(r.dataset.id) ? '✓' : ''; count();
     });
-    $('.dv-crumb').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; path = path.slice(0, Number(b.dataset.c) + 1); query = ''; $('.dv-q').value = ''; crumb(); load(); });
-    $('.dv-tabs').addEventListener('change', e => { place = e.target.value; path = []; query = ''; $('.dv-q').value = ''; crumb(); load(); });
-    let qt; $('.dv-q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { query = e.target.value.trim(); crumb(); load(); }, 350); });
+    $('.dv-crumb').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; const to = Number(b.dataset.c) + 1; if (to === path.length && !query) return; remember(); path = path.slice(0, to); query = ''; $('.dv-q').value = ''; crumb(); load(); });
+    $('.dv-back').onclick = goBack;
+    $('.dv-tabs').addEventListener('change', e => { remember(); place = e.target.value; path = []; query = ''; $('.dv-q').value = ''; crumb(); load(); });
+    let qt; $('.dv-q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { const nq = e.target.value.trim(); if (nq === query) return; if (!query) remember(); query = nq; crumb(); load(); }, 350); });
     $('.dv-ok').onclick = async () => {
       const b = $('.dv-ok'); b.disabled = true; b.textContent = '확인하는 중…';
       try { close(await deskDrive('drive_choose', { ids: [...chosen.keys()] })); }
