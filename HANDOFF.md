@@ -11,6 +11,11 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 학부모 리포트 첫 화면 = 카드형 요약 (Claude 2026-12-15, 앱 버전 그대로)
+- 정서진: 리포트 링크(?r ?w ?m)를 열면 '사진으로 다운로드' 카드와 같은 모양이 먼저 보이고, 카드 오른쪽 위 '자세히 보기'로 예전 자세한 리포트. index.html rpSummary(app,{root,cards})가 기존 화면(.rp-in → .rp-det, 숨김) 앞에 .rp-sum을 넣고 shot*Card HTML을 '.shot m'(세로형)으로 화면 폭에 맞춰 그대로 그림(CSS .rp-sum …). ?r은 성적표/학습 리포트/약점 복습 탭(결시면 성적표 탭 없음, 틀린 문항 없으면 약점 탭 없음). 자세히 보기는 history.pushState라 뒤로 가기로 카드 복귀, 자세한 화면엔 '‹ 요약 카드로'. 카드 아래 '사진으로 저장'은 보고 있는 카드를 바로 저장.
+- 운영실 '학부모 화면 미리보기'(root 있음)도 카드부터 보임(앱은 다음 릴리스 때 반영). DB 변경 없음.
+- 검증: 가짜 RPC로 Playwright 390px 라이트·다크, 1280px. 실데이터·실기기 확인은 남음.
+
 ## 학생 명부 반별 보기 (v0.1.92, Claude 2026-12-15)
 - 관리자 studentsView·조교 staffStudentsView 둘 다 '목록/반별' 토글(stViewSeg·stViewBind, localStorage 'st-view'). 반별은 stGroupRows가 반 머리줄(접기 ST_FOLD)+같은 줄 HTML로 그림. 반 순서 stClsOrder(지점 sort→반 sort). 두 반 듣는 학생은 반마다 나옴. 관리자는 '반 없음' 묶음과 '+ 이 반에 학생 추가'. 거르기(검색·상태·학년·주의)는 그대로 적용. DB 변경 없음.
 - 검증: tools/tutorial-video mock으로 관리자(라이트)·조교(다크) Playwright. 운영 데이터 확인은 남음.

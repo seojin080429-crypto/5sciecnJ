@@ -413,7 +413,25 @@ label.btn{cursor:pointer}
 .rq-a b{color:var(--ink);font-weight:600}
 .rq-r{font-size:12px;color:var(--ink-3)}
 .rp-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;color:var(--ink-2);font-size:14px}
-.rp-shot-bar{display:flex;justify-content:flex-end;margin:-6px 0 -2px}.rp-shot-bar .btn svg{width:16px;height:16px}
+.rp-shot-bar{display:flex;justify-content:flex-end;gap:8px;align-items:center;margin:-6px 0 -2px}.rp-shot-bar .btn svg{width:16px;height:16px}
+.rp-shot-bar .rp-back{margin-right:auto}
+/* 첫 화면 카드형 요약: 사진(.shot)과 같은 모양을 화면 폭에 맞춰 그대로 보여 줘요 */
+.rp-sum .shot.m{width:100%;padding:10px;border-radius:20px}
+.rp-sum-card{position:relative}.rp-sum-card .boot{min-height:50vh}
+.rp-sum .shot-hd{padding-right:22px}
+.rp-more{position:absolute;top:16px;right:16px;z-index:1;border:0;border-radius:999px;background:#fff;color:#111b2e;font:inherit;font-size:14px;font-weight:700;padding:8px 14px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.rp-more:hover{background:#e3f1f7}
+.rp-sum .shot-brand{padding-right:110px}
+.rp-sum-tabs{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--sunken);border:1px solid var(--line)}
+.rp-sum-tabs button{flex:1;border:0;background:none;color:var(--ink-2);font:inherit;font-size:15px;padding:9px 6px;border-radius:9px;cursor:pointer}
+.rp-sum-tabs button.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.rp-sum-foot{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}.rp-sum-foot .btn svg{width:16px;height:16px}
+@media (max-width:520px){.rp-sum .shot.m{padding:6px;border-radius:16px}.rp-sum .shot-hd{padding:18px 16px 18px 22px}.rp-sum .shot-hd h1{font-size:28px}
+  .rp-sum .shot-card{padding:14px}.rp-sum .shot-kpi{padding:12px 14px}.rp-sum .shot-kpi b{font-size:30px}.rp-sum .shot-kpi span{font-size:15px}
+  .rp-sum .shot-h h3{font-size:19px}.rp-sum .shot-tbl{font-size:15px}.rp-sum .shot-tbl th{font-size:13px}.rp-sum .shot-tbl td,.rp-sum .shot-tbl th{padding:8px 6px}
+  .rp-sum .shot-p,.rp-sum .shot-tip,.rp-sum .shot-chk,.rp-sum .shot-rows div{font-size:16px}.rp-sum .shot-rows div{grid-template-columns:76px 1fr}
+  .rp-sum .shot-bar{grid-template-columns:110px 1fr 46px;font-size:15px;gap:10px}.rp-sum .shot-ox{grid-template-columns:repeat(5,1fr)}
+  .rp-sum .shot-who h2{font-size:22px}.rp-sum .shot-more{top:12px;right:12px}.rp-more{top:12px;right:12px;font-size:13px;padding:7px 12px}}
 .rp-foot p{margin:0}
 .sms-list{display:grid;gap:10px}
 .sms{border:1px solid var(--line);border-radius:var(--r-md);padding:14px 16px;background:var(--surface-2);display:grid;gap:10px}
@@ -5403,10 +5421,11 @@ async function monthlyPage(tok = MONTH_TOKEN, root = null) {
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
   </div></div>`;
   /* 사진으로 다운로드 (카드형 한 장) */
-  app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => {
-    const extra = await sb.rpc('get_monthly_extra', { t: MONTH_TOKEN }).then(r => r.error ? null : r.data, () => null);
-    return [monthShotCard({ d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra }), shotFile('monthly', d.month)];
-  });
+  let extraP;
+  const monthCard = async () => { const extra = await (extraP ||= sb.rpc('get_monthly_extra', { t: MONTH_TOKEN }).then(r => r.error ? null : r.data, () => null));
+    return monthShotCard({ d, y, mo, att, attOk, hw, hwN, tests, cur, took, norm, cNorm, myAvg, diff, uList, weak, lessons, extra }); };
+  app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => [await monthCard(), shotFile('monthly', d.month)]);
+  rpSummary(app, { root, cards: [['month', '월간 리포트', monthCard, shotFile('monthly', d.month)]] });
   /* 휴대폰에서 표가 세로로 접힐 때 칸 이름을 앞에 붙여요 */
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
 }
@@ -5474,7 +5493,9 @@ async function weeklyPage(tok = WEEK_TOKEN, root = null) {
     <footer class="rp-foot">${ac.teacher ? `<p>담당 ${esc(ac.teacher)} 선생님</p>` : ''}</footer>
   </div></div>`;
   /* 사진으로 다운로드 (카드형 한 장, ?r·?m과 같은 모양) */
-  app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => [weekShotCard({ d, wk, last, hwSum, norm, cNorm, md }), shotFile('weekly', d.day)]);
+  const weekCard = async () => weekShotCard({ d, wk, last, hwSum, norm, cNorm, md });
+  app.querySelector('.rp-shot').onclick = e => shotRun(e.currentTarget, async () => [await weekCard(), shotFile('weekly', d.day)]);
+  rpSummary(app, { root, cards: [['week', `${wk} 리포트`, weekCard, shotFile('weekly', d.day)]] });
   app.querySelectorAll('.mr-tbl').forEach(t => { const h = [...t.querySelectorAll('th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => c.dataset.h = h[i] || '')); });
 }
 const REPORT_DEFAULT = { academy: '오준석 과학연구소', teacher: '오준석', contact: '', sms: '[{학원}] {이름} 학생의 {반} {회차}회차 성적표가 나왔어요.\n점수 {점수}점 (반 평균 {평균}점)\n자세히 보기: {링크}' };
@@ -5548,7 +5569,13 @@ async function reportPage(tok = REPORT_TOKEN, root = null) {
     const box = document.getElementById('rp-note'); if (!box || !tok) return;
     box.innerHTML = `<a class="btn solid" style="margin-top:14px;display:flex;justify-content:center" href="?n=${encodeURIComponent(tok)}">${d.absent || (d.correct ?? 0) >= n ? '심화 문제 풀러 가기' : '오답노트로 틀린 문제 다시 풀기'} ›</a>`;
   }, () => {});
-  app.querySelector('.rp-shot').onclick = e => reportShotMenu(e.currentTarget, d);
+  app.querySelector('.rp-shot').onclick = e => reportShotMenu(e.currentTarget, d, REPORT_TOKEN);
+  /* 첫 화면 카드: 성적표 · 학습 리포트 · 약점 복습 (결시면 학습 리포트부터) */
+  { const x = reportShotData(d), L = () => reportLesson(REPORT_TOKEN);
+    rpSummary(app, { root, cards: [
+      ...(d.absent ? [] : [['score', '성적표', async () => shotScoreCard(d, x, await L()), shotFile('score', d.held_on)]]),
+      ['learn', '학습 리포트', async () => shotLearnCard(d, x, await L()), shotFile('learning', d.held_on)],
+      ...(x.wrong.length ? [['weak', '약점 복습', async () => shotWeakCard(d, x, await L()), shotFile('practice', d.held_on)]] : [])] }); }
   app.querySelector('.rp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
     app.querySelectorAll('.rp-tabs button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
     app.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab); });
@@ -5750,6 +5777,46 @@ async function shotRun(btn, make) {
 /* 파일 이름은 영문만 (일부 브라우저가 한글 이름을 'download'로 바꿔요) */
 const shotFile = (kind, day) => `5CIENCE_${kind}_${shotDate(day).replace(/\./g, '')}.png`;
 
+/* ---------- 학부모 링크 첫 화면 = 사진과 같은 카드형 요약 (정서진 2026-12-15) ----------
+   카드 오른쪽 위 '자세히 보기'를 누르면 원래의 자세한 리포트가 나와요. 뒤로 가기를 누르면 카드로 돌아와요.
+   cards = [[키, 탭 이름, () => 카드 HTML(Promise), 사진 파일 이름]] — 두 개 이상이면 위에 탭이 생겨요. */
+function rpSummary(app, { root, cards }) {
+  const det = app.querySelector('.rp-in'); if (!det || !cards.length) return;
+  shotCss();
+  det.classList.add('rp-det');
+  const sum = document.createElement('div'); sum.className = 'rp-in rp-sum';
+  sum.innerHTML = `${cards.length > 1 ? `<div class="rp-sum-tabs" role="tablist">${cards.map(([k, l], i) => `<button type="button" role="tab" data-k="${k}" aria-selected="${!i}" class="${i ? '' : 'on'}">${esc(l)}</button>`).join('')}</div>` : ''}
+    <div class="rp-sum-card"><div class="boot">리포트를 그리는 중…</div></div>
+    <div class="rp-sum-foot"><button type="button" class="btn sm rp-shot" data-save>${ico('save')}사진으로 저장</button><button type="button" class="btn solid sm" data-more>자세한 리포트 보기 ›</button></div>`;
+  det.before(sum);
+  const back = document.createElement('button'); back.type = 'button'; back.className = 'btn sm rp-back'; back.textContent = '‹ 요약 카드로';
+  const bar = det.querySelector('.rp-shot-bar');
+  if (bar && !root) bar.prepend(back); else { back.style.justifySelf = 'start'; det.prepend(back); }
+  const box = sum.querySelector('.rp-sum-card');
+  let cur = cards[0], seq = 0;
+  const draw = async c => {
+    cur = c; const my = ++seq;
+    box.innerHTML = '<div class="boot">리포트를 그리는 중…</div>';
+    try {
+      const html = (await c[2]()).replace('<div class="shot">', '<div class="shot m">');
+      if (my !== seq) return;
+      box.innerHTML = html;
+      const hd = box.querySelector('.shot-hd');
+      if (hd) hd.insertAdjacentHTML('beforeend', '<button type="button" class="rp-more" data-more>자세히 보기 ›</button>');
+    } catch (e) { console.error(e); if (my === seq) box.innerHTML = '<p class="empty">요약 카드를 그리지 못했어요. 아래 \'자세한 리포트 보기\'를 눌러 주세요.</p>'; }
+  };
+  const show = detail => { sum.hidden = !!detail; det.hidden = !detail; (root || window).scrollTo?.(0, 0); };
+  sum.addEventListener('click', e => {
+    const t = e.target.closest('[data-k]');
+    if (t) { if (t.dataset.k === cur[0]) return; sum.querySelectorAll('[data-k]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); draw(cards.find(c => c[0] === t.dataset.k)); return; }
+    if (e.target.closest('[data-save]')) { const c = cur; shotRun(e.target.closest('[data-save]'), async () => [await c[2](), c[3]]); return; }
+    if (e.target.closest('[data-more]')) { if (!root) history.pushState({ rpDetail: 1 }, ''); show(true); }
+  });
+  back.onclick = () => { if (!root && history.state?.rpDetail) history.back(); else show(false); };
+  if (!root) { window.onpopstate = e => show(!!e.state?.rpDetail); }
+  show(!root && !!history.state?.rpDetail);
+  draw(cur);
+}
 /* ---------- 성적표 링크(?r): 주간 성적표 · 개인 학습 리포트 · 약점 집중 복습 ---------- */
 function reportShotData(d) {
   const t = d.test || {}, key = t.answers || [], n = key.length, mine = d.answers || [], units = Array.isArray(t.units) ? t.units : [];
@@ -5841,12 +5908,14 @@ function shotWeakCard(d, x, L) {
     body: `${ban}<div class="shot-grid" style="grid-template-columns:1.25fr 1fr"><div class="shot-col">${qcards}</div><div class="shot-col">${why}${ucard}${check}</div></div>` });
 }
 /* 성적표 링크의 '사진으로 다운로드': 세 가지 중 고르기 */
-function reportShotMenu(btn, d) {
+/* 성적표 사진에 들어가는 그날 수업 기록(토큰마다 한 번만 불러요) */
+const RP_LESSON = {};
+const reportLesson = tok => RP_LESSON[tok] ||= sb.rpc('get_report_lesson', { t: tok }).then(r => r.data && !r.error ? r.data
+  : sb.rpc('get_report_extra', { t: tok }).then(e => ({ lesson: e.data ? { week: e.data.week, learned: e.data.learned } : null }), () => ({})), () => ({}));
+function reportShotMenu(btn, d, tok = REPORT_TOKEN) {
   shotCss();
   const x = reportShotData(d);
-  let lessonP;
-  const lesson = () => lessonP ||= sb.rpc('get_report_lesson', { t: REPORT_TOKEN }).then(r => r.data && !r.error ? r.data
-    : sb.rpc('get_report_extra', { t: REPORT_TOKEN }).then(e => ({ lesson: e.data ? { week: e.data.week, learned: e.data.learned } : null }), () => ({})), () => ({}));
+  const lesson = () => reportLesson(tok);
   const opts = [
     ['score', '주간 성적표', '점수·석차·오답 분석', !d.absent],
     ['learn', '개인 학습 리포트', '출결·숙제·학습 목표', true],
