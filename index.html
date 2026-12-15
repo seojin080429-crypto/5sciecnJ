@@ -6486,7 +6486,7 @@ async function smsView(main, rid) {
     const t = tpl(), adv = ADV[t.id] || [];
     const one = ([k, label, type, ph, rows]) => {
       if (type === 'round') return `<label class="f">${label}<select data-k="round">${!st.cls ? '<option value="">받는 학생(반)을 먼저 골라 주세요</option>' : st.rounds.length ? st.rounds.map(r => `<option value="${r.id}"${r.id === st.v.round ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('') : '<option value="">이 반에 회차가 없어요</option>'}</select></label>`;
-      if (type === 'round0') return `<label class="f">${label}<select data-k="${k}"><option value="">${st.cls ? '시험 결과 넣지 않음' : '받는 학생(반)을 먼저 골라 주세요'}</option>${st.rounds.map(r => `<option value="${r.id}"${r.id === st.v[k] ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`).join('')}</select></label>`;
+      if (type === 'round0') return `<label class="f">${label}<select data-k="${k}">${croundOpts(k)}</select></label>`;
       if (type === 'level') return `<label class="f">${label}<select data-k="${k}"><option value="">자동 (반 평균으로 판정)</option>${Object.entries(LEVEL).map(([v, l]) => `<option value="${v}"${st.v[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
       if (type === 'month') return `<label class="f">${label}<input data-k="${k}" type="month" value="${esc(st.v[k] || '')}" placeholder="2026-12" pattern="\\d{4}-\\d{2}"></label>`;
       if (type === 'area' && k === 'content' && st.cls && st.tpl !== 'clinic') {   // 오늘 배운 내용: 반 과목의 단원을 눌러 넣기
@@ -6591,8 +6591,15 @@ async function smsView(main, rid) {
     st.croundSet = false; autoCround();
     await loadRound();
   }
-  /* 수업 종합 리포트: 수업 날짜에 본 회차가 있으면 자동으로 넣어요 (직접 고르면 그대로) */
-  function autoCround() { if (st.croundSet) return; st.v.cround = st.rounds.find(r => r.held_on === st.v.day)?.id || ''; }
+  /* 수업 종합 리포트: 수업 날짜(같은 날, 없으면 같은 수업 주차)에 본 회차만 자동으로 넣어요.
+     날짜를 바꾸면 직접 고른 회차도 다시 맞춰요 — 10주차 수업에 11주차 시험이 남지 않게. */
+  function croundOpts(k = 'cround') { const ro = r => `<option value="${r.id}"${r.id === st.v[k] ? ' selected' : ''}>${r.round_no}회차 · ${esc(r.tests?.title || '')} · ${fmtDay(r.held_on)}</option>`;
+    const fit = st.rounds.filter(roundFits), rest = st.rounds.filter(r => !roundFits(r));
+    return `<option value="">${!st.cls ? '받는 학생(반)을 먼저 골라 주세요' : fit.length ? '시험 결과 넣지 않음' : '이 수업 주차에 본 시험이 없어요 (넣지 않음)'}</option>${fit.length ? `<optgroup label="이 수업 주차에 본 시험">${fit.map(ro).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="다른 주차 시험 (날짜가 안 맞아요)">${rest.map(ro).join('')}</optgroup>` : ''}`; }
+  function roundFits(r) { const d = st.v.day; if (!d || !r.held_on) return false; if (r.held_on === d) return true;
+    const w = weekOf(st.cls, d); return w != null && weekOf(st.cls, r.held_on) === w; }
+  function autoCround() { if (st.croundSet) return; const d = st.v.day;
+    st.v.cround = (st.rounds.find(r => r.held_on === d) || st.rounds.find(roundFits))?.id || ''; }
   const memoKey = () => `5c-memo:${st.cls}:${st.v.day}`;
   const saveMemo = () => { try { localStorage.setItem(memoKey(), JSON.stringify(st.memo)); } catch {} };
   async function loadDay() {
@@ -6673,7 +6680,7 @@ async function smsView(main, rid) {
       if (st.tpl === 'monthly') await loadMonth();
     } catch (e) { toast(e.message || '기록을 불러오지 못했어요', 4000); }
     if (!ok()) return;
-    if (fields) drawFields(); else { const sel = $('nfields').querySelector('[data-k=cround]'); if (sel) sel.value = st.v.cround;
+    if (fields) drawFields(); else { const sel = $('nfields').querySelector('[data-k=cround]'); if (sel) { sel.innerHTML = croundOpts(); sel.value = st.v.cround; }
       ['content', 'level'].forEach(k => { const el = $('nfields').querySelector(`[data-k=${k}]`); if (el && el !== document.activeElement) el.value = st.v[k] || ''; }); }
     redraw();
   }
@@ -6690,7 +6697,7 @@ async function smsView(main, rid) {
     if ((k === 'content' || k === 'level') && st.tpl === 'combo') saveLesson();
     if (k === 'round') loadRound();
     else if (k === 'cround') { st.croundSet = true; loadRound(false); }
-    else if (k === 'day' && (st.tpl === 'combo' || st.tpl === 'lesson')) { autoCround(); loadRound(false); }
+    else if (k === 'day' && (st.tpl === 'combo' || st.tpl === 'lesson')) { st.croundSet = false; autoCround(); loadRound(false); }
     else if (k === 'month' && st.tpl === 'monthly') { if (/^\d{4}-\d{2}$/.test(st.v.month)) loadRound(false); }
     else redraw(); });
   /* 오늘 배운 내용·난이도는 반·수업 날짜별로 저장해서 월간 리포트·성적표에 보여 줘요 (DB 020) */
