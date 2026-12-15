@@ -1178,6 +1178,16 @@ button.chip{font:inherit;font-family:var(--mono);font-size:13px}
 .st-memo{display:block;color:var(--ink-3)!important;font-size:12.5px!important;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-par{display:block;font-size:12px}
 .st-frow{margin-top:12px}
+.st-vseg{display:inline-flex;gap:2px;padding:3px;border-radius:var(--pill);background:var(--sunken)}
+.st-vbtn{font:inherit;font-size:13px;border:0;background:none;color:var(--ink-2);padding:5px 12px;border-radius:var(--pill);cursor:pointer}
+.st-vbtn[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line)}
+.tbl tr.st-grp td{background:var(--sunken);padding:8px 10px}
+.st-gh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.st-gbtn{display:inline-flex;align-items:center;gap:8px;font:inherit;border:0;background:none;color:var(--ink);cursor:pointer;padding:2px 0}
+.st-gbtn b{font-size:14px}
+.st-car{display:inline-block;transition:transform .15s;color:var(--ink-3)}
+.st-grp.shut .st-car{transform:rotate(-90deg)}
+.st-gh .btn{margin-left:auto}
 .st-frow .chip small{color:var(--ink-3);margin-left:2px}
 .st-kpis{margin-bottom:0}
 .st-kpi{text-align:left;cursor:pointer;font:inherit;color:inherit;width:100%}
@@ -3104,6 +3114,25 @@ function studentStatusModal(s) {
 const EV_L = { join: '등록', status: '상태', school: '학교·학년', class_in: '반 들어감', class_out: '반 빠짐', note: '메모' };
 const STF = [['cur', '재원·휴원'], ['active', '재원'], ['paused', '휴원'], ['left', '퇴원'], ['all', '전체']];
 const stfOk = (f, s) => f === 'all' || (f === 'cur' ? stOf(s) !== 'left' : stOf(s) === f);
+/* 학생 명부 '반별' 보기: 목록/반별 전환 버튼과 반마다 묶은 표 줄 */
+let ST_VIEW = (() => { try { return localStorage.getItem('st-view') === 'cls' ? 'cls' : 'list'; } catch { return 'list'; } })();
+const ST_FOLD = new Set();
+const stViewSeg = id => `<div class="st-vseg" role="group" aria-label="보기 방식" id="${id}">${[['list', '목록'], ['cls', '반별']].map(([k, l]) => `<button type="button" class="st-vbtn" data-v="${k}" aria-pressed="${ST_VIEW === k}">${l}</button>`).join('')}</div>`;
+function stViewBind(box, draw) {
+  box.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return;
+    ST_VIEW = b.dataset.v; try { localStorage.setItem('st-view', ST_VIEW); } catch {}
+    box.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === ST_VIEW)); draw(); });
+}
+/* rows: 거른 학생, clsOf: 학생 id → 반 id 목록, order: 보일 반 순서, none: '반 없음' 묶음 포함, rowHtml: 한 줄, cols: 칸 수, extra: 머리줄 오른쪽 버튼 */
+function stGroupRows(rows, clsOf, order, none, rowHtml, cols, extra) {
+  const groups = order.map(id => ({ id, rows: rows.filter(s => (clsOf(s.id) || []).includes(id)) })).filter(g => g.rows.length);
+  if (none) { const known = new Set(order), r = rows.filter(s => !(clsOf(s.id) || []).some(id => known.has(id))); if (r.length) groups.push({ id: '-', rows: r }); }
+  return groups.map(g => { const shut = ST_FOLD.has(g.id), act = g.rows.filter(s => stOf(s) === 'active').length;
+    return `<tr class="st-grp${shut ? ' shut' : ''}"><td colspan="${cols}"><div class="st-gh"><button type="button" class="st-gbtn" data-g="${esc(g.id)}" aria-expanded="${!shut}"><span class="st-car" aria-hidden="true">▾</span>${g.id === '-' ? '<span class="tag">반 없음</span>' : clsTag(g.id)}<b class="num">${g.rows.length}명</b>${act !== g.rows.length ? `<small class="dim">재원 ${act}명</small>` : ''}</button>${extra ? extra(g.id) : ''}</div></td></tr>`
+      + (shut ? '' : g.rows.map(rowHtml).join('')); }).join('');
+}
+const stClsOrder = ids => ids.slice().sort((a, b) => { const A = CLASSES.find(c => c.id === a), B = CLASSES.find(c => c.id === b);
+  const bi = x => BRANCHES.findIndex(r => r.id === x?.branch_id); return (bi(A) - bi(B)) || (CLASSES.indexOf(A) - CLASSES.indexOf(B)); });
 
 /* =========================================================
    상담일지 · 학생 인적사항 (DB 066, 관리자 전용)
@@ -3537,7 +3566,7 @@ async function staffStudentsView(main) {
     const by={};en.forEach(e=>(by[e.student_id]||=[]).push(e.class_id));
     const mine=students.filter(x=>by[x.id]?.length);
     let fst='cur',onlyAl=false,alerts=null;
-    main.innerHTML=head+`<section class="card"><div class="mat-tools"><input type="search" id="ta-sq" placeholder="이름·학교·인강 아이디 검색"><select id="ta-sc" data-cls><option value="">담당 반 전체</option>${classes.map(c=>`<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select></div>
+    main.innerHTML=head+`<section class="card"><div class="mat-tools"><input type="search" id="ta-sq" placeholder="이름·학교·인강 아이디 검색"><select id="ta-sc" data-cls><option value="">담당 반 전체</option>${classes.map(c=>`<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select>${stViewSeg('ta-v')}</div>
       <div class="sp-frow st-frow"><span class="sp-lb">상태</span><div class="chips">${STF.map(([k,l])=>`<label class="chip"><input type="radio" name="ta-st" value="${k}"${k==='cur'?' checked':''}>${l} <small class="num">${mine.filter(s=>stfOk(k,s)).length}</small></label>`).join('')}</div>
       <label class="tog"><input type="checkbox" id="ta-al"> 주의 학생만 <small class="num" id="ta-aln"></small></label></div>
       <p class="help" id="ta-n"></p><div class="tbl-wrap"><table class="tbl st"><thead><tr><th>이름</th><th>학교</th><th>학년</th><th>담당 반</th><th>메가스터디 아이디</th><th>상태</th><th>등록일</th></tr></thead><tbody id="ta-rows"></tbody></table></div>
@@ -3546,11 +3575,12 @@ async function staffStudentsView(main) {
     const draw=()=>{
       if(alerts)main.querySelector('#ta-aln').textContent=mine.filter(s=>stfOk(fst,s)&&alerts[s.id]?.length).length||'';
       const rows=mine.filter(x=>stfOk(fst,x)&&(!onlyAl||alerts?.[x.id]?.length)&&(!c.value||by[x.id].includes(c.value))&&matchQ(q.value,x.name,x.school,x.grade,x.memo,lid[x.id]?.megastudy_id,lid[x.id]?.other_ids));
-      main.querySelector('#ta-n').textContent=rows.length+'명';
-      main.querySelector('#ta-rows').innerHTML=rows.map(x=>`<tr${stOf(x)==='left'?' class="off"':''}><td class="who"><b>${spLink(x.id,x.name)}</b>${alerts?.[x.id]?`<span class="st-als">${alertBadges(alerts[x.id])}</span>`:''}${x.memo?`<small class="st-memo">${esc(x.memo)}</small>`:''}</td><td>${esc(x.school||'-')}</td><td>${esc(x.grade||'-')}</td><td>${by[x.id].map(clsTag).join(' ')}</td><td>${lectureCell(lid[x.id])}</td><td><b style="color:${ST_L[stOf(x)][1]}">${stLabel(x)}</b>${stOf(x)==='paused'&&x.pause_until?`<small class="dim"> ~${esc(fmtDay(x.pause_until))}</small>`:''}</td><td class="num dim">${fmtDay(stDay(x))}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">학생이 없어요.</td></tr>';
+      main.querySelector('#ta-n').textContent=rows.length+'명'+(ST_VIEW==='cls'&&classes.length>1&&!c.value&&rows.length?' · 두 반 이상 듣는 학생은 반마다 보여요':'');
+      const rowHtml=x=>`<tr${stOf(x)==='left'?' class="off"':''}><td class="who"><b>${spLink(x.id,x.name)}</b>${alerts?.[x.id]?`<span class="st-als">${alertBadges(alerts[x.id])}</span>`:''}${x.memo?`<small class="st-memo">${esc(x.memo)}</small>`:''}</td><td>${esc(x.school||'-')}</td><td>${esc(x.grade||'-')}</td><td>${by[x.id].map(clsTag).join(' ')}</td><td>${lectureCell(lid[x.id])}</td><td><b style="color:${ST_L[stOf(x)][1]}">${stLabel(x)}</b>${stOf(x)==='paused'&&x.pause_until?`<small class="dim"> ~${esc(fmtDay(x.pause_until))}</small>`:''}</td><td class="num dim">${fmtDay(stDay(x))}</td></tr>`;
+      main.querySelector('#ta-rows').innerHTML=(ST_VIEW==='cls'?stGroupRows(rows,id=>by[id],c.value?[c.value]:stClsOrder(ids),false,rowHtml,7):rows.map(rowHtml).join(''))||'<tr><td colspan="7" class="empty">학생이 없어요.</td></tr>';
     };
-    q.oninput=draw;c.onchange=draw;
-    main.querySelector('#ta-rows').addEventListener('click',e=>{const b=e.target.closest('.si-copy');if(b)copyId(b.dataset.copy);});
+    q.oninput=draw;c.onchange=draw;stViewBind(main.querySelector('#ta-v'),draw);
+    main.querySelector('#ta-rows').addEventListener('click',e=>{const g=e.target.closest('[data-g]');if(g){ST_FOLD.has(g.dataset.g)?ST_FOLD.delete(g.dataset.g):ST_FOLD.add(g.dataset.g);return draw();}const b=e.target.closest('.si-copy');if(b)copyId(b.dataset.copy);});
     main.querySelectorAll('input[name=ta-st]').forEach(i=>i.onchange=()=>{fst=i.value;draw();});
     main.querySelector('#ta-al').onchange=e=>{onlyAl=e.target.checked;draw();};
     draw();
@@ -3598,6 +3628,7 @@ async function studentsView(main) {
         <select id="sc" class="sel-pill" data-cls aria-label="반으로 거르기"><option value="">모든 반</option><option value="-">반 없음</option>${CLASSES.map(c => `<option value="${esc(c.id)}">${esc(clsName(c.id))}</option>`).join('')}</select>
         <select id="sg" class="sel-pill" aria-label="학년으로 거르기"><option value="">모든 학년</option>${[...new Set(students.map(s => s.grade).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko')).map(g => `<option>${esc(g)}</option>`).join('')}</select>
         <select id="ss" class="sel-pill" aria-label="정렬"><option value="name">이름순</option><option value="new">최근 등록순</option><option value="school">학교·학년순</option><option value="alert">주의 학생 먼저</option></select>
+        ${stViewSeg('st-v')}
         <span style="flex:1"></span>
         <button type="button" class="btn sm" id="tpl">${ico('down')}엑셀 양식</button>
         <label class="btn sm" for="upf">${ico('up')}엑셀 업로드</label><input type="file" id="upf" accept=".xlsx,.xls,.csv" hidden>
@@ -3643,7 +3674,7 @@ async function studentsView(main) {
       : sort === 'alert' ? (a, b) => (alerts?.[b.id]?.length || 0) - (alerts?.[a.id]?.length || 0) || ko(a.name, b.name)
       : (a, b) => ko(a.name, b.name));
     document.getElementById('s-n').textContent = `${rows.length}명${rows.length !== students.length ? ` / 전체 ${students.length}명` : ''}`;
-    tb.innerHTML = rows.length ? rows.map(s => { const c = contact[s.id] || {}, st = stOf(s);
+    const rowHtml = s => { const c = contact[s.id] || {}, st = stOf(s);
       return `<tr data-id="${s.id}"${st === 'left' ? ' class="off"' : ''}>
       <td class="who"><b>${spLink(s.id, s.name)}${stPill(s)}</b>${st === 'paused' && s.pause_until ? `<small>복귀 예정 ${esc(fmtDay(s.pause_until))}</small>` : ''}${st === 'left' && s.left_on ? `<small>퇴원 ${esc(fmtDay(s.left_on))}</small>` : ''}${alerts?.[s.id] ? `<span class="st-als">${alertBadges(alerts[s.id])}</span>` : ''}${s.memo ? `<small class="st-memo">${esc(s.memo)}</small>` : ''}</td>
       <td>${(cls[s.id] || []).map(id => clsTag(id)).join(' ') || '<span class="dim">없음</span>'}</td>
@@ -3651,7 +3682,12 @@ async function studentsView(main) {
       <td class="num">${esc(fmtPhone(c.parent_phone || '')) || '<span class="dim">-</span>'}${c.parent_name || c.parent_relation ? `<small class="dim st-par">${esc([c.parent_name, c.parent_relation].filter(Boolean).join(' · '))}</small>` : ''}</td>
       <td class="num">${esc(fmtPhone(c.phone || '')) || '<span class="dim">-</span>'}</td>
       <td class="num dim">${fmtDay(stDay(s))}</td>
-      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="act">상태</button></div></td></tr>`; }).join('')
+      <td><div class="acts"><button class="btn sm" data-a="edit">수정</button><button class="btn sm" data-a="act">상태</button></div></td></tr>`; };
+    if (ST_VIEW === 'cls' && rows.length) { const ids = fcls && fcls !== '-' ? [fcls] : fcls === '-' ? [] : stClsOrder(CLASSES.map(c => c.id));
+      const n = ids.filter(id => rows.some(s => (cls[s.id] || []).includes(id))).length;
+      if (n > 1) document.getElementById('s-n').textContent += ` · 반 ${n}개 (두 반 이상 듣는 학생은 반마다 보여요)`;
+      tb.innerHTML = stGroupRows(rows, id => cls[id], ids, fcls === '' || fcls === '-', rowHtml, 7, id => id === '-' ? '' : `<button type="button" class="btn sm" data-addto="${esc(id)}">+ 이 반에 학생 추가</button>`); }
+    else tb.innerHTML = rows.length ? rows.map(rowHtml).join('')
       : `<tr><td colspan="7"><p class="empty">${students.length ? '찾는 학생이 없어요.' : "아직 학생이 없어요. '학생 추가'나 '엑셀 업로드'로 시작하세요."}</p></td></tr>`;
   }
   function openForm(s) {
@@ -3672,6 +3708,7 @@ async function studentsView(main) {
   document.getElementById('sc').addEventListener('change', e => { fcls = e.target.value; draw(); });
   document.getElementById('sg').addEventListener('change', e => { fgr = e.target.value; draw(); });
   document.getElementById('ss').addEventListener('change', e => { sort = e.target.value; draw(); });
+  stViewBind(document.getElementById('st-v'), draw);
   document.getElementById('sal').addEventListener('change', e => { onlyAl = e.target.checked; draw(); });
   document.querySelectorAll('input[name=sst]').forEach(i => i.addEventListener('change', () => { fst = i.value; draw(); }));
   document.getElementById('add').onclick = () => openForm(null);
@@ -3705,6 +3742,8 @@ async function studentsView(main) {
     } catch (x) { msg(x.message, 'bad'); go.disabled = false; }
   });
   tb.addEventListener('click', async e => {
+    const g = e.target.closest('[data-g]'); if (g) { ST_FOLD.has(g.dataset.g) ? ST_FOLD.delete(g.dataset.g) : ST_FOLD.add(g.dataset.g); return draw(); }
+    const at = e.target.closest('[data-addto]'); if (at) { openForm(null); document.querySelectorAll('#sf-cls input[name=cls]').forEach(i => { i.checked = i.value === at.dataset.addto; }); return; }
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const s = students.find(x => x.id === b.closest('tr').dataset.id);
     if (b.dataset.a === 'edit') return openForm(s);

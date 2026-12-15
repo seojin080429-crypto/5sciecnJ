@@ -11,6 +11,10 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 학생 명부 반별 보기 (v0.1.92, Claude 2026-12-15)
+- 관리자 studentsView·조교 staffStudentsView 둘 다 '목록/반별' 토글(stViewSeg·stViewBind, localStorage 'st-view'). 반별은 stGroupRows가 반 머리줄(접기 ST_FOLD)+같은 줄 HTML로 그림. 반 순서 stClsOrder(지점 sort→반 sort). 두 반 듣는 학생은 반마다 나옴. 관리자는 '반 없음' 묶음과 '+ 이 반에 학생 추가'. 거르기(검색·상태·학년·주의)는 그대로 적용. DB 변경 없음.
+- 검증: tools/tutorial-video mock으로 관리자(라이트)·조교(다크) Playwright. 운영 데이터 확인은 남음.
+
 ## 자료 등록 단원 선택사항 (v0.1.91, Claude 2026-12-14)
 - 단원 안 고르면 unit='단원 없음'(MAT_NOUNIT), units=[], unit_order=999. 과목은 원래 자유 입력(datalist)이라 안내 문구만 바꿈. DB 변경 없음.
 
