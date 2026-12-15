@@ -5213,7 +5213,7 @@ function textDialog({ title, text = '', value = '', ok = '저장' }) {
   });
 }
 
-/* 학생용 오답노트 링크: ?n=<token> (DB 048, 문제은행 프로그램에서 만들어요). 사설 원본은 서버가 빼고 줘요. */
+/* 학생용 오답노트 링크: ?n=<token> (DB 048·071, 문제은행 프로그램에서 만들어요). 틀린 원본은 그 시험을 본 학생에게만, 관련 문제는 자체·변형만 서버가 줘요. */
 const NOTE_TOKEN = (new URLSearchParams(location.search).get('n') || '').match(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] || '';
 const NOTE_WHY = { wrong: '틀린 문제', variant: '틀린 문제 변형', similar: '비슷한 문제', hot: '반에서 많이 틀린 문제 변형', challenge: '심화 문제' };
 /* 시험 문항 번호(no, DB 053)가 있으면 '시험 3번 변형'처럼 어느 문제에서 나왔는지 같이 보여 줘요 */
@@ -5233,20 +5233,35 @@ async function notePage() {
     return `<div class="nt-pick" data-i="${ix}"><b class="nt-q">내 답</b>${mc
       ? `<div class="nt-opts">${Array.from({ length: n }, (_, j) => `<button type="button" class="nt-opt${c && String(c.a) === String(j + 1) ? (c.ok ? ' o' : ' x') : ''}" data-a="${j + 1}" aria-label="${j + 1}번">${CIRC[j]}</button>`).join('')}</div>`
       : `<form class="nt-sa"><input name="a" maxlength="40" autocomplete="off" placeholder="답을 써 주세요" value="${esc(c?.a || '')}" aria-label="${k + 1}번 답"><button class="btn sm solid">채점</button></form>`}${state}</div>`; };
+  /* 오답노트 짜임 (DB 071, 정서진 12-15): ① 원본 풀어보기 = 틀린 시험 문제 원본, 그 뒤에 해설 ② 관련 문제 더 풀어보기 = 변형·비슷한·심화 */
+  const wrongQs = items.filter(q => q.why === 'wrong'), relQs = items.filter(q => q.why !== 'wrong');
+  const solHtml = q => (q.sol_img ? `<img src="${esc(q.sol_img)}" alt="해설" style="width:100%;max-width:${Math.max(240, Math.round((q.sol_w_mm || q.w_mm || 120) * 4))}px;background:#fff;border-radius:8px;display:block">` : '')
+    + (q.explain ? `<p style="white-space:pre-wrap;color:var(--ink-2);margin:8px 0 0">${noteEq(q.explain)}</p>` : '') || '<p style="color:var(--ink-3);margin:0">해설은 수업·클리닉에서 물어보세요.</p>';
+  const qCard = (q, i, withSol) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(noteWhy(q))}</span><span style="font-family:var(--mono);font-size:12px;color:var(--ink-3)">${esc(q.code || '')}</span></div>
+      <img src="${esc(q.img)}" alt="${i + 1}번 문제" style="width:100%;max-width:${Math.max(240, Math.round((q.w_mm || 120) * 4))}px;background:#fff;border-radius:8px;display:block">
+      ${pickHtml(q, i)}
+      ${withSol ? `<details style="margin-top:10px"><summary style="cursor:pointer;color:var(--link)">정답·해설 보기</summary><p style="margin:8px 0"><b>정답</b> ${esc(String(q.answer || '').replace(/\|/g, ', '))}</p>${solHtml(q)}</details>` : ''}</section>`;
   const sumText = () => { const done = items.filter(q => checks[q.i]), ok = done.filter(q => checks[q.i].ok).length; return done.length ? `푼 문제 ${done.length}/${items.length} · 맞음 ${ok}` : '문제를 풀고 답을 골라 보세요'; };
   app.innerHTML = `<style>.nt-pick{margin-top:12px;display:grid;gap:8px}.nt-q{font-size:13px;color:var(--ink-3)}.nt-opts{display:flex;gap:6px;flex-wrap:wrap}
     .nt-opt{min-width:44px;height:44px;border-radius:10px;border:1px solid var(--line,#c9dff0);background:var(--surface-2,#fff);color:var(--ink);font-size:20px;cursor:pointer}
     .nt-opt.o{border-color:var(--ok,#1a8f4c);background:color-mix(in srgb,var(--ok,#1a8f4c) 14%,transparent)}.nt-opt.x{border-color:var(--danger,#d33);background:color-mix(in srgb,var(--danger,#d33) 12%,transparent)}
     .nt-sa{display:flex;gap:8px}.nt-sa input{flex:1;min-width:0;height:40px;padding:0 10px;border-radius:8px;border:1px solid var(--line,#c9dff0);background:var(--surface-2,#fff);color:var(--ink);font-size:16px}
     .nt-res{margin:0;font-weight:600;min-height:1.2em}.nt-res.o{color:var(--ok,#1a8f4c)}.nt-res.x{color:var(--danger,#d33)}.nt-res small{font-weight:400;color:var(--ink-3)}
-    .nt-sum{display:inline-block;margin-top:6px;padding:6px 12px;border-radius:999px;background:color-mix(in srgb,var(--accent,#006ddd) 10%,transparent);font-size:14px}</style>
+    .nt-sum{display:inline-block;margin-top:6px;padding:6px 12px;border-radius:999px;background:color-mix(in srgb,var(--accent,#006ddd) 10%,transparent);font-size:14px}
+    .nt-tabs{position:sticky;top:0;z-index:5;display:flex;gap:4px;margin:16px 0 12px;padding:4px;border-radius:12px;background:var(--surface-2,#f1f5f9);border:1px solid var(--line,#c9dff0)}
+    .nt-tabs button{flex:1;min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--ink-2);font-size:15px;font-weight:600;cursor:pointer}
+    .nt-tabs button.on{background:var(--surface,#fff);color:var(--accent,#006ddd);box-shadow:0 1px 4px rgba(0,0,0,.1)}.nt-tabs small{font-weight:400;color:var(--ink-3)}
+    .nt-h2{margin:28px 0 4px;font-size:20px}.nt-lead{margin:0 0 12px;color:var(--ink-3);font-size:14px}</style>
     <div class="rp"><div class="rp-in">
     <div class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc((data.academy || {}).academy || '')}</span></div>
     <h1 class="rp-title">${esc(data.name || '')} 오답노트</h1><p class="rp-test">${esc(String(data.title || '').replace(/\s*오답노트$/, ''))} · ${items.length}문제</p><p class="nt-sum" id="nt-sum">${sumText()}</p>
-    ${items.map((q, i) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(noteWhy(q))}</span><span style="font-family:var(--mono);font-size:12px;color:var(--ink-3)">${esc(q.code || '')}</span></div>
-      <img src="${esc(q.img)}" alt="${i + 1}번 문제" style="width:100%;max-width:${Math.max(240, Math.round((q.w_mm || 120) * 4))}px;background:#fff;border-radius:8px;display:block">
-      ${pickHtml(q, i)}
-      <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--link)">정답·해설 보기</summary><p style="margin:8px 0 0"><b>정답</b> ${esc(String(q.answer || '').replace(/\|/g, ', '))}</p>${q.explain ? `<p style="white-space:pre-wrap;color:var(--ink-2);margin:6px 0 0">${noteEq(q.explain)}</p>` : ''}</details></section>`).join('') || '<p class="empty">넣은 문제가 없어요.</p>'}
+    <div class="nt-tabs" role="tablist"><button type="button" role="tab" data-t="o"${wrongQs.length ? ' class="on"' : ''}>원본 풀어보기 <small>${wrongQs.length}</small></button><button type="button" role="tab" data-t="r"${wrongQs.length ? '' : ' class="on"'}>관련 문제 더 풀어보기 <small>${relQs.length}</small></button></div>
+    <div id="nt-o"${wrongQs.length ? '' : ' hidden'}>${wrongQs.length ? wrongQs.map((q, i) => qCard(q, i, false)).join('')
+      + `<h2 class="nt-h2">해설</h2><p class="nt-lead">위 문제를 먼저 다 풀어 본 뒤에 보세요.</p>`
+      + wrongQs.map((q, i) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(noteWhy(q))}</span></div>
+        <p style="margin:0 0 8px"><b>정답</b> ${esc(String(q.answer || '').replace(/\|/g, ', '))}</p>${solHtml(q, i)}</section>`).join('')
+      : '<p class="empty">틀린 문제가 없어요.</p>'}</div>
+    <div id="nt-r"${wrongQs.length ? ' hidden' : ''}>${relQs.length ? `<p class="nt-lead">틀린 문제와 관련된 문제를 더 풀어 보세요.</p>` + relQs.map((q, i) => qCard(q, i, true)).join('') : '<p class="empty">더 풀어 볼 관련 문제가 아직 없어요.</p>'}</div>
     <p style="text-align:center;color:var(--ink-3);font-size:13px">틀린 문제를 다시 풀어 보고, 모르는 건 클리닉에서 물어보세요.</p></div></div>`;
   async function send(box, a) {
     const ix = +box.dataset.i, res = box.querySelector('.nt-res'); res.className = 'nt-res'; res.textContent = '채점 중…';
@@ -5258,6 +5273,8 @@ async function notePage() {
     document.getElementById('nt-sum').textContent = sumText();
   }
   app.addEventListener('click', e => { const b = e.target.closest('.nt-opt'); if (b) send(b.closest('.nt-pick'), b.dataset.a); });
+  app.querySelector('.nt-tabs').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (!b) return;
+    app.querySelectorAll('.nt-tabs button').forEach(x => x.classList.toggle('on', x === b)); document.getElementById('nt-o').hidden = b.dataset.t !== 'o'; document.getElementById('nt-r').hidden = b.dataset.t !== 'r'; });
   app.addEventListener('submit', e => { const f = e.target.closest('.nt-sa'); if (!f) return; e.preventDefault(); const a = f.a.value.trim(); if (a) send(f.closest('.nt-pick'), a); });
 }
 

@@ -339,3 +339,10 @@
 - 문제은행 메뉴: 휴대폰은 안내만.
 - 검증: rehearse.sh 로컬 Railway 구성 + Playwright iPhone 13(390px) 관리자 라이트·조교 다크로 홈·출결·숙제·반별 성적·회차 답 입력·학생 명부·학생 프로필·수업 관리·클리닉·리포트·공지·할 일·자료·문제은행·시험지·내보내기 — 페이지 가로 넘침 0. PC 1280 브라우저는 앱 안내 유지 확인. 실제 휴대폰·실제 저장 동작은 사용자 확인 필요.
 - 릴리스(12-12): Claude가 Actions 'Desktop release' #77을 직접 실행(workflow_dispatch API 통과). Windows·맥 둘 다 성공, releases/latest = v0.1.87(exe·dmg·서명·latest.json에 windows/darwin 항목). [릴리스](https://github.com/seojin080429-crypto/5sciecnJ/releases/tag/v0.1.87)
+
+## 오답노트 원본 풀어보기·관련 문제 탭 (Claude, 2026-12-15, 문제은행 0.2.41 · DB 071)
+- 정서진 요청: 회차 화면 학생 줄에 '오답노트 만들기' 버튼 → 학생 한 명 오답노트 만들기 페이지(`#wrong/<회차>/<학생>`, bank/views2.js `wrongNoteMake`). ① 원본 풀어보기 = 틀린 시험 문제 원본(학생 답·정답) + 그 뒤 해설(sol_img·typed.explain), ② 관련 문제 더 풀어보기 = 변형·비슷한·반 오답률·심화 후보를 그림으로 보고 체크. 저장은 bank_notes 같은 줄 update(토큰 유지)/insert.
+- items의 why='wrong'은 이제 시험 원본(사설 포함)도 넣음. DB 071 `bank_note_q_ok`: 자체·변형 확인 끝 또는 (why=wrong 이고 그 노트 회차 시험지 tests.bank_items 안의 문제)만 get_bank_note·check_bank_note가 돌려줌 → 사설 원본은 그 시험 본 학생 링크에만. get_bank_note가 sol_img·sol_w_mm도 돌려줌.
+- 학생 링크(index.html notePage): 탭 '원본 풀어보기'(문제 → '해설' 묶음) / '관련 문제 더 풀어보기'(문제마다 정답·해설 접기). 다 맞은 학생은 관련 탭이 먼저.
+- 비슷한 문제 후보에서 이번 시험 문제의 변형(origin_id가 시험 문제)은 뺌(다른 틀린 문제의 변형이 '비슷한 문제'로 묶이던 것).
+- 확인: 로컬 PG16에 최소 표 + 071 적용(사설 원본: 시험 안=보임, 시험 밖=숨김, 채점 OK), Playwright로 학생 링크(휴대폰 라이트)·문제은행 화면(가짜 REST) 확인. 실제 Railway 데이터·다크 모드·조교 계정은 못 봄.
