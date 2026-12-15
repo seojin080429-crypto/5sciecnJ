@@ -11,6 +11,15 @@
 - 테스트: 가짜 Supabase 객체/Playwright, 라이트/다크/390px, Railway rehearsal 확인.
 
 
+## 시험지 주관식 문항 (v0.1.93, DB 070, Claude 2026-12-15)
+- 정서진: "주관식이 있다면 정답 입력 형식이 달라져야 해", 답 입력 화면 정답은 "답지처럼 객관식은 표, 주관식은 오른쪽에 따로".
+- 070 tests.kinds jsonb('mc'|'sa' 배열). null이면 qKinds()가 정답 모양으로 짐작(1~2자리 숫자·복수정답이면 객관식, 글이면 주관식).
+- 편집기: 칸마다 객/주 버튼(data-kd), '주관식 문항 번호'(saq), quick 입력은 주관식 있으면 객관식 칸에만.
+- 답 입력(roundView): 객관식 문자열 + 주관식 O/X 문자열(data-sa). saMark(): 맞으면 정답 글(첫 번째 대안)을 results.answers에 저장, 틀리면 'X' → 리포트·백업·SQL은 글자 비교 그대로. 정답 고치면 regradeTest(t, old)가 saFix로 예전 정답으로 맞은 답을 새 정답으로 옮김.
+- keySheet(t): 객관식 10개씩 번호/①② 표 + 오른쪽 주관식 목록. roundView·OMR 확인 표에 씀. statBlock은 주관식 문항에 맞힌 비율 막대 하나.
+- 문제은행 registerTest가 kinds도 넣음(bank 다음 릴리스에 포함, 버전 안 올림).
+- 검증: tools/tutorial-video mock으로 관리자 라이트·다크 Playwright(편집·저장·답 입력·다시 열기). 부분 점수(서술형 배점 일부)는 아직 없음.
+
 ## 성적표 반·전체 석차, 문항별 전체 정답률, 정답률 구간 코멘트 (DB 069, Claude 2026-12-15)
 - 069 get_report_all(token) anon: 같은 시험지(test_id)를 본 전체 학생 n·반 수·평균·석차·답안 묶음(이름 없이). reportPage가 get_report와 같이 불러 d.all에 넣음(없으면 반 기준만).
 - ?r 자세히: 반 석차·전체 석차 칸 분리, 문항별 결과 '반 %/전체 %'. 카드: 성적표 KPI에 반 석차·전체 석차, 오답 표 반·전체 정답률, 약점 카드 문항마다 전체 %.

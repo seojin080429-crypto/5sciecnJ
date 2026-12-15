@@ -150,8 +150,9 @@ async function registerTest(items, { quiet = false } = {}) {
   // 배점을 적은 문제는 그 점수, 안 적은 문제는 100점에서 남은 점수를 고르게(모두 비우면 예전처럼 100점 균등)
   const base = rest ? Math.floor(left * 10 / rest) / 10 : 0; let k = 0;
   const pts = items.map(q => P[q.id] != null && P[q.id] !== '' ? +P[q.id] : (++k < rest ? base : Math.round((left - base * (rest - 1)) * 10) / 10));
-  const row = { title: String(title).trim(), subject: items[0].subject || null, choices: Math.min(9, maxC), answers: items.map(q => String(q.answer || '')), points: pts, units: items.map(q => { const u = q.units || []; return u.length > 1 ? u : u[0] || ''; }), bank_items: items.map(q => q.id) };
-  const r = await sb.from('tests').insert(row).select('id').single();
+  const row = { title: String(title).trim(), subject: items[0].subject || null, choices: Math.min(9, maxC), answers: items.map(q => String(q.answer || '')), points: pts, units: items.map(q => { const u = q.units || []; return u.length > 1 ? u : u[0] || ''; }), bank_items: items.map(q => q.id), kinds: items.map(q => q.kind === 'sa' ? 'sa' : 'mc') };
+  let r = await sb.from('tests').insert(row).select('id').single();
+  if (r.error && /kinds/.test(r.error.message)) { delete row.kinds; r = await sb.from('tests').insert(row).select('id').single(); }   // 운영실 DB 070 반영 전
   if (r.error) { alertBox('등록하지 못했어요', r.error.message); return null; }
   if (!quiet) alertBox('등록했어요', `'${row.title}'를 운영실 시험지·정답에 등록했어요.`);
   return r.data.id;
