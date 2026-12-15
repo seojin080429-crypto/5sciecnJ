@@ -411,7 +411,7 @@ label.btn{cursor:pointer}
 .rq.x>b{color:var(--danger)}
 .rq-a{color:var(--ink-2)}
 .rq-a b{color:var(--ink);font-weight:600}
-.rq-r{font-size:12px;color:var(--ink-3)}
+.rq-r{font-size:12px;color:var(--ink-3);text-align:right;line-height:1.35;white-space:nowrap}
 .rp-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;color:var(--ink-2);font-size:14px}
 .rp-shot-bar{display:flex;justify-content:flex-end;gap:8px;align-items:center;margin:-6px 0 -2px}.rp-shot-bar .btn svg{width:16px;height:16px}
 .rp-shot-bar .rp-back{margin-right:auto}
@@ -5504,7 +5504,9 @@ async function reportPage(tok = REPORT_TOKEN, root = null) {
   const app = root || document.getElementById('app'), REPORT_TOKEN = tok;
   if (!root) document.title = '성적표 · 오준석T';
   app.innerHTML = '<div class="boot">성적표를 불러오는 중…</div>';
-  const { data, error } = await sb.rpc('get_report', { t: REPORT_TOKEN });
+  /* 같은 시험지를 본 전체 학생 기준 석차·문항별 답 (DB 069, 없으면 반 기준만) */
+  const [{ data, error }, allRes] = await Promise.all([sb.rpc('get_report', { t: REPORT_TOKEN }), sb.rpc('get_report_all', { t: REPORT_TOKEN }).then(r => r, () => ({}))]);
+  if (data && !allRes?.error && allRes?.data?.n) data.all = allRes.data;
   if (error || !data) {
     app.innerHTML = `<div class="rp"><div class="rp-in">${logoImg('5CIENCE 오준석T', 'rp-logo')}<div class="lock" style="margin-top:24px">${ico('lock')}<b>성적표를 찾지 못했어요</b><p>링크가 잘못됐거나 기록이 지워졌어요. 학원에 문의해 주세요.</p></div></div></div>`;
     return;
@@ -5514,6 +5516,7 @@ async function reportPage(tok = REPORT_TOKEN, root = null) {
   const full = Math.round(pts.reduce((a, b) => a + b, 0) * 10) / 10;
   const all = d.class_answers || [];
   const rate = key.map((k, i) => all.length ? all.filter(a => isRight(k, (a || [])[i] || '')).length / all.length : 0);
+  const AL = d.all, aRate = allRates(key, AL), wide = AL && +AL.n > all.length;   /* wide = 다른 반도 같은 시험을 봤어요 */
   const hist = (d.history || []).filter(h => h.score != null || h.absent);
   const sub = [d.school, d.grade].filter(Boolean).join(' · ');
 
@@ -5526,7 +5529,7 @@ async function reportPage(tok = REPORT_TOKEN, root = null) {
   const qList = key.map((k, i) => { const a = mine[i] || '', ok = isRight(k, a);
     return `<div class="rq ${ok ? 'o' : 'x'}"><span class="num rq-no">${i + 1}</span><b>${ok ? '맞음' : '틀림'}</b>
       <span class="rq-a">내 답 <b class="num">${esc(a || '-')}</b>${ok ? '' : ` · 정답 <b class="num">${esc(String(k).replace(/\|/g, ', '))}</b>`}${qUnitsOf(units, i).map(u => `<em>${esc(u)}</em>`).join('')}</span>
-      <span class="rq-r num" title="반 정답률">반 ${Math.round(rate[i] * 100)}%</span></div>`; }).join('');
+      <span class="rq-r num" title="정답률">반 ${Math.round(rate[i] * 100)}%${aRate ? `<br>전체 ${Math.round(aRate[i] * 100)}%` : ''}</span></div>`; }).join('');
   const wrongBars = key.map((k, i) => { const w = Math.round((1 - rate[i]) * 100), ok = isRight(k, mine[i] || '');
     return `<div class="wb${ok ? '' : ' me-x'}"><span class="num wb-no">${i + 1}</span><span class="wb-bar"><i style="width:${w}%"></i></span><span class="num wb-v">${w}%</span><span class="wb-me">${ok ? '맞음' : '틀림'}</span></div>`; }).join('');
   const scoreChart = hist.length >= 2 ? lineChart(hist.map(h => ({ x: `${h.round_no}회`, v: h.absent ? null : +h.score, v2: h.avg != null ? +h.avg : null })), { max: Math.max(100, ...hist.map(h => +h.score || 0)), label: v => fmtScore(v) }) : '';
@@ -5541,10 +5544,10 @@ async function reportPage(tok = REPORT_TOKEN, root = null) {
       <p class="rp-test">${esc(t.title || '')}</p><div id="rp-extra"></div><div id="rp-note"></div>
       ${d.absent ? `<p class="rp-absent">이번 회차는 결시했어요. 다음 수업 때 보충 일정을 안내해 드릴게요.</p>` : `
       <div class="rp-score">
-        <div><span>내 점수</span><b class="num">${fmtScore(d.score)}<small>/${fmtScore(full)}</small></b></div>
-        <div><span>반 평균</span><b class="num">${st.avg ?? '-'}</b></div>
-        <div><span>석차</span><b class="num">${st.rank ?? '-'}<small>/${st.n ?? '-'}명</small></b></div>
-        <div><span>맞은 문항</span><b class="num">${d.correct ?? '-'}<small>/${n}</small></b></div></div>`}
+        <div><span>내 점수</span><b class="num">${fmtScore(d.score)}<small>/${fmtScore(full)}</small></b><em class="mr-note">맞은 문항 ${d.correct ?? '-'}/${n}</em></div>
+        <div><span>평균</span><b class="num">${st.avg ?? '-'}</b><em class="mr-note">반 평균${AL?.avg != null ? ` · 전체 ${AL.avg}` : ''}</em></div>
+        <div><span>반 석차</span><b class="num">${st.rank ?? '-'}<small>/${st.n ?? '-'}명</small></b><em class="mr-note">우리 반 안에서</em></div>
+        <div><span>전체 석차</span>${AL?.rank ? `<b class="num">${AL.rank}<small>/${AL.n}명</small></b><em class="mr-note">${wide ? `같은 시험 본 ${AL.classes || ''}개 반` : '같은 시험 본 학생 전체'}</em>` : '<b class="num">-</b>'}</div></div>`}
     </section>
     <div class="rp-tabs" role="tablist"><button role="tab" class="on" data-tab="res" aria-selected="true">문항별 결과</button><button role="tab" data-tab="stat" aria-selected="false">통계</button></div>
     <div data-pane="res"><section class="card rp-card"><h2 class="h2">문항별 결과 <small>틀린 문항 ${d.absent ? '-' : n - (d.correct || 0)}개</small></h2><div class="rp-q">${qList}</div></section></div>
@@ -5818,12 +5821,25 @@ function rpSummary(app, { root, cards }) {
   draw(cur);
 }
 /* ---------- 성적표 링크(?r): 주간 성적표 · 개인 학습 리포트 · 약점 집중 복습 ---------- */
+/* 같은 시험지를 본 전체 학생의 문항별 정답률 (DB 069 get_report_all) */
+const allRates = (key, AL) => AL && Array.isArray(AL.answers) && AL.answers.length ? key.map((k, i) => AL.answers.filter(a => isRight(k, (a || [])[i] || '')).length / AL.answers.length) : null;
+/* 반 정답률 구간별 문항 설명 (정서진 2026-12-15: 69%를 '반 대부분'이라 하면 애매해요) */
+function rateTier(r) {
+  const p = Math.round(r * 100);
+  if (p >= 90) return { tag: '꼭 복습', who: '반 학생 거의 모두가 맞힌 문항이에요.', hint: '반 학생 거의 모두가 맞힌 기본 문항이에요. 실수인지 개념을 잘못 알고 있는지 먼저 확인해 보세요.' };
+  if (p >= 75) return { tag: '기본 확인', who: '반 학생 대부분이 맞힌 문항이에요.', hint: '반 학생 대부분이 맞힌 문항이에요. 개념을 확인하고 가장 먼저 다시 풀어 보세요.' };
+  if (p >= 60) return { tag: '기본 확인', who: '반 학생 절반 넘게 맞힌 문항이에요.', hint: '반 학생 절반 넘게 맞힌 문항이에요. 헷갈린 개념을 정리한 뒤 다시 풀어 보세요.' };
+  if (p >= 40) return { tag: '유형 적용', who: '반 학생 절반 정도가 틀린 문항이에요.', hint: '반 학생 절반 정도가 틀린 문항이에요. 조건을 다시 읽고 풀이 과정을 처음부터 써 보세요.' };
+  if (p >= 20) return { tag: '심화 적용', who: '반 학생 대부분이 어려워한 문항이에요.', hint: '반 학생 대부분이 어려워한 문항이에요. 해설을 보며 풀이 흐름을 따라가 보세요.' };
+  return { tag: '고난도', who: '반 전체가 어려워한 고난도 문항이에요.', hint: '반 전체가 어려워한 고난도 문항이에요. 수업 시간 풀이를 다시 보며 단계별로 따라가 보세요.' };
+}
 function reportShotData(d) {
   const t = d.test || {}, key = t.answers || [], n = key.length, mine = d.answers || [], units = Array.isArray(t.units) ? t.units : [];
   const all = d.class_answers || [], st = d.stats || {}, pts = testPoints(t);
   const full = Math.round(pts.reduce((a, b) => a + b, 0) * 10) / 10;
   const rate = key.map((k, i) => all.length ? all.filter(a => isRight(k, (a || [])[i] || '')).length / all.length : 0);
-  const qs = key.map((k, i) => ({ no: i + 1, ok: isRight(k, mine[i] || ''), mine: mine[i] || '', key: String(k).replace(/\|/g, ', '), units: qUnitsOf(units, i), unit: qUnitText(units, i), rate: rate[i] }));
+  const aRate = allRates(key, d.all);
+  const qs = key.map((k, i) => ({ no: i + 1, ok: isRight(k, mine[i] || ''), mine: mine[i] || '', key: String(k).replace(/\|/g, ', '), units: qUnitsOf(units, i), unit: qUnitText(units, i), rate: rate[i], arate: aRate ? aRate[i] : null }));
   const wrong = d.absent ? [] : qs.filter(q => !q.ok);
   const hist = (d.history || []).filter(h => h.score != null || h.absent);
   const idx = hist.findIndex(h => h.round_no === d.round_no && String(h.held_on) === String(d.held_on));
@@ -5837,9 +5853,10 @@ function reportShotData(d) {
 function shotScoreCard(d, x, L) {
   const { t, n, full, st, qs, wrong, hist } = x, all = L.all || {};
   const sc = v => fmtScore(v) + (Math.abs(full - 100) > .05 ? '' : '');
-  const allKpi = all.n && st.n && +all.n > +st.n && all.avg != null ? ['전체 수강생 평균', fmtScore(+all.avg), '점'] : ['맞은 문항', d.correct ?? '-', `/ ${n}`];
+  const AL = d.all;
+  const allKpi = AL?.rank ? ['전체 석차', AL.rank, `/ ${AL.n}명`] : all.n && st.n && +all.n > +st.n && all.avg != null ? ['전체 수강생 평균', fmtScore(+all.avg), '점'] : ['맞은 문항', d.correct ?? '-', `/ ${n}`];
   const kpis = d.absent ? [['복습 TEST', '결시', ''], ['반 평균', st.avg ?? '-', '점'], ['응시 인원', st.n ?? '-', '명'], ['문항 수', n, '문항']]
-    : [['복습 TEST', sc(d.score), Math.abs(full - 100) > .05 ? `/ ${fmtScore(full)}점` : '점'], ['반 평균', st.avg ?? '-', '점'], allKpi, ['반 내 석차', st.rank ?? '-', st.rank ? `/ ${st.n}명` : '']];
+    : [['복습 TEST', sc(d.score), Math.abs(full - 100) > .05 ? `/ ${fmtScore(full)}점` : '점'], ['반 평균', st.avg ?? '-', '점'], ['반 석차', st.rank ?? '-', st.rank ? `/ ${st.n}명` : ''], allKpi];
   const ox = shotCard('문항별 정오표', `${n}문항 · ${fmtScore(full)}점`, d.absent ? '<p class="shot-p">결시한 회차예요.</p>'
     : `<div class="shot-ox">${qs.map(q => `<div class="${q.ok ? '' : 'x'}">${pad2(q.no)}${q.ok ? '<i></i>' : '<i>✕</i>'}</div>`).join('')}</div>
        <div class="shot-leg"><span><i style="background:#4766a8"></i>정답 ${n - wrong.length}문항</span><span><i style="background:#c0605a"></i>오답 ${wrong.length}문항</span></div>`);
@@ -5847,11 +5864,11 @@ function shotScoreCard(d, x, L) {
   const growth = !d.absent && firstOk && hist.length > 1 && firstOk !== hist[hist.length - 1] ? `첫 시험 대비 ${sgn(+d.score - +firstOk.score)}점` : '';
   const trend = shotCard('점수 추이', hp.length ? `최근 ${hp.length}회` : '', hp.length >= 2 ? shotChart(hp.map(h => ({ x: `${h.round_no}회`, v: h.absent ? null : +h.score, v2: h.avg != null ? +h.avg : null })), { max: Math.max(100, full) }) + shotLegend(growth) : '<p class="shot-p">시험을 두 번 이상 보면 그래프가 나와요.</p>');
   const wl = wrong.slice(0, 9);
-  const wtab = shotCard('오답 문항 분석', `오답 ${wrong.length}개`, d.absent ? '<p class="shot-p">결시한 회차예요.</p>' : wrong.length ? `<table class="shot-tbl"><thead><tr><th>문항</th><th>관련 단원</th><th>내 답 → 정답</th><th>반 정답률</th></tr></thead><tbody>
-      ${wl.map(q => `<tr class="${q.rate >= .6 ? 'hi' : ''}"><td>${q.no}번</td><td>${esc(q.unit || '-')}</td><td>${esc(q.mine || '-')} → ${esc(q.key)}</td><td>${Math.round(q.rate * 100)}%</td></tr>`).join('')}</tbody></table>${wrong.length > wl.length ? `<p class="shot-dim">외 ${wrong.length - wl.length}문항</p>` : ''}<p class="shot-dim">굵은 번호는 반 정답률 60% 이상 문항이에요.</p>` : '<p class="shot-p">틀린 문항이 없어요. 모두 맞혔어요!</p>');
+  const wtab = shotCard('오답 문항 분석', `오답 ${wrong.length}개`, d.absent ? '<p class="shot-p">결시한 회차예요.</p>' : wrong.length ? `<table class="shot-tbl"><thead><tr><th>문항</th><th>관련 단원</th><th>내 답 → 정답</th><th>${wl.some(q => q.arate != null) ? '정답률' : '반 정답률'}</th></tr></thead><tbody>
+      ${wl.map(q => `<tr class="${q.rate >= .6 ? 'hi' : ''}"><td>${q.no}번</td><td>${esc(q.unit || '-')}</td><td>${esc(q.mine || '-')} → ${esc(q.key)}</td><td style="white-space:nowrap">${q.arate != null ? `반 ${Math.round(q.rate * 100)}%<br><span style="color:#6b7685">전체 ${Math.round(q.arate * 100)}%</span>` : `${Math.round(q.rate * 100)}%`}</td></tr>`).join('')}</tbody></table>${wrong.length > wl.length ? `<p class="shot-dim">외 ${wrong.length - wl.length}문항</p>` : ''}<p class="shot-dim">굵은 번호는 반 정답률 60% 이상 문항이에요.</p>` : '<p class="shot-p">틀린 문항이 없어요. 모두 맞혔어요!</p>');
   const pri = [...wrong].sort((a, b) => b.rate - a.rate).slice(0, 2), pu = [...new Set(pri.flatMap(q => q.units))];
   const tip = shotCard('우선 복습 안내', '', d.absent ? '<div class="shot-tip"><b>보충 일정 안내 예정</b>다음 수업 때 보충 일정을 안내해 드릴게요.</div>'
-    : pri.length ? `<div class="shot-tip"><b>${pri.map(q => q.no + '번').join(' · ')} 먼저 복습</b>${pri[0].rate >= .6 ? '반 친구들 대부분이 맞힌 문항이에요. ' : ''}${pu.length ? `${esc(pu.join(', '))} 개념을 확인한 뒤 ` : '풀이 과정을 처음부터 다시 써 보며 '}다시 풀어 보세요.</div>`
+    : pri.length ? `<div class="shot-tip"><b>${pri.map(q => q.no + '번').join(' · ')} 먼저 복습</b>${pri[0].rate >= .6 ? rateTier(pri[0].rate).who + ' ' : ''}${pu.length ? `${esc(pu.join(', '))} 개념을 확인한 뒤 ` : '풀이 과정을 처음부터 다시 써 보며 '}다시 풀어 보세요.</div>`
     : '<div class="shot-tip"><b>모든 문항 정답</b>지금처럼 꾸준히 복습을 이어 가요.</div>');
   return shotFrame({ ac: d.academy, title: '주간 성적표', en: 'WEEKLY SCORE REPORT', date: shotDate(d.held_on), student: d.student, sub: x.sub,
     badge: [L.lesson?.week ? `${L.lesson.week}주차` : '', `${d.round_no}회차`].filter(Boolean).join(' · '), kpis,
@@ -5890,12 +5907,11 @@ function shotWeakCard(d, x, L) {
   const pick = (cand.filter(u => isWeakUnit(u)).sort(byW)[0]) || cand.filter(u => u.wn >= 1).sort(byW)[0] || null;
   const focus = pick ? wrong.filter(q => q.units.includes(pick.name)) : [];
   const list = [...focus, ...wrong.filter(q => !focus.includes(q)).sort((a, b) => b.rate - a.rate)].slice(0, 6);
-  const tag = q => q.rate >= .6 ? '기본 확인' : q.rate >= .4 ? '유형 적용' : '심화 적용';
-  const hint = q => q.rate >= .6 ? '반 대부분이 맞힌 문항이에요. 개념을 확인하고 가장 먼저 다시 풀어 보세요.' : q.rate >= .4 ? '조건을 다시 읽고 풀이 과정을 처음부터 써 보세요.' : '반 전체가 어려워한 문항이에요. 해설을 보며 풀이 흐름을 따라가 보세요.';
+  const tag = q => rateTier(q.rate).tag, hint = q => rateTier(q.rate).hint;
   const pct = pick ? Math.round(pick.ok / pick.n * 100) : null;
   const ban = `<div class="shot-ban"><div><b>${esc(d.student)} 학생 맞춤 보완 자료</b><p>${pick ? `${esc(pick.name)} · 누적 정답률 ${pct}% / ` : ''}${(focus.length ? focus : list).slice(0, 4).map(q => q.no).join('·')}번 오답 기반</p></div><span>다시 풀기 · ${list.length}문항</span></div>`;
   const qcards = `<div class="shot-q">${list.map((q, i) => `<section class="shot-card"><h4><span>${pad2(i + 1)} ${tag(q)}</span>${q.no}번${q.unit ? ` · ${esc(q.unit)}` : ''}</h4>
-      <p>내 답 <b>${esc(q.mine || '미기입')}</b> → 정답 <b>${esc(q.key)}</b> · 반 정답률 ${Math.round(q.rate * 100)}%</p><em>${hint(q)}</em></section>`).join('')}</div>`;
+      <p>내 답 <b>${esc(q.mine || '미기입')}</b> → 정답 <b>${esc(q.key)}</b> · 반 정답률 ${Math.round(q.rate * 100)}%${q.arate != null ? ` · 전체 ${Math.round(q.arate * 100)}%` : ''}</p><em>${hint(q)}</em></section>`).join('')}</div>`;
   const why = shotCard('왜 이 문제가 배정됐나요?', '', `<p class="shot-p">${pick ? `이번 시험에서 ${esc(pick.name)} 단원 문항을 ${focus.length}개 틀렸어요.` : `이번 시험에서 ${wrong.length}문항을 틀렸어요.`}</p>
       ${pick ? `<div class="shot-bars" style="margin:14px 0"><div class="shot-bar" style="grid-template-columns:110px 1fr 64px"><span>단원 정답률</span><i><i class="${pct < 60 ? 'bad' : ''}" style="width:${pct}%"></i></i><b>${pct}%</b></div></div>` : ''}
       <div class="shot-tip" style="margin-top:12px"><b>보완 목표</b>${pick ? `${esc(pick.name)} 개념을 다시 정리하고, 틀린 문항을 풀이 과정까지 다시 써 보기` : '틀린 문항을 풀이 과정까지 다시 써 보기'}</div>
