@@ -1,0 +1,224 @@
+// 문제은행 그림·한글 파일과 '문제 보내기' 화면 사진을 Google Drive에만 두고, DB에는 주소만 적어요.
+// (정서진 규칙 2026-12-18 "문제은행도 그림같은거 다 구글드라이브에 저장만 하고, 서버에는 주소만 저장하는 방식을 고수해줘",
+//  'DB 파일' 폴더는 학원 계정 Drive에 "db파일 폴더를 학원 계정에 둬")
+//
+// - Drive 연결은 밤 백업과 같은 하나(ops.backup_drive)를 써요. 데스크톱 앱을 학원 Google 계정으로 Drive 연결한 뒤
+//   '기록 내보내기 → 밤 백업'에서 '이 앱의 Drive로 연결'을 한 번 누르면 돼요. 연결이 없으면 올리기·보기가 503으로 멈춰요.
+// - POST /files            직원: 파일 하나 올리기 {kind:'bank'|'report', name, mime, data(base64), folder:[...]}
+//                          → Drive 'DB 파일/…'에 올리고 ops.drive_files 에 적은 뒤 { id, url } 를 돌려줘요. DB에는 이 url 만 넣어요.
+// - GET  /files/<id>       문제은행 그림·한글(kind=bank): 주소를 아는 사람은 볼 수 있어요(오답노트 링크의 그림도 이걸로 보여요).
+//                          화면 사진(kind=report): 관리자만(Authorization 필요).
+// - GET  /files/status     직원: 서버 Drive 연결 상태(앱 알림용)
+// - POST /files/copy       관리자: DB에 남아 있는 예전 그림·한글·화면 사진을 Drive로 '복사만' 해요. DB 원본은 건드리지 않아요.
+//                          올린 뒤 다시 받아 크기·SHA-256 을 원본과 대조하고, 맞은 것만 verified_at 을 적어요.
+// - GET  /files/copy       관리자: 복사 진행·실패 목록, 비우면 줄어들 칸과 크기(비우기는 사용자 확인 뒤 따로 하는 마이그레이션)
+import { createHash } from 'node:crypto';
+import { googleApi } from './backup.mjs';
+
+const ROOT = 'DB 파일';
+// 누구나 열 수 있는 주소로 나가니 그림·한글만 받아요(html·svg 같은 건 안 받아요)
+const OK_MIME = /^(image\/(png|jpeg|webp|gif)|application\/(hwp\+zip|x-hwp|haansofthwp|vnd\.hancom\.hwpx?|octet-stream))$/;
+const MAX_BYTES = 20 * 1024 * 1024;
+const ID_RE = /^[\w-]{10,120}$/;
+const sha = buf => createHash('sha256').update(buf).digest('hex');
+const clean = s => String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'application/hwp+zip': 'hwpx' };
+const dataUrl = u => { const m = /^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/s.exec(String(u || '')); return m ? { mime: m[1], buf: Buffer.from(m[2], 'base64') } : null; };
+
+/** 문제은행 폴더: 앱(bank/views1.js drivePath)과 같아요 */
+export const bankFolder = (subject, kind) => ['문제 DB', clean(subject) || '과목 없음', kind === '한글' ? '한글' : '그림'];
+export const reportFolder = () => ['문제 보내기 사진'];
+
+export function makeFiles({ db, google = googleApi(), log = console, cacheBytes = 64 * 1024 * 1024 }) {
+  const folders = new Map();
+  let tokCache = null; // { tok, at, linkAt }
+  async function link() { return (await db.query(`select * from ops.backup_drive where id = 1`)).rows[0] || null; }
+  async function token() {
+    const cred = await link();
+    if (!cred) throw Object.assign(new Error('서버에 Google Drive가 아직 연결되지 않았어요. 운영실 앱 \'기록 내보내기 → 밤 백업\'에서 학원 계정 Drive를 연결해 주세요.'), { status: 503 });
+    const linkAt = String(cred.linked_at);
+    if (tokCache && tokCache.linkAt === linkAt && Date.now() - tokCache.at < 45 * 60e3) return tokCache.tok;
+    const tok = await google.accessToken(cred);
+    if (!tokCache || tokCache.linkAt !== linkAt) folders.clear();
+    tokCache = { tok, at: Date.now(), linkAt };
+    return tok;
+  }
+
+  /** 파일 하나를 Drive에 올리고 ops.drive_files 에 적어요. src 가 있으면 '예전 DB 값의 사본'이에요. */
+  async function put({ kind, name, mime, buf, folder, user = null, src = null }) {
+    if (!['bank', 'report'].includes(kind)) throw Object.assign(new Error('파일 종류가 올바르지 않아요'), { status: 400 });
+    if (!buf?.length) throw Object.assign(new Error('빈 파일이에요'), { status: 400 });
+    if (buf.length > MAX_BYTES) throw Object.assign(new Error('파일이 너무 커요(20MB까지)'), { status: 413 });
+    mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(mime || '')) ? mime : 'application/octet-stream';
+    const tok = await token();
+    const parent = await google.folderPath(tok, [ROOT, ...folder.map(clean).filter(Boolean)].slice(0, 6), folders);
+    const fname = clean(name) || `파일.${EXT[mime] || 'bin'}`;
+    const up = await google.upload(tok, parent, fname, buf, mime);
+    const hash = sha(buf);
+    await db.query(`insert into ops.drive_files(drive_id, kind, name, mime, bytes, sha256, created_by, src_table, src_id, src_col, src_path)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11,''))
+      on conflict (drive_id) do nothing`,
+    [up.id, kind, fname, mime, buf.length, hash, user, src?.table || null, src?.id || null, src?.col || null, src?.path || null]);
+    return { id: up.id, bytes: buf.length, sha256: hash, mime };
+  }
+
+  /* 같은 그림을 여러 번 받지 않게 서버 메모리에 잠깐 담아 둬요(최근 것부터, 합쳐 64MB까지) */
+  const cache = new Map(); let cached = 0;
+  const remember = (id, v) => {
+    if (v.buf.length > cacheBytes / 8) return;
+    cache.set(id, v); cached += v.buf.length;
+    for (const [k, x] of cache) { if (cached <= cacheBytes) break; cache.delete(k); cached -= x.buf.length; }
+  };
+  async function get(id) {
+    if (!ID_RE.test(id)) return null;
+    if (cache.has(id)) { const v = cache.get(id); cache.delete(id); cache.set(id, v); return v; }
+    const row = (await db.query(`select drive_id, kind, mime, bytes, sha256 from ops.drive_files where drive_id = $1`, [id])).rows[0];
+    if (!row) return null;
+    const buf = await google.download(await token(), id);
+    const v = { ...row, buf };
+    remember(id, v);
+    return v;
+  }
+
+  async function status() {
+    const cred = await link();
+    if (!cred) return { linked: false };
+    try { await token(); return { linked: true, email: cred.email, linked_at: cred.linked_at }; }
+    catch (e) { return { linked: false, email: cred.email, error: e.message, expired: !!e.expired }; }
+  }
+
+  /* ---------- 예전 DB 값을 Drive로 복사만 (원본은 그대로) ---------- */
+  let job = null; // { started_at, finished_at, done, copied, verified, skipped, failed: [], running }
+  const SOURCES = ['bank_questions.img', 'bank_questions.sol_img', 'bank_questions.typed.figs', 'bank_files.hwpx', 'problem_reports.screenshot'];
+
+  /** 한 값: 이미 같은 내용(sha)으로 확인된 사본이 있으면 건너뛰고, 아니면 올리고 다시 받아 대조해요 */
+  async function copyOne(src, buf, mime, kind, name, folder) {
+    const hash = sha(buf);
+    const had = (await db.query(`select drive_id, sha256, verified_at from ops.drive_files where src_table = $1 and src_id = $2 and src_col = $3 and src_path = $4`,
+      [src.table, src.id, src.col, src.path || ''])).rows[0];
+    if (had && had.sha256 === hash && had.verified_at) { job.skipped++; return; }
+    if (had) await db.query(`delete from ops.drive_files where drive_id = $1`, [had.drive_id]); // 원본이 바뀌었거나 대조 실패: 새로 올려요(예전 Drive 사본은 남아요)
+    const up = await put({ kind, name, mime, buf, folder, src });
+    job.copied++;
+    const back = await google.download(await token(), up.id);
+    if (back.length !== buf.length || sha(back) !== hash) throw new Error(`대조 실패: 올린 ${buf.length}B / 받은 ${back.length}B`);
+    await db.query(`update ops.drive_files set verified_at = now() where drive_id = $1`, [up.id]);
+    job.verified++;
+  }
+  const fail = (src, e) => { job.failed.push({ ...src, error: String(e.message || e).slice(0, 300) }); log.warn?.('Drive 복사 실패', src, e.message); };
+
+  async function copyAll() {
+    await token(); // 연결이 없으면 바로 멈춰요
+    const ids = (await db.query(`select id from public.bank_questions order by created_at, id`)).rows.map(r => r.id);
+    for (const id of ids) {
+      const q = (await db.query(`select id, code, subject, img, sol_img, typed from public.bank_questions where id = $1`, [id])).rows[0]; if (!q) continue;
+      const base = clean(q.code) || q.id, folder = bankFolder(q.subject, '그림');
+      for (const [col, label] of [['img', '문제'], ['sol_img', '해설']]) {
+        const p = dataUrl(q[col]); if (!p) continue;
+        const src = { table: 'bank_questions', id: q.id, col, path: '' };
+        try { await copyOne(src, p.buf, p.mime, 'bank', `${base}_${label}.${EXT[p.mime] || 'bin'}`, folder); } catch (e) { fail(src, e); }
+      }
+      const figs = Array.isArray(q.typed?.figs) ? q.typed.figs : [];
+      for (let i = 0; i < figs.length; i++) for (const key of ['orig', 'gen']) {
+        const p = dataUrl(figs[i]?.[key]); if (!p) continue;
+        const src = { table: 'bank_questions', id: q.id, col: 'typed', path: `figs/${i}/${key}` };
+        try { await copyOne(src, p.buf, p.mime, 'bank', `${base}_그림${i + 1}_${key === 'gen' ? '다시그림' : '원본'}.${EXT[p.mime] || 'bin'}`, folder); } catch (e) { fail(src, e); }
+      }
+      job.done++;
+    }
+    const files = (await db.query(`select f.question_id, q.code, q.subject from public.bank_files f join public.bank_questions q on q.id = f.question_id where f.hwpx is not null order by f.question_id`)).rows;
+    for (const f of files) {
+      const r = (await db.query(`select hwpx from public.bank_files where question_id = $1`, [f.question_id])).rows[0]; if (!r?.hwpx) continue;
+      const src = { table: 'bank_files', id: f.question_id, col: 'hwpx', path: '' };
+      try { await copyOne(src, Buffer.from(r.hwpx, 'base64'), 'application/hwp+zip', 'bank', `${clean(f.code) || f.question_id}.hwpx`, bankFolder(f.subject, '한글')); } catch (e) { fail(src, e); }
+      job.done++;
+    }
+    const reps = (await db.query(`select id from public.problem_reports where screenshot like 'data:%' order by created_at`)).rows;
+    for (const { id } of reps) {
+      const r = (await db.query(`select screenshot, created_at from public.problem_reports where id = $1`, [id])).rows[0]; const p = dataUrl(r?.screenshot); if (!p) continue;
+      const src = { table: 'problem_reports', id, col: 'screenshot', path: '' };
+      try { await copyOne(src, p.buf, p.mime, 'report', `${new Date(r.created_at).toISOString().slice(0, 10)}_${id}.${EXT[p.mime] || 'bin'}`, reportFolder()); } catch (e) { fail(src, e); }
+      job.done++;
+    }
+  }
+
+  function startCopy(user) {
+    if (job?.running) return job;
+    job = { started_at: new Date().toISOString(), finished_at: null, by: user?.name || null, running: true, done: 0, copied: 0, verified: 0, skipped: 0, failed: [], error: null };
+    log.log?.('Drive 복사 시작 (DB 원본은 그대로)');
+    copyAll().catch(e => { job.error = e.message; log.warn?.('Drive 복사 멈춤:', e.message); })
+      .finally(() => { job.running = false; job.finished_at = new Date().toISOString(); log.log?.(`Drive 복사 끝: 올림 ${job.copied}, 대조 맞음 ${job.verified}, 이미 있음 ${job.skipped}, 실패 ${job.failed.length}`); });
+    return job;
+  }
+
+  /** 비우기 범위: 칸마다 '지금 DB에 남은 파일 값'과 그중 Drive 사본이 확인된 것의 개수·크기 */
+  async function scope() {
+    const one = async (sql) => (await db.query(sql)).rows[0];
+    const ver = (table, col, path = '') => `exists (select 1 from ops.drive_files d where d.src_table = '${table}' and d.src_col = '${col}' and d.src_path = ${path} and d.verified_at is not null`;
+    const rows = [];
+    for (const col of ['img', 'sol_img']) {
+      const r = await one(`select count(*)::int n, coalesce(sum(octet_length(${col})),0)::bigint b,
+        count(*) filter (where ${ver('bank_questions', col, "''")} and d.src_id = q.id::text and d.sha256 = encode(sha256(decode(substring(q.${col} from position(',' in q.${col}) + 1), 'base64')), 'hex')))::int ok,
+        coalesce(sum(octet_length(${col})) filter (where ${ver('bank_questions', col, "''")} and d.src_id = q.id::text and d.sha256 = encode(sha256(decode(substring(q.${col} from position(',' in q.${col}) + 1), 'base64')), 'hex'))),0)::bigint okb
+        from public.bank_questions q where q.${col} like 'data:%'`);
+      rows.push({ where: `bank_questions.${col}`, ...r });
+    }
+    rows.push({ where: 'bank_questions.typed (figs 그림)', ...await one(`select count(*)::int n, coalesce(sum(octet_length(v)),0)::bigint b,
+        count(*) filter (where ${ver('bank_questions', 'typed', "('figs/' || i || '/' || k)")} and d.src_id = x.id::text and d.sha256 = encode(sha256(decode(substring(v from position(',' in v) + 1), 'base64')), 'hex')))::int ok,
+        coalesce(sum(octet_length(v)) filter (where ${ver('bank_questions', 'typed', "('figs/' || i || '/' || k)")} and d.src_id = x.id::text and d.sha256 = encode(sha256(decode(substring(v from position(',' in v) + 1), 'base64')), 'hex'))),0)::bigint okb
+        from (select q.id, (f.o - 1) i, k.k, f.e ->> k.k v from public.bank_questions q, jsonb_array_elements(case when jsonb_typeof(q.typed -> 'figs') = 'array' then q.typed -> 'figs' else '[]'::jsonb end) with ordinality f(e, o), (values ('orig'), ('gen')) k(k)) x
+        where v like 'data:%'`) });
+    rows.push({ where: 'bank_files.hwpx', ...await one(`select count(*)::int n, coalesce(sum(octet_length(hwpx)),0)::bigint b,
+        count(*) filter (where ${ver('bank_files', 'hwpx', "''")} and d.src_id = f.question_id::text and d.sha256 = encode(sha256(decode(f.hwpx, 'base64')), 'hex')))::int ok,
+        coalesce(sum(octet_length(hwpx)) filter (where ${ver('bank_files', 'hwpx', "''")} and d.src_id = f.question_id::text and d.sha256 = encode(sha256(decode(f.hwpx, 'base64')), 'hex'))),0)::bigint okb
+        from public.bank_files f where f.hwpx is not null`) });
+    rows.push({ where: 'problem_reports.screenshot', ...await one(`select count(*)::int n, coalesce(sum(octet_length(screenshot)),0)::bigint b,
+        count(*) filter (where ${ver('problem_reports', 'screenshot', "''")} and d.src_id = r.id::text and d.sha256 = encode(sha256(decode(substring(r.screenshot from position(',' in r.screenshot) + 1), 'base64')), 'hex')))::int ok,
+        coalesce(sum(octet_length(screenshot)) filter (where ${ver('problem_reports', 'screenshot', "''")} and d.src_id = r.id::text and d.sha256 = encode(sha256(decode(substring(r.screenshot from position(',' in r.screenshot) + 1), 'base64')), 'hex'))),0)::bigint okb
+        from public.problem_reports r where r.screenshot like 'data:%'`) });
+    const size = await one(`select pg_database_size(current_database())::bigint db, pg_total_relation_size('public.bank_questions')::bigint bq, pg_total_relation_size('public.bank_files')::bigint bf, pg_total_relation_size('public.problem_reports')::bigint pr`);
+    const left = rows.reduce((a, r) => a + Number(r.b), 0);
+    // 비우고 VACUUM FULL 하면 줄어드는 크기 ≈ 값의 크기(압축돼 저장된 만큼이라 실제로는 이보다 조금 작을 수 있어요)
+    return { rows: rows.map(r => ({ ...r, b: Number(r.b), okb: Number(r.okb) })), db_bytes: Number(size.db), tables: { bank_questions: Number(size.bq), bank_files: Number(size.bf), problem_reports: Number(size.pr) }, file_bytes_in_db: left };
+  }
+
+  return { put, get, status, startCopy, scope, job: () => job, SOURCES, token };
+}
+
+/** server.mjs 에서 쓰는 길 */
+export async function filesRoute(req, res, p, { FILES, staffOf, readBody, json, CORS, publicBase }) {
+  if (!FILES) return json(res, 503, { error: '이 서버에서 파일 올리기가 꺼져 있어요(DATABASE_URL 없음)' });
+  if (p === '/files/status') {
+    const me = await staffOf(req); if (!me) return json(res, 401, { error: '운영실에 다시 로그인해 주세요' });
+    return json(res, 200, await FILES.status());
+  }
+  if (p === '/files/copy') {
+    const me = await staffOf(req); if (!me) return json(res, 401, { error: '운영실에 다시 로그인해 주세요' });
+    if (me.role !== 'admin') return json(res, 403, { error: '관리자만 할 수 있어요' });
+    if (req.method === 'POST') { try { await FILES.token(); } catch (e) { return json(res, e.status ?? 503, { error: e.message }); } return json(res, 202, FILES.startCopy(me)); }
+    return json(res, 200, { job: FILES.job(), scope: await FILES.scope() });
+  }
+  if (p === '/files') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST만 돼요' });
+    const me = await staffOf(req); if (!me) return json(res, 401, { error: '운영실에 다시 로그인해 주세요' });
+    let b; try { b = await readBody(req, 30e6); } catch (e) { return json(res, e.status ?? 400, { error: e.message }); }
+    if (!OK_MIME.test(String(b.mime || ''))) return json(res, 415, { error: '그림(png·jpg·webp·gif)이나 한글(hwp·hwpx) 파일만 올릴 수 있어요' });
+    const buf = Buffer.from(String(b.data || ''), 'base64');
+    const kind = b.kind === 'report' ? 'report' : 'bank';
+    const folder = kind === 'report' ? reportFolder() : bankFolder(b.subject, b.type === '한글' ? '한글' : '그림');
+    try {
+      const up = await FILES.put({ kind, name: b.name, mime: b.mime, buf, folder, user: me.id });
+      return json(res, 200, { ...up, url: `${publicBase(req)}/files/${up.id}` });
+    } catch (e) { return json(res, e.status ?? 502, { error: e.message }); }
+  }
+  const id = p.slice('/files/'.length);
+  if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'GET만 돼요' });
+  let f;
+  try { f = await FILES.get(id); } catch (e) { return json(res, e.status === 404 ? 404 : (e.status ?? 502), { error: e.status === 404 ? 'Drive에서 파일을 찾지 못했어요' : e.message }); }
+  if (!f) return json(res, 404, { error: '없는 파일이에요' });
+  if (f.kind === 'report') { const me = await staffOf(req); if (!me || me.role !== 'admin') return json(res, 403, { error: '관리자만 볼 수 있어요' }); }
+  res.writeHead(200, { ...CORS, 'Content-Type': f.mime, 'Content-Length': f.buf.length, ETag: `"${f.sha256}"`,
+    'Cache-Control': f.kind === 'report' ? 'private, no-store' : 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'" });
+  return res.end(req.method === 'HEAD' ? undefined : f.buf);
+}

@@ -33,6 +33,7 @@ function typedHtml(t, opt = {}) {
 
 /* 그림 data URL → HWPX에 넣을 PNG 바이트 */
 async function figBytes(url) {
+  url = await asDataUrl(url).catch(e => { console.warn('그림 받기 실패', e); return null; });   // Drive 주소면 받아 와요
   const p = dataUrlParts(url); if (!p) return null;
   if (/png|jpe?g/.test(p.mime)) return { bytes: b64.toBytes(p.data), ext: p.mime.includes('png') ? 'png' : 'jpg' };
   const c = await urlToCanvas(url); return { bytes: b64.toBytes(c.toDataURL('image/png').split(',')[1]), ext: 'png' };

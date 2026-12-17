@@ -79,7 +79,7 @@ function aiJson(text) {
   }
 }
 const canvasB64 = (c, type = 'image/png', q) => c.toDataURL(type, q).split(',')[1];
-async function urlToCanvas(url) { const im = new Image(); im.src = url; await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); return c; }
+async function urlToCanvas(url) { const im = new Image(); if (/^https?:/.test(url || '')) im.crossOrigin = 'anonymous'; im.src = url; await im.decode(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); return c; }
 async function urlToPngB64(url) { return canvasB64(await urlToCanvas(url)); }
 
 const EQ_RULES = `[한글 수식 규칙] 수식·화학식·단위의 위/아래 첨자·분수·그리스 문자는 모두 $ $ 사이에 '한글(HWP) 수식 편집기 문법'으로 써요. LaTeX 문법(\\frac, \\alpha, \\rightarrow)은 쓰지 마세요.
@@ -357,7 +357,7 @@ function cropFig(canvas, bbox, pxmm) {
   return { url: c.toDataURL('image/png'), w_mm: Math.round(sw / pxmm * 10) / 10, h_mm: Math.round(sh / pxmm * 10) / 10 };
 }
 async function redraw(url) {
-  const p = dataUrlParts(url); if (!p) throw new Error('그림이 없어요');
+  url = await asDataUrl(url); const p = dataUrlParts(url); if (!p) throw new Error('그림이 없어요');
   const first = drawerTool(); if (!first) throw new Error('그림을 그릴 AI 프로그램이 없어요. 설정에서 설치해 주세요.');
   const c = await urlToCanvas(url), img = [{ name: 'img1.png', data: canvasB64(c) }];
   // 고른 AI가 못 그리면(파일 쓰기 권한에 막힘·SVG 없음 등) 다른 AI가 이어서 그려요. 사진 같은 그림이면 바로 멈춰요.

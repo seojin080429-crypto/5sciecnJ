@@ -2751,7 +2751,7 @@ async function issueDetail(main, id) {
   main.innerHTML = `<a class="back" href="#issues">‹ 받은 문제</a>` + chapHead('관리자', '', `${x.reporter_name || '직원'}님이 보낸 문제`, issueWhen(x.created_at)) + `<div class="stack">
     <div class="card"><h2 class="h2">설명</h2><p style="white-space:pre-wrap;font-size:17px">${esc(x.note || '(설명 없음)')}</p>
       <dl class="kv" style="margin-top:12px"><dt>앱</dt><dd>${esc(ISSUE_APP[x.app] || x.app)} v${esc(x.app_version)}</dd><dt>화면</dt><dd>${esc(x.route)}</dd><dt>컴퓨터</dt><dd>${esc(x.os)} · 창 ${esc(x.screen)}</dd></dl></div>
-    <div class="card"><h2 class="h2">화면 사진</h2>${x.screenshot ? `<img id="is-img" src="${x.screenshot}" alt="보낸 화면 사진" style="display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-md);cursor:zoom-in">
+    <div class="card"><h2 class="h2">화면 사진</h2>${x.screenshot ? `<img id="is-img" src="${/^data:image\//.test(x.screenshot) ? x.screenshot : ''}" alt="보낸 화면 사진" style="display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-md);cursor:zoom-in">
       <div class="bar"><button class="btn sm" id="is-copyimg">사진 복사</button><p class="help">사진은 이 앱 안에만 있어요. 노션에는 사진 없이 설명·오류만 가요.</p></div>` : '<p class="empty">사진 없이 보냈어요.</p>'}</div>
     <div class="card"><h2 class="h2">최근 오류·동작 기록 <small>${errs.length}개</small></h2>${errs.length ? `<pre style="white-space:pre-wrap;word-break:break-all;font:13px/1.6 var(--mono);margin:0;max-height:420px;overflow:auto">${esc(errs.map(e => `[${e.kind}] ${String(e.t || '').slice(11, 19)} ${e.msg}${e.at ? ' @' + e.at : ''}${e.n ? ` (×${e.n})` : ''}${e.stack ? '\n   ' + e.stack.split('\n').join('\n   ') : ''}`).join('\n'))}</pre>` : '<p class="empty">보낼 때 남은 오류가 없었어요.</p>'}
       <div class="bar"><button class="btn sm" id="is-copy">AI에 붙여넣을 글 복사</button></div></div>
@@ -2775,8 +2775,14 @@ async function issueDetail(main, id) {
   };
   main.querySelector('#is-copy').onclick = async () => { try { await navigator.clipboard.writeText(issueText(x)); toast('복사했어요. AI 대화창에 붙여넣으세요'); } catch { toast('복사하지 못했어요'); } };
   const img = main.querySelector('#is-img');
-  if (img) {
-    img.onclick = () => { const v = document.createElement('div'); v.className = 'modal-veil'; v.style.cursor = 'zoom-out'; v.innerHTML = `<img src="${x.screenshot}" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px">`; v.onclick = () => v.remove(); document.body.appendChild(v); };
+  // 새 사진은 Drive 주소(서버 /files/…)예요. 관리자만 볼 수 있어서 로그인 토큰을 붙여 받아 와요
+  let shotSrc = /^data:image\//.test(x.screenshot || '') ? x.screenshot : '';
+  if (img && !shotSrc && String(x.screenshot || '').startsWith(SUPABASE_URL + '/files/')) {
+    try { const r = await fetch(x.screenshot, { headers: { Authorization: `Bearer ${(await sb.auth.getSession()).data.session?.access_token || ''}` } }); if (!r.ok) throw new Error('HTTP ' + r.status); shotSrc = URL.createObjectURL(await r.blob()); img.src = shotSrc; }
+    catch (e) { img.replaceWith(Object.assign(document.createElement('p'), { className: 'empty', textContent: '화면 사진을 Drive에서 받지 못했어요: ' + (e.message || e) })); }
+  }
+  if (img && img.isConnected) {
+    img.onclick = () => { const v = document.createElement('div'); v.className = 'modal-veil'; v.style.cursor = 'zoom-out'; v.innerHTML = `<img src="${shotSrc}" alt="" style="max-width:96vw;max-height:94vh;border-radius:8px">`; v.onclick = () => v.remove(); document.body.appendChild(v); };
     main.querySelector('#is-copyimg').onclick = async () => {
       try {
         const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0);

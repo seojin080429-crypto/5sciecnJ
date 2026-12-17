@@ -169,6 +169,16 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const CFG = { app: 'ops', sb: null, version: () => '', who: () => '', toast: null };
   let busy = false;
+  async function putShot(dataUrl) {
+    const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl || ''); if (!m) return null;
+    const base = CFG.apiUrl || CFG.sb.supabaseUrl || String(CFG.sb.rest?.url || '').replace(/\/rest\/v1\/?$/, '');
+    const tok = (await CFG.sb.auth.getSession()).data.session?.access_token;
+    const r = await fetch(base + '/files', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+      body: JSON.stringify({ kind: 'report', mime: m[1], data: m[2], name: `${new Date().toISOString().slice(0, 10)}_${CFG.app}.${m[1] === 'image/png' ? 'png' : 'jpg'}` }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.url) throw new Error(j.error || 'HTTP ' + r.status);
+    return j.url;
+  }
 
   function metaText(info, errs) {
     const lines = [`화면: ${info.route}`, `앱: ${info.app === 'bank' ? '문제은행' : '운영실'} v${info.app_version || '?'} (${info.engine})`, `OS: ${info.os} · 창 ${info.screen}`];
@@ -227,10 +237,16 @@
       if (!CFG.sb) { err.textContent = '로그인한 뒤에 보낼 수 있어요.'; return; }
       go.disabled = true; go.textContent = '보내는 중…'; err.textContent = '';
       if (shot === null && use.checked !== false) { const u = await shotP; if (shot === null) showShot(u); }
+      // 화면 사진은 Drive(학원 계정 'DB 파일/문제 보내기 사진')에만 두고 DB엔 주소만 (정서진 2026-12-18)
+      let shotUrl = null;
+      if (use.checked && shot) {
+        try { shotUrl = await putShot(shot); }
+        catch (x) { errs.push({ t: now(), kind: 'error', msg: '화면 사진을 Drive에 올리지 못해 사진 없이 보냈어요: ' + clip(errText(x), 200) }); }
+      }
       const row = {
         app: info.app, app_version: info.app_version, os: clip(`${info.os} · ${info.engine}`, 120), route: info.route, screen: info.screen,
         note: clip(note, 3000), errors: errs.slice(-40).concat(navs.length ? [{ t: now(), kind: 'nav', msg: '최근 이동: ' + navs.join(' → ') }] : []),
-        screenshot: use.checked && shot ? shot : null,
+        screenshot: shotUrl,
       };
       try {
         const { error } = await CFG.sb.from('problem_reports').insert(row);

@@ -172,15 +172,27 @@ export function googleApi({ fetchImpl = fetch, ep = GOOGLE } = {}) {
     try { const f = await call(`${ep.drive}/files/${encodeURIComponent(id)}?fields=id,trashed`, { headers: auth(tok) }); return f && !f.trashed; }
     catch (e) { if (e.status === 404) return false; throw e; }
   }
-  async function upload(tok, parent, name, buf) {
+  async function upload(tok, parent, name, buf, mime = XLSX_MIME) {
     const b = 'bk' + Math.random().toString(36).slice(2);
     const body = Buffer.concat([
-      Buffer.from(`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent], mimeType: XLSX_MIME })}\r\n--${b}\r\nContent-Type: ${XLSX_MIME}\r\n\r\n`),
+      Buffer.from(`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent], mimeType: mime })}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`),
       buf, Buffer.from(`\r\n--${b}--`),
     ]);
-    return call(`${ep.upload}/files?uploadType=multipart&fields=id,webViewLink`, { method: 'POST', headers: { ...auth(tok), 'Content-Type': `multipart/related; boundary=${b}` }, body });
+    return call(`${ep.upload}/files?uploadType=multipart&fields=id,webViewLink,size,md5Checksum`, { method: 'POST', headers: { ...auth(tok), 'Content-Type': `multipart/related; boundary=${b}` }, body });
   }
-  return { accessToken, email, folder, exists, upload };
+  /** Drive 파일 내용을 그대로 받아요(문제은행 그림·한글을 서버가 대신 보여 줄 때, 올린 뒤 대조할 때) */
+  async function download(tok, id) {
+    const r = await fetchImpl(`${ep.drive}/files/${encodeURIComponent(id)}?alt=media`, { headers: auth(tok), signal: AbortSignal.timeout(120000) });
+    if (!r.ok) { let m = `Google HTTP ${r.status}`; try { m = (await r.json())?.error?.message || m; } catch {} throw Object.assign(new Error(m), { status: r.status }); }
+    return Buffer.from(await r.arrayBuffer());
+  }
+  /** 'DB 파일/문제 DB/화학/그림'처럼 이름 줄을 따라 폴더를 찾거나 만들어요. cache: Map(경로 → id) */
+  async function folderPath(tok, names, cache = new Map(), parent = 'root') {
+    let id = parent, key = '';
+    for (const n of names) { key += '/' + n; if (!cache.has(key)) cache.set(key, await folder(tok, n, id)); id = cache.get(key); }
+    return id;
+  }
+  return { accessToken, email, folder, folderPath, exists, upload, download };
 }
 
 /* ---------- 백업 한 번 / 연결 ---------- */

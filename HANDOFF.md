@@ -12,6 +12,14 @@
 
 
 
+## 문제은행 그림·한글·화면 사진을 Drive에만 (브랜치 claude/bank-files-drive, DB 077, Claude 2026-12-18, 아직 배포 안 함)
+- 정서진 규칙: "그림같은거 다 구글드라이브에 저장만 하고, 서버에는 주소만". 학원 계정 Drive 'DB 파일' 폴더.
+- 서버 api `files.mjs`: 밤 백업과 같은 Drive 연결(ops.backup_drive)로 올리고 받아요. `POST /files`(직원, 그림·한글만) → `https://…/files/<Drive id>` 주소. `GET /files/<id>`는 문제 그림은 누구나(주소를 아는 사람), 화면 사진은 관리자만. 서버 메모리 64MB 캐시.
+- 예전 값 복사: `POST /files/copy`(관리자) — DB 원본은 그대로 두고 Drive에 올린 뒤 다시 받아 크기·sha256 대조, `ops.drive_files.verified_at`. `GET /files/copy` = 진행 상황 + 칸별 '비울 수 있는' 개수·크기(scope).
+- 077: ops.drive_files, bank_files.hwpx_url, problem_reports.screenshot에 https 주소 허용. 예전 값 비우기·VACUUM FULL은 없음(서진님 확인 뒤 따로).
+- 문제은행 앱: 저장 전에 img·sol_img·typed.figs를 Drive 주소로(offloadRow), 한글은 hwpx_url, 주소 그림은 asDataUrl로 받아 한글·AI에 써요. CSP img-src에 api 주소 추가 → 문제은행 앱 새로 빌드해야 그림이 보여요.
+- 주의: 서버 Drive 연결이 없으면(2026-12-18 확인: 한 번도 연결 안 됨) 문제 저장이 '연결해 주세요' 오류로 멈춰요. 배포 전에 학원 계정으로 연결 먼저.
+
 ## ZERO 수업 PPT·교재 Drive 링크 추가 등록 (DB 076, Claude 2026-12-18)
 - 정서진: "운영실에 쌤 자료실에 있는 자료들 다 올리자" → 072에서 빠진 것 등록 "진행해". 파일은 Drive에 두고 자료실에는 링크만(정서진 규칙: 파일·그림은 Google Drive, 서버에는 주소만).
 - 076: ZERO PPT 68개(지구과학 27·통합과학1 21·화학 20) + ZERO 교재 PDF 6개(지구과학 정규 교재·교사용 묶음, 물질과 에너지 개념완성편, 화학 워크북 346제, 화학 수정본[검수 필요]·수정내역 묶음). 종류 '수업 자료', 단원 '단원 없음', class_id null. 같은 Drive 파일이 있으면 건너뜀.

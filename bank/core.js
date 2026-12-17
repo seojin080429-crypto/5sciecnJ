@@ -113,6 +113,44 @@ async function pickUnits(subject, cur = []) {
 let ME = null;
 const isAdmin = () => ME?.role === 'admin';
 const jwt = async () => (await sb.auth.getSession()).data.session?.access_token || '';
+
+/* ---------- 파일은 Drive에만, DB엔 주소만 (정서진 2026-12-18) ----------
+   api 서버(/files)가 학원 계정 Drive 'DB 파일/문제 DB/<과목>/그림|한글'에 올리고 주소(https://…/files/<id>)를 돌려줘요.
+   그림 칸(img·sol_img·typed.figs)에는 그 주소를 넣어요. <img src>는 그대로 보여요. */
+const FILE_MIME = /^image\/(png|jpeg|webp|gif)$/;
+const extOf = m => ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'application/hwp+zip': 'hwpx' }[m] || 'bin');
+async function putFile({ data, mime, name, subject, type = '그림', kind = 'bank' }) {
+  const r = await fetch(SUPABASE_URL + '/files', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await jwt()}` }, body: JSON.stringify({ kind, data, mime, name: `${name}.${extOf(mime)}`, subject, type }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.url) throw new Error(j.error || `Drive에 파일을 올리지 못했어요 (${r.status})`);
+  return j.url;
+}
+/* data: 그림이면 Drive에 올리고 주소로 바꿔요. 이미 주소면 그대로 */
+async function offloadImg(u, name, subject) {
+  let p = dataUrlParts(u); if (!p) return u;
+  if (!FILE_MIME.test(p.mime)) p = dataUrlParts((await urlToCanvas(u)).toDataURL('image/png'));
+  return putFile({ data: p.data, mime: p.mime, name, subject });
+}
+/* 저장하기 전에 줄의 그림(img·sol_img·typed.figs)을 모두 Drive 주소로 바꿔요 */
+async function offloadRow(row, { code, subject } = {}) {
+  const base = String(code || row.code || '문제').replace(/[\\/:*?"<>|]/g, '_');
+  subject = row.subject ?? subject;
+  for (const [col, label] of [['img', '문제'], ['sol_img', '해설']]) if (row[col]) row[col] = await offloadImg(row[col], `${base}_${label}`, subject);
+  if (Array.isArray(row.typed?.figs) && row.typed.figs.some(f => dataUrlParts(f?.orig) || dataUrlParts(f?.gen))) {
+    const figs = row.typed.figs.map(f => ({ ...f }));
+    for (let i = 0; i < figs.length; i++) for (const k of ['orig', 'gen']) if (figs[i][k]) figs[i][k] = await offloadImg(figs[i][k], `${base}_그림${i + 1}_${k === 'gen' ? '다시그림' : '원본'}`, subject);
+    row.typed = { ...row.typed, figs };
+  }
+  return row;
+}
+const hasDataImg = row => ['img', 'sol_img'].some(c => dataUrlParts(row[c])) || (row.typed?.figs || []).some(f => dataUrlParts(f?.orig) || dataUrlParts(f?.gen));
+/* 주소로 된 그림을 data: 로 (한글 만들기·AI에 넣을 때) */
+async function asDataUrl(u) {
+  if (!u || String(u).startsWith('data:')) return u;
+  const r = await fetch(u); if (!r.ok) throw new Error(`그림을 받지 못했어요 (${r.status})`);
+  const b = await r.blob();
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
+}
 function showGate(msg = '') {
   document.body.innerHTML = `<div class="gate"><div class="card">
     <p class="eyebrow">5CIENCE</p><h1>문제은행</h1><p class="lead" style="font-size:var(--qb-text-body-sm)">운영실과 같은 휴대폰 번호·비밀번호로 로그인해요.</p>

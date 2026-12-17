@@ -50,6 +50,10 @@ const dupTag = q => q && q.dup?.length && !q.dup_ok ? `<span class="tag red" tit
 
 async function saveQuestion(row, { done = false, id = null } = {}) {
   if (row.typed) row.body_text = [row.typed.stem, ...(row.typed.choices || [])].join(' ').replace(/\[\[그림\d+\]\]/g, ' ').replace(/\s+/g, ' ').slice(0, 4000);
+  if (hasDataImg(row)) {   // 그림은 Drive에만, DB엔 주소만
+    const cur = id ? (await sb.from('bank_questions').select('code, subject').eq('id', id).single()).data : null;
+    await offloadRow(row, { code: cur?.code, subject: cur?.subject });
+  }
   const r = id ? await sb.from('bank_questions').update(row).eq('id', id).select('*').single() : await sb.from('bank_questions').insert(row).select('*').single();
   if (r.error) throw r.error;
   const q = r.data;
@@ -63,7 +67,10 @@ async function writeHwpx(q) {
   if (!q.img || q.category === 'variant' || (!q.source_q && q.typed)) {   // 원본 그림이 없는 문제는 한글 모양 그림을 저장해서 목록·오답노트에 써요
     try { const svgs = await hwpxSvgs(bytes, 1); const png = svgs[0] && await svgToPng(svgs[0]); if (png) img = png; } catch (e) { console.warn('미리보기 그림 실패', e); }
   }
-  const f = await sb.from('bank_files').upsert({ question_id: q.id, hwpx: b64.fromBytes(bytes), size: bytes.length, updated_at: new Date().toISOString(), updated_by: ME.id, drive_synced_at: null }, { onConflict: 'question_id' });
+  if (img) img.url = await offloadImg(img.url, `${q.code || q.id}_문제`, q.subject);
+  // 한글 파일도 Drive에만: DB엔 주소(hwpx_url)만 두고 hwpx 칸은 비워요
+  const hwpx_url = await putFile({ data: b64.fromBytes(bytes), mime: 'application/hwp+zip', name: q.code || q.id, subject: q.subject, type: '한글' });
+  const f = await sb.from('bank_files').upsert({ question_id: q.id, hwpx: null, hwpx_url, size: bytes.length, updated_at: new Date().toISOString(), updated_by: ME.id, drive_synced_at: null }, { onConflict: 'question_id' });
   if (f.error) throw f.error;
   if (img) await sb.from('bank_questions').update({ img: img.url, w_mm: img.w_mm, h_mm: img.h_mm }).eq('id', q.id);
   if (ME.teacher) driveSyncQuiet();
@@ -138,7 +145,9 @@ async function driveSyncQuiet() {
     const byId = new Map((qs.data || []).map(q => [q.id, q]));
     for (const f of todo.data) {
       const q = byId.get(f.question_id); if (!q?.code) continue;
-      const one = await sb.from('bank_files').select('hwpx, updated_at').eq('question_id', q.id).single(); if (one.error || !one.data.hwpx) continue;
+      const one = await sb.from('bank_files').select('hwpx, hwpx_url, updated_at').eq('question_id', q.id).single(); if (one.error) continue;
+      if (!one.data.hwpx && one.data.hwpx_url) { try { one.data.hwpx = dataUrlParts(await asDataUrl(one.data.hwpx_url))?.data || null; } catch (e) { console.warn('한글 파일 받기 실패', q.code, e); } }
+      if (!one.data.hwpx) continue;
       const path = drivePath('한글', q), spath = drivePath('한글', q), ipath = drivePath('그림', q);
       try {
         const full = await sb.from('bank_questions').select('*').eq('id', q.id).single();
@@ -156,7 +165,7 @@ async function driveSyncQuiet() {
           if (mime === 'image/png') { try { data = (await urlToCanvas(url)).toDataURL('image/jpeg', 0.92).split(',')[1]; mime = 'image/jpeg'; } catch {} }
           const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
           up[fcol] = await invoke('drive_put', { jwt: await jwt(), path: ipath, name: `${q.code}_${label}.${ext}`, mime, data, fileId: f[fcol] || null });
-          if (p.mime === 'image/png') { try { qUp[col] = (await urlToCanvas(url)).toDataURL('image/webp', 0.85); } catch (e) { console.warn('미리보기 줄이기 실패', e); } }
+          // (예전엔 여기서 DB에 webp 미리보기를 다시 넣었어요. 이제 그림은 Drive 주소만 둬요)
         }
         // 구분·과목이 바뀐 문제는 이미 올린 파일도 지금 폴더로 옮겨요(같은 폴더면 그대로)
         for (const [id, pth] of [[f.drive_file_id, path], [f.sol_drive_file_id, spath], [f.img_file_id, ipath], [f.sol_file_id, ipath]]) if (id) await invoke('drive_move', { jwt: await jwt(), path: pth, fileId: id }).catch(e => console.warn('Drive 옮기기 실패', e));
@@ -719,13 +728,14 @@ VIEWS.q = async (main, [id]) => {
     b.disabled = true; b.textContent = '적용함'; drawLeft(); });
   const imgsForAI = async () => { const out = []; if (q.img) out.push({ name: 'img1.png', data: await urlToPngB64(q.img) }); if (q.sol_img) out.push({ name: 'img2.png', data: await urlToPngB64(q.sol_img) }); return out; };
   $('#rerev').onclick = async e => { if (!q.img) return toast('원본 그림이 없어서 검수할 수 없어요.'); await aiDetect(); const b = e.target; b.disabled = true; b.textContent = '검수 중…';
-    try { const res = await aiReview({ ...readForm(), _hasSol: !!q.sol_img }, await imgsForAI(), s => { b.textContent = s.length > 24 ? s.slice(0, 24) + '…' : s; }); q.review = res; drawFlags(res); await sb.from('bank_questions').update({ review: res, typed: readForm() }).eq('id', q.id); } catch (err) { toast(String(err.message || err), 5000); }
+    try { const res = await aiReview({ ...readForm(), _hasSol: !!q.sol_img }, await imgsForAI(), s => { b.textContent = s.length > 24 ? s.slice(0, 24) + '…' : s; }); q.review = res; drawFlags(res); const row = await offloadRow({ typed: readForm() }, { code: q.code, subject: q.subject }); t.figs = row.typed.figs || t.figs; await sb.from('bank_questions').update({ review: res, typed: row.typed }).eq('id', q.id); } catch (err) { toast(String(err.message || err), 5000); }
     b.disabled = false; b.textContent = '다시 검수'; };
   $('#retype').onclick = async e => { if (!q.img) return toast('원본 그림이 없어서 타이핑할 수 없어요.');
     if (t.stem && !await dialog({ title: '다시 타이핑', text: '지금 타이핑한 내용을 AI가 새로 친 것으로 바꿔요.', ok: '다시 타이핑' })) return;
     await aiDetect(); const b = e.target; b.disabled = true;
     try { const qc = await urlToCanvas(q.img), sc = q.sol_img ? await urlToCanvas(q.sol_img) : null;
       const res = await aiTypeOne({ qCanvas: qc, sCanvas: sc, pxmm: qc.width / (q.w_mm || 100), subject: ed.subject.value, onStep: s => { b.textContent = s; } });
+      await offloadRow(res, { code: q.code, subject: q.subject });   // 새로 자른 그림도 Drive로
       await sb.from('bank_questions').update({ typed: res.typed, review: res.review, answer: res.typed.answer || q.answer || '', units: units.length ? units : res.meta.units, difficulty: q.difficulty || res.meta.difficulty, feature: q.feature || res.meta.feature, kind: res.meta.kind }).eq('id', q.id);
       route();
     } catch (err) { toast(String(err.message || err), 6000); b.disabled = false; b.textContent = '다시 타이핑'; } };
