@@ -414,3 +414,14 @@
 - 같이 바꾼 것: 할 일(Google Tasks) 연결(gtasks.rs, tokens/google-tasks)과 문제은행 앱의 Drive 연결(bank, 같은 drive.rs를 씀, ~/Library/Application Support/kr.fivecience.bank/tokens)도 같은 방식이에요. 키체인을 쓰던 저장값은 이 세 가지뿐이었어요. 문제은행 앱도 다시 빌드해야 적용돼요.
 - 서명 고정(선택): 자체 서명 코드 서명 인증서를 한 번 만들어 .p12를 GitHub Secrets에 넣고, desktop-release.yml 맥 job에서 임시 키체인에 가져온 뒤 tauri.conf.json `bundle.macOS.signingIdentity`를 그 인증서 이름으로 바꾸면 버전이 바뀌어도 서명이 같아져요(무료, 첫 실행 경고는 그대로). 경고까지 없애려면 Apple Developer ID(연 $99)로 서명·공증.
 - 배포 전 확인: 새 버전을 한 번 설치하면 그때 키체인 허용 창이 한 번 뜰 수 있어요(옮겨 오기). 거절하면 Drive만 한 번 다시 연결하면 되고, 그다음 업데이트부터는 유지돼요.
+
+## 오답노트 개편 (브랜치 claude/wrong-note-v2, 2026-12-18, 배포 안 함)
+
+정서진: "틀린 문제 원본들이 싹 담겨 있고 … 틀린 문제 변형들이 그대로 담겨 있고 마지막에 학습 가이드", "틀린 문제가 있어도 유사 문제를 알 수 없지 않나?"
+
+- 푼 기록: 다시 만들기·다시 저장해도 학생이 푼 기록(checks)을 같은 문제의 새 순서로 옮겨요. 서버 트리거(DB 078 `bank_notes_keep_checks`)와 문제은행 앱(`remapChecks`) 둘 다. 예전 앱이 `checks: {}`를 보내도 서버가 지켜요. 빠진 문제 기록만 없어져요.
+- 짜임: 학생 링크 탭 ① 원본 풀어보기(+해설) ② 관련 문제(변형 먼저, 그다음 비슷한·반 오답·심화) ③ 학습 가이드. 변형은 기본 "모두", 최대 개수는 비슷한·반 오답 문제만 세요.
+- 학습 가이드: 표 `bank_unit_guides(subject, unit, summary, pages, mistakes)`. 문제은행 메뉴 '학습 가이드'와 오답노트 만들기 ③ 탭에서 직원이 써요(AI 안 씀). `get_bank_note`가 틀린 원본의 단원만 `guide`로, 단원 없는 틀린 문항 번호는 `guide_nounit`으로 돌려줘요. 가이드는 저장 즉시 모든 학생 링크에 반영(스냅숏 아님).
+- 비슷한 문제: `simScore` (bank/core.js). 같은 과목 필수, 같은 단원 +3, 같은 개념 태그 +2씩, 같은 유형 태그 +2씩, 난이도 차 −1씩, 단원·개념 하나는 같아야 후보. 태그는 `bank_questions.tags`의 `개념:…`/`유형:…`, 문제 화면에 입력 칸. 기준: /mnt/project-files/문제은행_등록준비/태그기준.md.
+- 시험: `node tools/test-wrong-note.mjs`, `PGTEST=… sh tools/sql-test/run-078.sh` (빈 로컬 PostgreSQL).
+- 배포 순서: 합치면 Railway가 078을 먼저 적용(서버) → Pages가 학생 링크(index.html) 반영 → 문제은행 앱은 새 버전 빌드해야 메뉴·태그 칸이 생겨요. 077은 bank-files-drive 브랜치가 써서 078로 했어요(파일 이름으로 기록해서 겹쳐도 괜찮아요).

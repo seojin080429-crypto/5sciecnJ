@@ -1,6 +1,6 @@
 // 화면 1: 홈 · PDF로 문제 올리기 · 확인 기다리는 문제 · 문제 확인/고치기 · 기존 한글 문제 옮기기
 'use strict';
-const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by, dup, dup_ok, shared';
+const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by, dup, dup_ok, shared, tags';
 const catTag = c => `<span class="tag ${esc(c)}">${esc(CAT[c] || c)}</span>`;
 const revTag = r => r?.pending ? `<span class="tag" title="${esc(r.pending.error || '')}">${(r.pending.tries || 0) >= 3 ? '타이핑 실패 · 다시 타이핑' : '타이핑 기다림'}</span>` : !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
 
@@ -659,6 +659,9 @@ VIEWS.q = async (main, [id]) => {
           <label class="f">연도<input name="year" type="number" value="${q.year || ''}"></label><label class="f">학교<input name="school" value="${esc(q.school || '')}"></label>
           <label class="f">출처 종류<select name="source_kind"><option value="exam"${q.source_kind !== 'workbook' ? ' selected' : ''}>시험지</option><option value="workbook"${q.source_kind === 'workbook' ? ' selected' : ''}>내신 문제집</option></select></label><label class="f">쪽 <small class="faint">문제집</small><input name="book_page" maxlength="40" value="${esc(q.book_page || '')}"></label>
           <label class="f">출처(시험지·문제집 이름)<input name="source" value="${esc(q.source || '')}"></label><label class="f">출처 번호<input name="source_q" type="number" value="${q.source_q || ''}"></label>
+          <label class="f" style="grid-column:1/-1">개념 태그 <small class="faint">쉼표로 나눠요 · 비슷한 문제 고를 때 써요</small><input name="t_concept" list="tl-c" value="${esc(tagsOf(q, '개념').join(', '))}" placeholder="예: 몰 농도 계산, 용액 희석"></label>
+          <label class="f" style="grid-column:1/-1">유형 태그 <small class="faint">쉼표로 나눠요</small><input name="t_type" list="tl-t" value="${esc(tagsOf(q, '유형').join(', '))}" placeholder="예: 그래프 해석, 자료 분석"></label>
+          <datalist id="tl-c"></datalist><datalist id="tl-t"></datalist>
           <label class="f" style="grid-column:1/-1">문제 특징<input name="feature" value="${esc(q.feature || '')}" placeholder="예: 몰 농도 계산, 그래프 해석"></label>
           <label class="f" style="grid-column:1/-1">메모<input name="memo" value="${esc(q.memo || '')}"></label>
         </div>
@@ -675,6 +678,11 @@ VIEWS.q = async (main, [id]) => {
     $('#units').innerHTML = units.map(u => `<span class="tag">${esc(unitLabel(ed.subject.value, u))}</span>`).join('') + (same ? ` <small class="dim">AI가 고른 단원${t.unit_reason ? ' · ' + esc(t.unit_reason) : ''}</small>` : '') + `<button type="button" class="btn sm" id="pu">단원 고르기</button>`; $('#pu').onclick = async () => { const l = await pickUnits(ed.subject.value, units); if (l) { units = l; drawUnits(); } }; };
   drawUnits();
   ed.subject.onchange = () => { units = units.filter(u => unitsOf(ed.subject.value).some(x => x.name === u)); drawUnits(); };
+  // 같은 과목에서 이미 쓴 태그를 골라 쓸 수 있게 (같은 개념을 다르게 적지 않게)
+  const fillTags = () => { const L = (typeof QMETA !== 'undefined' && QMETA) || [], subj = ed.subject.value;
+    for (const [k, id] of [['개념', 'tl-c'], ['유형', 'tl-t']]) { const seen = new Map(); L.filter(x => x.subject === subj).forEach(x => tagsOf(x, k).forEach(t => seen.has(tagKey(t)) || seen.set(tagKey(t), t)));
+      $('#' + id).innerHTML = [...seen.values()].sort((a, b) => a.localeCompare(b, 'ko')).map(t => `<option value="${esc(t)}">`).join(''); } };
+  fillTags(); ed.subject.addEventListener('change', fillTags);
   const drawFigs = () => { $('#figs').innerHTML = t.figs.map((f, i) => `<div class="figc" data-i="${i}"><b class="cap">그림 ${i + 1}</b> <small class="dim">${esc(f.desc || '')}</small>
       <div class="two" style="margin-top:6px"><label class="${f.use !== 'gen' ? 'on' : ''}"><img src="${f.orig}" alt="원본"><span><input type="radio" name="fu${i}" value="orig"${f.use !== 'gen' ? ' checked' : ''}> 원본</span></label>
       <label class="${f.use === 'gen' ? 'on' : ''}">${f.gen ? `<img src="${f.gen}" alt="다시 그림">` : `<span class="dim cap" style="padding:20px 0">${f.genError ? esc(f.genError) : '아직 없음'}</span>`}<span><input type="radio" name="fu${i}" value="gen"${f.use === 'gen' ? ' checked' : ''}${f.gen ? '' : ' disabled'}> 다시 그림</span></label></div>
@@ -739,7 +747,7 @@ VIEWS.q = async (main, [id]) => {
       await sb.from('bank_questions').update({ typed: res.typed, review: res.review, answer: res.typed.answer || q.answer || '', units: units.length ? units : res.meta.units, difficulty: q.difficulty || res.meta.difficulty, feature: q.feature || res.meta.feature, kind: res.meta.kind }).eq('id', q.id);
       route();
     } catch (err) { toast(String(err.message || err), 6000); b.disabled = false; b.textContent = '다시 타이핑'; } };
-  const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', difficulty: +ed.difficulty.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_kind: ed.source_kind.value, book_page: ed.book_page.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null }; };
+  const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', difficulty: +ed.difficulty.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_kind: ed.source_kind.value, book_page: ed.book_page.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null, tags: withTags({ tags: withTags(q, '개념', ed.t_concept.value.split(',')) }, '유형', ed.t_type.value.split(',')) }; };
   // 구분·과목이 바뀌면 코드가 새로 붙어요: 변형·한글 파일도 맞추고 화면을 새 코드로 다시 열어요
   const recoded = async nq => { if (!nq || nq.code === q.code) return false; await rewriteAfterRecode([q.id]); toast(`문제 코드가 ${q.code} → ${nq.code}로 바뀌었어요.`, 5000); return true; };
   $('#keep').onclick = async () => { msg.className = 'msg'; msg.textContent = '저장 중…'; try { const nq = await saveQuestion(rowOf(), { id: q.id }); msg.className = 'msg good'; msg.textContent = '저장했어요.'; if (await recoded(nq)) route(); } catch (e) { msg.className = 'msg bad'; msg.textContent = e.message; } };
