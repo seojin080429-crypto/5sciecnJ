@@ -190,7 +190,9 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   // 운영실 기록(반·학생·수업·출결·숙제·성적·클리닉·월말 평가) → 같은 노션 페이지 아래 분야별 데이터베이스
   startNotionRecords(env).catch(e => console.warn('노션 운영실 기록 동기화를 켜지 못했어요:', e.message));
   // 매일 밤 전체 기록 엑셀 → 선생님 Google Drive
-  startBackup(env).then(b => { setBackup(b); if (b) setFiles(makeFiles({ db: b.db })); }).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
+  startBackup(env).then(b => { setBackup(b); if (!b) return; setFiles(makeFiles({ db: b.db }));
+    // FILES_COPY_ON_START=1 이면 시작 20초 뒤 예전 DB 그림·한글·화면 사진을 Drive로 '복사만' 해요(원본은 그대로, 이미 확인된 사본은 건너뜀). 진행은 로그로 봐요
+    if (env('FILES_COPY_ON_START') === '1') setTimeout(() => { try { FILES.startCopy({ name: '서버 시작(FILES_COPY_ON_START)' }); } catch (e) { console.warn('Drive 복사를 시작하지 못했어요:', e.message); } }, 20e3); }).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
   // 시작하고 몇 초 뒤 내부망으로 auth·rest 가 닿는지 로그에 남겨요 (밖에서 못 볼 때 확인용)
   setTimeout(async () => {
     for (const [name, u] of [['auth', CFG.authUrl + '/health'], ['rest', CFG.restUrl + '/']]) {

@@ -125,6 +125,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
         try { await copyOne(src, p.buf, p.mime, 'bank', `${base}_그림${i + 1}_${key === 'gen' ? '다시그림' : '원본'}.${EXT[p.mime] || 'bin'}`, folder); } catch (e) { fail(src, e); }
       }
       job.done++;
+      if (job.done % 100 === 0) log.log?.(`Drive 복사 진행: 문제 ${job.done}/${ids.length} · 올림 ${job.copied} · 대조 맞음 ${job.verified} · 이미 있음 ${job.skipped} · 실패 ${job.failed.length}`);
     }
     const files = (await db.query(`select f.question_id, q.code, q.subject from public.bank_files f join public.bank_questions q on q.id = f.question_id where f.hwpx is not null order by f.question_id`)).rows;
     for (const f of files) {
@@ -147,7 +148,10 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     job = { started_at: new Date().toISOString(), finished_at: null, by: user?.name || null, running: true, done: 0, copied: 0, verified: 0, skipped: 0, failed: [], error: null };
     log.log?.('Drive 복사 시작 (DB 원본은 그대로)');
     copyAll().catch(e => { job.error = e.message; log.warn?.('Drive 복사 멈춤:', e.message); })
-      .finally(() => { job.running = false; job.finished_at = new Date().toISOString(); log.log?.(`Drive 복사 끝: 올림 ${job.copied}, 대조 맞음 ${job.verified}, 이미 있음 ${job.skipped}, 실패 ${job.failed.length}`); });
+      .finally(async () => { job.running = false; job.finished_at = new Date().toISOString(); log.log?.(`Drive 복사 끝: 올림 ${job.copied}, 대조 맞음 ${job.verified}, 이미 있음 ${job.skipped}, 실패 ${job.failed.length}${job.error ? `, 멈춘 까닭 ${job.error}` : ''}`);
+        job.failed.slice(0, 20).forEach(f => log.warn?.('Drive 복사 실패 항목', JSON.stringify(f)));
+        // 비우기 전에 확인할 숫자: 칸마다 DB에 남은 값 n개(b바이트) 중 Drive 사본이 확인된 것 ok개(okb바이트)
+        try { const s = await scope(); log.log?.('Drive 사본 확인: ' + JSON.stringify({ rows: s.rows, db_bytes: s.db_bytes, file_bytes_in_db: s.file_bytes_in_db })); } catch (e) { log.warn?.('Drive 사본 확인 숫자를 못 셌어요:', e.message); } });
     return job;
   }
 

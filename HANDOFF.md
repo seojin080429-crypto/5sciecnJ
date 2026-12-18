@@ -18,7 +18,8 @@
 - 예전 값 복사: `POST /files/copy`(관리자) — DB 원본은 그대로 두고 Drive에 올린 뒤 다시 받아 크기·sha256 대조, `ops.drive_files.verified_at`. `GET /files/copy` = 진행 상황 + 칸별 '비울 수 있는' 개수·크기(scope).
 - 077: ops.drive_files, bank_files.hwpx_url, problem_reports.screenshot에 https 주소 허용. 예전 값 비우기·VACUUM FULL은 없음(서진님 확인 뒤 따로).
 - 문제은행 앱: 저장 전에 img·sol_img·typed.figs를 Drive 주소로(offloadRow), 한글은 hwpx_url, 주소 그림은 asDataUrl로 받아 한글·AI에 써요. CSP img-src에 api 주소 추가 → 문제은행 앱 새로 빌드해야 그림이 보여요.
-- 주의: 서버 Drive 연결이 없으면(2026-12-18 확인: 한 번도 연결 안 됨) 문제 저장이 '연결해 주세요' 오류로 멈춰요. 배포 전에 학원 계정으로 연결 먼저.
+- 주의: 서버 Drive 연결이 없으면 문제 저장이 '연결해 주세요' 오류로 멈춰요. 2026-12-18 09:21 서진님 개인 Gmail로 연결됨("구글 드라이브는 일단 내 계정으로 하고 나중에 옮기는 식으로"). Google 앱이 테스트 모드라 7일쯤 뒤 연결이 풀릴 수 있어요.
+- 배포(2026-12-18, 서진님 통화 "그거는 일단 반영을 하고"): Railway 변수 FILES_COPY_ON_START=1 → 서버 시작 20초 뒤 복사 시작, 로그에 'Drive 복사 진행/끝', 'Drive 사본 확인' 숫자. 복사가 끝나면 변수를 지워요. 비우기·VACUUM FULL은 따로 확인.
 
 ## ZERO 수업 PPT·교재 Drive 링크 추가 등록 (DB 076, Claude 2026-12-18)
 - 정서진: "운영실에 쌤 자료실에 있는 자료들 다 올리자" → 072에서 빠진 것 등록 "진행해". 파일은 Drive에 두고 자료실에는 링크만(정서진 규칙: 파일·그림은 Google Drive, 서버에는 주소만).
