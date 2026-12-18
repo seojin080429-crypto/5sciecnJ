@@ -2343,7 +2343,7 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
     const pa = e.target.closest('a[data-inapp]');
     if (pa) { const x = items.find(i => i.id === pa.closest('[data-id]').dataset.id); if (x) { e.preventDefault(); openPreview(x, sibs(x)); } return; }
     const pv = e.target.closest('[data-pv]');
-    if (pv) { const y = items.find(i => i.id === pv.dataset.pv); if (y) { if (pvEmbed(y.url)) openPreview(y, sibs(y)); else if (driveInfo(y.url)) window.open(driveInfo(y.url).open, '_blank', 'noopener'); } return; }
+    if (pv) { const y = items.find(i => i.id === pv.dataset.pv); if (y) { if (pvEmbed(y.url)) openPreview(y, sibs(y)); else if (driveInfo(y.url)) { const o = driveInfo(y.url).open; if (DESK) DESK.invoke('open_external', { url: o }).catch(err => toast(String(err?.message || err), 4000)); else window.open(o, '_blank', 'noopener'); } } return; }
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const x = items.find(i => i.id === b.closest('[data-id]').dataset.id); if (!x) return;
     if (b.dataset.a === 'ak') {

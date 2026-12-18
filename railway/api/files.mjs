@@ -13,6 +13,7 @@
 //                          올린 뒤 다시 받아 크기·SHA-256 을 원본과 대조하고, 맞은 것만 verified_at 을 적어요.
 // - GET  /files/copy       관리자: 복사 진행·실패 목록, 비우면 줄어들 칸과 크기(비우기는 사용자 확인 뒤 따로 하는 마이그레이션)
 import { createHash } from 'node:crypto';
+import { brotliDecompressSync } from 'node:zlib';
 import { googleApi } from './backup.mjs';
 
 const ROOT = 'DB 파일';
@@ -46,7 +47,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
 
   /** 파일 하나를 Drive에 올리고 ops.drive_files 에 적어요. src 가 있으면 '예전 DB 값의 사본'이에요. */
   async function put({ kind, name, mime, buf, folder, user = null, src = null }) {
-    if (!['bank', 'report'].includes(kind)) throw Object.assign(new Error('파일 종류가 올바르지 않아요'), { status: 400 });
+    if (!['bank', 'report', 'lesson'].includes(kind)) throw Object.assign(new Error('파일 종류가 올바르지 않아요'), { status: 400 });
     if (!buf?.length) throw Object.assign(new Error('빈 파일이에요'), { status: 400 });
     if (buf.length > MAX_BYTES) throw Object.assign(new Error('파일이 너무 커요(20MB까지)'), { status: 413 });
     mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(mime || '')) ? mime : 'application/octet-stream';
@@ -65,7 +66,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
   /* 같은 그림을 여러 번 받지 않게 서버 메모리에 잠깐 담아 둬요(최근 것부터, 합쳐 64MB까지) */
   const cache = new Map(); let cached = 0;
   const remember = (id, v) => {
-    if (v.buf.length > cacheBytes / 8) return;
+    if (v.buf.length > cacheBytes / 3) return; // 수업 HTML(한 강 8~17MB)도 담기게
     cache.set(id, v); cached += v.buf.length;
     for (const [k, x] of cache) { if (cached <= cacheBytes) break; cache.delete(k); cached -= x.buf.length; }
   };
@@ -186,7 +187,161 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     return { rows: rows.map(r => ({ ...r, b: Number(r.b), okb: Number(r.okb) })), db_bytes: Number(size.db), tables: { bank_questions: Number(size.bq), bank_files: Number(size.bf), problem_reports: Number(size.pr) }, file_bytes_in_db: left };
   }
 
-  return { put, get, status, startCopy, scope, job: () => job, SOURCES, token };
+  /* ---------- DB 비우기: Drive 사본이 확인된 예전 값만 주소로 바꾸고, 그다음 VACUUM FULL ----------
+     (정서진 2026-12-18 "정리해"; 문제은행 0.2.43 출시 뒤 FILES_CLEAR_ON_START=1 로 한 번 돌려요)
+     - 먼저 복사를 한 번 더 돌려 그사이 예전 앱이 넣은 data: 값도 Drive에 올리고 대조해요(이미 확인된 건 건너뜀).
+     - 바꾸는 건 sha256 이 Drive 사본과 같은 값만이에요. 다르거나 확인 안 된 값은 그대로 둬요.
+     - 한 트랜잭션: 문제 줄의 사용자 트리거(updated_at·updated_by 바꾸는 것)는 이 동안만 꺼요(선생님 PC가 모든 문제를 다시 올리지 않게).
+     - 046 칸 제한(data:image만)이 남아 있으면 아무것도 안 바꾸고 멈춰요(079 필요). */
+  let clearJob = null;
+  async function clearAll(base) {
+    if (!/^https:\/\/[\w.-]+$/.test(base || '')) throw new Error('서버 공개 주소(PUBLIC_URL)를 몰라서 멈췄어요');
+    const blocked = (await db.query(`select conname from pg_constraint where conrelid = 'public.bank_questions'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) like '%data:image%' and pg_get_constraintdef(oid) not like '%https%'`)).rows;
+    if (blocked.length) throw new Error('문제 그림 칸이 아직 data: 만 받아요(079 먼저): ' + blocked.map(r => r.conname).join(', '));
+    const before = await scope();
+    clearJob.before = { db_bytes: before.db_bytes, file_bytes_in_db: before.file_bytes_in_db, rows: before.rows.map(r => [r.where, r.n, r.ok]) };
+    log.log?.('DB 비우기 전: ' + JSON.stringify(clearJob.before));
+    const url = id => `${base}/files/${id}`;
+    const ver = (await db.query(`select drive_id, sha256, src_table, src_id, src_col, src_path from ops.drive_files where src_table is not null and verified_at is not null`)).rows;
+    const V = new Map(ver.map(r => [`${r.src_table}|${r.src_id}|${r.src_col}|${r.src_path}`, r]));
+    const c = await db.connect();
+    const n = { img: 0, sol_img: 0, figs: 0, hwpx: 0, screenshot: 0, kept: 0 };
+    try {
+      await c.query('begin');
+      await c.query('alter table public.bank_questions disable trigger user');
+      await c.query('alter table public.problem_reports disable trigger user');
+      const ids = (await c.query(`select id from public.bank_questions where img like 'data:%' or sol_img like 'data:%' or typed::text like '%"data:%' order by id`)).rows.map(r => r.id);
+      for (const id of ids) {
+        const q = (await c.query(`select id, img, sol_img, typed from public.bank_questions where id = $1`, [id])).rows[0]; if (!q) continue;
+        const set = {};
+        for (const col of ['img', 'sol_img']) {
+          const p = dataUrl(q[col]); if (!p) continue;
+          const v = V.get(`bank_questions|${q.id}|${col}|`);
+          if (v && v.sha256 === sha(p.buf)) { set[col] = url(v.drive_id); n[col]++; } else n.kept++;
+        }
+        let typed = null;
+        if (Array.isArray(q.typed?.figs)) {
+          const figs = q.typed.figs.map((f, i) => {
+            const g = f && typeof f === 'object' ? { ...f } : f;
+            for (const k of ['orig', 'gen']) {
+              const p = dataUrl(g?.[k]); if (!p) continue;
+              const v = V.get(`bank_questions|${q.id}|typed|figs/${i}/${k}`);
+              if (v && v.sha256 === sha(p.buf)) { g[k] = url(v.drive_id); n.figs++; typed = true; } else n.kept++;
+            }
+            return g;
+          });
+          if (typed) typed = { ...q.typed, figs };
+        }
+        if (!Object.keys(set).length && !typed) continue;
+        await c.query(`update public.bank_questions set img = coalesce($2, img), sol_img = coalesce($3, sol_img), typed = coalesce($4::jsonb, typed) where id = $1`,
+          [q.id, set.img ?? null, set.sol_img ?? null, typed ? JSON.stringify(typed) : null]);
+      }
+      const fids = (await c.query(`select question_id from public.bank_files where hwpx is not null order by question_id`)).rows.map(r => r.question_id);
+      for (const qid of fids) {
+        const r = (await c.query(`select hwpx, hwpx_url from public.bank_files where question_id = $1`, [qid])).rows[0]; if (!r?.hwpx) continue;
+        const v = V.get(`bank_files|${qid}|hwpx|`);
+        if (v && v.sha256 === sha(Buffer.from(r.hwpx, 'base64'))) {
+          await c.query(`update public.bank_files set hwpx = null, hwpx_url = coalesce(hwpx_url, $2) where question_id = $1`, [qid, url(v.drive_id)]); n.hwpx++;
+        } else n.kept++;
+      }
+      const rids = (await c.query(`select id from public.problem_reports where screenshot like 'data:%'`)).rows.map(r => r.id);
+      for (const rid of rids) {
+        const r = (await c.query(`select screenshot from public.problem_reports where id = $1`, [rid])).rows[0]; const p = dataUrl(r?.screenshot); if (!p) continue;
+        const v = V.get(`problem_reports|${rid}|screenshot|`);
+        if (v && v.sha256 === sha(p.buf)) { await c.query(`update public.problem_reports set screenshot = $2 where id = $1`, [rid, url(v.drive_id)]); n.screenshot++; } else n.kept++;
+      }
+      await c.query('alter table public.bank_questions enable trigger user');
+      await c.query('alter table public.problem_reports enable trigger user');
+      await c.query('commit');
+    } catch (e) { await c.query('rollback').catch(() => {}); throw e; }
+    finally { c.release(); }
+    clearJob.changed = n;
+    log.log?.('DB 비우기: 주소로 바꿈 ' + JSON.stringify(n));
+    // VACUUM FULL 은 트랜잭션 밖에서 표마다 (잠깐 그 표를 잠가요)
+    for (const t of ['public.bank_questions', 'public.bank_files', 'public.problem_reports', 'ops.drive_files']) { await db.query(`vacuum full analyze ${t}`); log.log?.(`VACUUM FULL 끝: ${t}`); }
+    const after = await scope();
+    clearJob.after = { db_bytes: after.db_bytes, file_bytes_in_db: after.file_bytes_in_db, tables: after.tables, rows: after.rows.map(r => [r.where, r.n, r.ok]) };
+    log.log?.('DB 비운 뒤: ' + JSON.stringify(clearJob.after));
+    // 시험 저장: 주소로 바꾼 문제 하나를 같은 주소로 다시 저장해 보고 되돌려요(칸 제한·트리거가 주소를 받는지)
+    const one = (await db.query(`select id, img from public.bank_questions where img like 'https://%' limit 1`)).rows[0];
+    if (one) {
+      const t = await db.connect();
+      try { await t.query('begin'); await t.query(`update public.bank_questions set img = $2, sol_img = $2 where id = $1`, [one.id, one.img]); clearJob.test_save = 'ok'; }
+      catch (e) { clearJob.test_save = 'fail: ' + e.message; }
+      finally { await t.query('rollback').catch(() => {}); t.release(); }
+      log.log?.('시험 저장(되돌림): ' + clearJob.test_save + ' ' + one.img);
+    }
+  }
+  function startClear(base) {
+    if (clearJob?.running || job?.running) return clearJob;
+    clearJob = { started_at: new Date().toISOString(), running: true, error: null };
+    log.log?.('DB 비우기 시작: 먼저 Drive 복사 한 번 더');
+    startCopy({ name: 'DB 비우기 전 복사' });
+    (async () => { while (job?.running) await new Promise(r => setTimeout(r, 5e3));
+      if (job?.error || job?.failed?.length) log.warn?.(`복사 실패 ${job.failed.length}개${job.error ? ', ' + job.error : ''}: 그 값들은 DB에 그대로 둬요`);
+      await clearAll(base); })()
+      .catch(e => { clearJob.error = e.message; log.warn?.('DB 비우기 멈춤:', e.message); })
+      .finally(() => { clearJob.running = false; clearJob.finished_at = new Date().toISOString(); log.log?.('DB 비우기 끝' + (clearJob.error ? ': ' + clearJob.error : '')); });
+    return clearJob;
+  }
+
+  /* 수업 HTML 가져오기: ops.lesson_import(080)에 적힌 압축본(.br)을 Drive에서 받아 풀고, 원본 SHA-256 과 같을 때만
+     'DB 파일/수업 자료/<과목>'에 .html 로 올려요. 다시 받아 대조가 맞으면 자료실에 서버 주소(base/files/<id>)로 한 줄 넣어요. */
+  let lessonJob = null;
+  async function importLessons(base) {
+    const rows = (await db.query(`select * from ops.lesson_import order by code`)).rows;
+    lessonJob.total = rows.length;
+    const admin = (await db.query(`select p.id from public.profiles p where p.name = '정서진' and p.role = 'admin' and p.active limit 1`)).rows[0]?.id || null;
+    for (const r of rows) {
+      try {
+        let id = r.drive_id;
+        if (id) {
+          const d = (await db.query(`select sha256, verified_at from ops.drive_files where drive_id = $1`, [id])).rows[0];
+          if (!d || d.sha256 !== r.html_sha256 || !d.verified_at) id = null;
+        }
+        if (!id) {
+          const br = await google.download(await token(), r.br_id);
+          if (br.length !== Number(r.br_bytes) || sha(br) !== r.br_sha256) throw new Error('압축본이 목록과 달라요');
+          const html = brotliDecompressSync(br);
+          if (html.length !== Number(r.html_bytes) || sha(html) !== r.html_sha256) throw new Error('푼 HTML이 원본과 달라요');
+          await db.query(`delete from ops.drive_files where src_table = 'lesson_import' and src_id = $1 and src_col = 'html' and src_path = ''`, [r.code]);
+          const up = await put({ kind: 'lesson', name: `${r.title}.html`, mime: 'text/html', buf: html, folder: ['수업 자료', r.subject], src: { table: 'lesson_import', id: r.code, col: 'html', path: '' } });
+          const back = await google.download(await token(), up.id);
+          if (back.length !== html.length || sha(back) !== r.html_sha256) throw new Error('올린 뒤 다시 받은 파일이 달라요');
+          await db.query(`update ops.drive_files set verified_at = now() where drive_id = $1`, [up.id]);
+          await db.query(`update ops.lesson_import set drive_id = $2, error = null where code = $1`, [r.code, up.id]);
+          id = up.id; lessonJob.uploaded++;
+        }
+        const url = `${base}/files/${id}`;
+        let m = (await db.query(`select id from public.materials where url = $1 limit 1`, [url])).rows[0];
+        if (!m) {
+          m = (await db.query(`insert into public.materials (title, category, class_id, url, note, subject, unit, units, unit_order, week, file_name, file_size, mime_type, bundle_id, created_by)
+            values ($1, '수업 자료', null, $2, '수업 HTML 슬라이드(Drive)', $3, '단원 없음', '{}'::text[], 999, null, $4, $5, 'text/html', null, $6) returning id`,
+          [r.title, url, r.subject, `${r.title}.html`, Number(r.html_bytes), admin])).rows[0];
+          lessonJob.linked++;
+        }
+        await db.query(`update ops.lesson_import set material_id = $2, done_at = coalesce(done_at, now()), error = null where code = $1`, [r.code, m.id]);
+        lessonJob.done++;
+      } catch (e) {
+        lessonJob.failed.push({ code: r.code, error: e.message });
+        await db.query(`update ops.lesson_import set error = $2 where code = $1`, [r.code, String(e.message).slice(0, 300)]).catch(() => {});
+      }
+    }
+  }
+  function startLessonImport(base) {
+    if (lessonJob?.running) return lessonJob;
+    if (!/^https:\/\/[\w.-]+$/.test(String(base || ''))) throw new Error('서버 주소(https://...)를 몰라서 수업 자료를 가져오지 않았어요');
+    lessonJob = { started_at: new Date().toISOString(), running: true, total: 0, done: 0, uploaded: 0, linked: 0, failed: [], error: null };
+    log.log?.('수업 HTML 가져오기 시작');
+    importLessons(base).catch(e => { lessonJob.error = e.message; })
+      .finally(() => { lessonJob.running = false; lessonJob.finished_at = new Date().toISOString();
+        log.log?.(`수업 HTML 가져오기 끝: ${lessonJob.done}/${lessonJob.total} · 새로 올림 ${lessonJob.uploaded} · 자료실 새 줄 ${lessonJob.linked} · 실패 ${lessonJob.failed.length}${lessonJob.error ? `, 멈춘 까닭 ${lessonJob.error}` : ''}`);
+        lessonJob.failed.forEach(f => log.warn?.('수업 HTML 실패', JSON.stringify(f))); });
+    return lessonJob;
+  }
+
+  return { put, get, status, startCopy, scope, startClear, clearJob: () => clearJob, startLessonImport, lessonJob: () => lessonJob, job: () => job, SOURCES, token };
 }
 
 /** server.mjs 에서 쓰는 길 */
@@ -200,7 +355,7 @@ export async function filesRoute(req, res, p, { FILES, staffOf, readBody, json, 
     const me = await staffOf(req); if (!me) return json(res, 401, { error: '운영실에 다시 로그인해 주세요' });
     if (me.role !== 'admin') return json(res, 403, { error: '관리자만 할 수 있어요' });
     if (req.method === 'POST') { try { await FILES.token(); } catch (e) { return json(res, e.status ?? 503, { error: e.message }); } return json(res, 202, FILES.startCopy(me)); }
-    return json(res, 200, { job: FILES.job(), scope: await FILES.scope() });
+    return json(res, 200, { job: FILES.job(), clear: FILES.clearJob(), lessons: FILES.lessonJob(), scope: await FILES.scope() });
   }
   if (p === '/files') {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST만 돼요' });
@@ -212,6 +367,7 @@ export async function filesRoute(req, res, p, { FILES, staffOf, readBody, json, 
     const folder = kind === 'report' ? reportFolder() : bankFolder(b.subject, b.type === '한글' ? '한글' : '그림');
     try {
       const up = await FILES.put({ kind, name: b.name, mime: b.mime, buf, folder, user: me.id });
+      console.log(`Drive 올림(/files): ${kind} ${b.type === '한글' ? '한글' : '그림'} ${buf.length}B`);
       return json(res, 200, { ...up, url: `${publicBase(req)}/files/${up.id}` });
     } catch (e) { return json(res, e.status ?? 502, { error: e.message }); }
   }
@@ -221,6 +377,13 @@ export async function filesRoute(req, res, p, { FILES, staffOf, readBody, json, 
   try { f = await FILES.get(id); } catch (e) { return json(res, e.status === 404 ? 404 : (e.status ?? 502), { error: e.status === 404 ? 'Drive에서 파일을 찾지 못했어요' : e.message }); }
   if (!f) return json(res, 404, { error: '없는 파일이에요' });
   if (f.kind === 'report') { const me = await staffOf(req); if (!me || me.role !== 'admin') return json(res, 403, { error: '관리자만 볼 수 있어요' }); }
+  // 수업 자료 HTML(kind=lesson): 슬라이드로 보이게 HTML 그대로 주되, sandbox 로 이 서버와 다른 곳처럼 떼어 놔요(로그인·저장소에 못 닿게)
+  if (f.kind === 'lesson') {
+    res.writeHead(200, { ...CORS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': f.buf.length, ETag: `"${f.sha256}"`,
+      'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "sandbox allow-scripts allow-popups allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:; worker-src blob: data:; frame-ancestors *" });
+    return res.end(req.method === 'HEAD' ? undefined : f.buf);
+  }
   res.writeHead(200, { ...CORS, 'Content-Type': f.mime, 'Content-Length': f.buf.length, ETag: `"${f.sha256}"`,
     'Cache-Control': f.kind === 'report' ? 'private, no-store' : 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'" });

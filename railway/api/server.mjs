@@ -192,7 +192,10 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   // 매일 밤 전체 기록 엑셀 → 선생님 Google Drive
   startBackup(env).then(b => { setBackup(b); if (!b) return; setFiles(makeFiles({ db: b.db }));
     // FILES_COPY_ON_START=1 이면 시작 20초 뒤 예전 DB 그림·한글·화면 사진을 Drive로 '복사만' 해요(원본은 그대로, 이미 확인된 사본은 건너뜀). 진행은 로그로 봐요
-    if (env('FILES_COPY_ON_START') === '1') setTimeout(() => { try { FILES.startCopy({ name: '서버 시작(FILES_COPY_ON_START)' }); } catch (e) { console.warn('Drive 복사를 시작하지 못했어요:', e.message); } }, 20e3); }).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
+    if (env('FILES_COPY_ON_START') === '1') setTimeout(() => { try { FILES.startCopy({ name: '서버 시작(FILES_COPY_ON_START)' }); } catch (e) { console.warn('Drive 복사를 시작하지 못했어요:', e.message); } }, 20e3);
+    // FILES_CLEAR_ON_START=1 이면 시작 30초 뒤 DB 비우기(Drive 사본이 확인된 값만 주소로) + VACUUM FULL 을 한 번 해요. 끝나면 0 으로 돌려 두세요
+    if (env('LESSON_IMPORT_ON_START') === '1') setTimeout(() => { try { FILES.startLessonImport(CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : '')); } catch (e) { console.warn('수업 HTML 가져오기를 시작하지 못했어요:', e.message); } }, 20e3);
+if (env('FILES_CLEAR_ON_START') === '1') setTimeout(() => { try { const base = CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : ''); console.log('DB 비우기 주소:', base); FILES.startClear(base); } catch (e) { console.warn('DB 비우기를 시작하지 못했어요:', e.message); } }, 30e3); }).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
   // 시작하고 몇 초 뒤 내부망으로 auth·rest 가 닿는지 로그에 남겨요 (밖에서 못 볼 때 확인용)
   setTimeout(async () => {
     for (const [name, u] of [['auth', CFG.authUrl + '/health'], ['rest', CFG.restUrl + '/']]) {
