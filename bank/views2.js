@@ -223,13 +223,13 @@ async function makeVariant(q) {
 /* ---------- 오답노트 ---------- */
 const NOTE_BASE = 'https://5cience-report.up.railway.app/?n=';
 /* 오답노트를 다시 만들거나 다시 저장할 때 학생이 푼 기록(checks, 문항 순서 번호로 적혀 있어요)을 같은 문제의 새 순서 번호로 옮겨요.
-   서버(DB 078)도 같은 일을 해서, 저장하는 사이에 학생이 푼 기록까지 지켜요. 빠진 문제의 기록만 없어져요. */
+   서버(DB 081)도 같은 일을 해서, 저장하는 사이에 학생이 푼 기록까지 지켜요. 빠진 문제의 기록만 없어져요. */
 const remapChecks = (oldItems, newItems, checks) => { const out = {};
   (newItems || []).forEach((it, j) => { const k = (oldItems || []).findIndex(o => o.q === it.q); if (k >= 0 && checks?.[k] != null) out[j] = checks[k]; });
   return out; };
 const lostChecks = (oldItems, newItems, checks) => Object.keys(checks || {}).filter(k => { const q = oldItems?.[+k]?.q; return !q || !(newItems || []).some(it => it.q === q); }).length;
 
-/* ---------- 학습 가이드 (DB 078, 정서진 12-18): 단원마다 개념 요약 · 교재 쪽 · 자주 하는 실수. 직원이 쓰고 AI는 안 써요 ---------- */
+/* ---------- 학습 가이드 (DB 081, 정서진 12-18): 단원마다 개념 요약 · 교재 쪽 · 자주 하는 실수. 직원이 쓰고 AI는 안 써요 ---------- */
 const gKey = (subj, unit) => subj + '\u0000' + unit;
 async function loadGuides(subjects) { const map = new Map(); if (!subjects.length) return map;
   const r = await sb.from('bank_unit_guides').select('*').in('subject', subjects); (r.data || []).forEach(g => map.set(gKey(g.subject, g.unit), g)); return map; }

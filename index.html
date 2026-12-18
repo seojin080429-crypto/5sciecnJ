@@ -5365,7 +5365,7 @@ async function notePage() {
     return `<div class="nt-pick" data-i="${ix}"><b class="nt-q">내 답</b>${mc
       ? `<div class="nt-opts">${Array.from({ length: n }, (_, j) => `<button type="button" class="nt-opt${c && String(c.a) === String(j + 1) ? (c.ok ? ' o' : ' x') : ''}" data-a="${j + 1}" aria-label="${j + 1}번">${CIRC[j]}</button>`).join('')}</div>`
       : `<form class="nt-sa"><input name="a" maxlength="40" autocomplete="off" placeholder="답을 써 주세요" value="${esc(c?.a || '')}" aria-label="${k + 1}번 답"><button class="btn sm solid">채점</button></form>`}${state}</div>`; };
-  /* 오답노트 짜임 (DB 071·078, 정서진 12-15·12-18): ① 원본 풀어보기 = 틀린 시험 문제 원본, 그 뒤에 해설
+  /* 오답노트 짜임 (DB 071·081, 정서진 12-15·12-18): ① 원본 풀어보기 = 틀린 시험 문제 원본, 그 뒤에 해설
      ② 관련 문제 더 풀어보기 = 틀린 문제의 변형 먼저, 그 뒤 비슷한·반 오답·심화 ③ 학습 가이드 = 틀린 단원의 개념 요약·교재 쪽·자주 하는 실수 */
   const REL_ORDER = { variant: 0, similar: 1, hot: 2, challenge: 3 };
   const wrongQs = items.filter(q => q.why === 'wrong'), relQs = items.filter(q => q.why !== 'wrong').map((q, k) => [q, k]).sort((a, b) => (REL_ORDER[a[0].why] ?? 9) - (REL_ORDER[b[0].why] ?? 9) || a[1] - b[1]).map(([q]) => q);

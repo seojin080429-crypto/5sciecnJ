@@ -8,5 +8,5 @@ psql -d "$PGTEST dbname=postgres" -qc 'drop database if exists wrongnote078' -c 
 p() { psql -d "$PGTEST dbname=wrongnote078" -q -v ON_ERROR_STOP=1 "$@"; }
 p -f tools/sql-test/078_stub.sql
 sed -n 6,14p supabase/migrations/071_bank_note_original.sql | p
-p -f supabase/migrations/078_wrong_note_v2.sql 2>/dev/null
+p -f supabase/migrations/081_wrong_note_v2.sql 2>/dev/null
 p -f tools/sql-test/078_test.sql | grep -E 'PASS|FAIL'
