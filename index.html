@@ -5359,8 +5359,19 @@ async function notePage() {
     return `<div class="nt-pick" data-i="${ix}"><b class="nt-q">내 답</b>${mc
       ? `<div class="nt-opts">${Array.from({ length: n }, (_, j) => `<button type="button" class="nt-opt${c && String(c.a) === String(j + 1) ? (c.ok ? ' o' : ' x') : ''}" data-a="${j + 1}" aria-label="${j + 1}번">${CIRC[j]}</button>`).join('')}</div>`
       : `<form class="nt-sa"><input name="a" maxlength="40" autocomplete="off" placeholder="답을 써 주세요" value="${esc(c?.a || '')}" aria-label="${k + 1}번 답"><button class="btn sm solid">채점</button></form>`}${state}</div>`; };
-  /* 오답노트 짜임 (DB 071, 정서진 12-15): ① 원본 풀어보기 = 틀린 시험 문제 원본, 그 뒤에 해설 ② 관련 문제 더 풀어보기 = 변형·비슷한·심화 */
-  const wrongQs = items.filter(q => q.why === 'wrong'), relQs = items.filter(q => q.why !== 'wrong');
+  /* 오답노트 짜임 (DB 071·078, 정서진 12-15·12-18): ① 원본 풀어보기 = 틀린 시험 문제 원본, 그 뒤에 해설
+     ② 관련 문제 더 풀어보기 = 틀린 문제의 변형 먼저, 그 뒤 비슷한·반 오답·심화 ③ 학습 가이드 = 틀린 단원의 개념 요약·교재 쪽·자주 하는 실수 */
+  const REL_ORDER = { variant: 0, similar: 1, hot: 2, challenge: 3 };
+  const wrongQs = items.filter(q => q.why === 'wrong'), relQs = items.filter(q => q.why !== 'wrong').map((q, k) => [q, k]).sort((a, b) => (REL_ORDER[a[0].why] ?? 9) - (REL_ORDER[b[0].why] ?? 9) || a[1] - b[1]).map(([q]) => q);
+  const guide = Array.isArray(data.guide) ? data.guide : null, noUnit = data.guide_nounit || [];
+  const nl = t => esc(t).replace(/\n/g, '<br>');
+  const guideHtml = () => (guide.length ? guide.map(g => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:18px">${esc(g.unit)}</b><span class="tag">시험 ${(g.nos || []).map(Number).filter(Boolean).join(', ')}번</span></div>
+      ${g.summary ? `<h3 class="nt-g">개념 요약</h3><p class="nt-gp">${nl(g.summary)}</p>` : ''}
+      ${g.pages ? `<h3 class="nt-g">교재에서 다시 볼 곳</h3><p class="nt-gp">${nl(g.pages)}</p>` : ''}
+      ${g.mistakes ? `<h3 class="nt-g">자주 하는 실수</h3><p class="nt-gp">${nl(g.mistakes)}</p>` : ''}
+      ${!g.summary && !g.pages && !g.mistakes ? '<p class="nt-gp" style="color:var(--ink-3)">교재에서 이 단원 개념을 다시 읽어 보세요.</p>' : ''}</section>`).join('') : '')
+    + (noUnit.length ? `<p class="nt-lead">시험 ${noUnit.map(Number).filter(Boolean).join(', ')}번은 단원 정보가 없어요. 수업·클리닉에서 물어보세요.</p>` : '')
+    || '<p class="empty">학습 가이드가 아직 없어요.</p>';
   const solHtml = q => (q.sol_img ? `<img src="${esc(q.sol_img)}" alt="해설" style="width:100%;max-width:${Math.max(240, Math.round((q.sol_w_mm || q.w_mm || 120) * 4))}px;background:#fff;border-radius:8px;display:block">` : '')
     + (q.explain ? `<p style="white-space:pre-wrap;color:var(--ink-2);margin:8px 0 0">${noteEq(q.explain)}</p>` : '') || '<p style="color:var(--ink-3);margin:0">해설은 수업·클리닉에서 물어보세요.</p>';
   const qCard = (q, i, withSol) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(noteWhy(q))}</span><span style="font-family:var(--mono);font-size:12px;color:var(--ink-3)">${esc(q.code || '')}</span></div>
@@ -5377,17 +5388,19 @@ async function notePage() {
     .nt-tabs{position:sticky;top:0;z-index:5;display:flex;gap:4px;margin:16px 0 12px;padding:4px;border-radius:12px;background:var(--surface-2,#f1f5f9);border:1px solid var(--line,#c9dff0)}
     .nt-tabs button{flex:1;min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--ink-2);font-size:15px;font-weight:600;cursor:pointer}
     .nt-tabs button.on{background:var(--surface,#fff);color:var(--accent,#006ddd);box-shadow:0 1px 4px rgba(0,0,0,.1)}.nt-tabs small{font-weight:400;color:var(--ink-3)}
-    .nt-h2{margin:28px 0 4px;font-size:20px}.nt-lead{margin:0 0 12px;color:var(--ink-3);font-size:14px}</style>
+    .nt-h2{margin:28px 0 4px;font-size:20px}.nt-lead{margin:0 0 12px;color:var(--ink-3);font-size:14px}
+    .nt-g{margin:12px 0 4px;font-size:14px;color:var(--accent,#006ddd)}.nt-gp{margin:0;white-space:normal;line-height:1.6}</style>
     <div class="rp"><div class="rp-in">
     <div class="rp-head">${logoImg('5CIENCE 오준석T', 'rp-logo')}<span>${esc((data.academy || {}).academy || '')}</span></div>
     <h1 class="rp-title">${esc(data.name || '')} 오답노트</h1><p class="rp-test">${esc(String(data.title || '').replace(/\s*오답노트$/, ''))} · ${items.length}문제</p><p class="nt-sum" id="nt-sum">${sumText()}</p>
-    <div class="nt-tabs" role="tablist"><button type="button" role="tab" data-t="o"${wrongQs.length ? ' class="on"' : ''}>원본 풀어보기 <small>${wrongQs.length}</small></button><button type="button" role="tab" data-t="r"${wrongQs.length ? '' : ' class="on"'}>관련 문제 더 풀어보기 <small>${relQs.length}</small></button></div>
+    <div class="nt-tabs" role="tablist"><button type="button" role="tab" data-t="o"${wrongQs.length ? ' class="on"' : ''}>원본 풀어보기 <small>${wrongQs.length}</small></button><button type="button" role="tab" data-t="r"${wrongQs.length ? '' : ' class="on"'}>관련 문제 더 풀어보기 <small>${relQs.length}</small></button>${guide && (guide.length || noUnit.length) ? `<button type="button" role="tab" data-t="g">학습 가이드 <small>${guide.length}</small></button>` : ''}</div>
     <div id="nt-o"${wrongQs.length ? '' : ' hidden'}>${wrongQs.length ? wrongQs.map((q, i) => qCard(q, i, false)).join('')
       + `<h2 class="nt-h2">해설</h2><p class="nt-lead">위 문제를 먼저 다 풀어 본 뒤에 보세요.</p>`
       + wrongQs.map((q, i) => `<section class="card rp-card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:18px">${i + 1}</b><span class="tag">${esc(noteWhy(q))}</span></div>
         <p style="margin:0 0 8px"><b>정답</b> ${esc(String(q.answer || '').replace(/\|/g, ', '))}</p>${solHtml(q, i)}</section>`).join('')
       : '<p class="empty">틀린 문제가 없어요.</p>'}</div>
     <div id="nt-r"${wrongQs.length ? ' hidden' : ''}>${relQs.length ? `<p class="nt-lead">틀린 문제와 관련된 문제를 더 풀어 보세요.</p>` + relQs.map((q, i) => qCard(q, i, true)).join('') : '<p class="empty">더 풀어 볼 관련 문제가 아직 없어요.</p>'}</div>
+    ${guide && (guide.length || noUnit.length) ? `<div id="nt-g" hidden><p class="nt-lead">틀린 문제의 단원을 정리했어요. 문제를 다 푼 뒤에 읽어 보세요.</p>${guideHtml()}</div>` : ''}
     <p style="text-align:center;color:var(--ink-3);font-size:13px">틀린 문제를 다시 풀어 보고, 모르는 건 클리닉에서 물어보세요.</p></div></div>`;
   async function send(box, a) {
     const ix = +box.dataset.i, res = box.querySelector('.nt-res'); res.className = 'nt-res'; res.textContent = '채점 중…';
@@ -5400,7 +5413,7 @@ async function notePage() {
   }
   app.addEventListener('click', e => { const b = e.target.closest('.nt-opt'); if (b) send(b.closest('.nt-pick'), b.dataset.a); });
   app.querySelector('.nt-tabs').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (!b) return;
-    app.querySelectorAll('.nt-tabs button').forEach(x => x.classList.toggle('on', x === b)); document.getElementById('nt-o').hidden = b.dataset.t !== 'o'; document.getElementById('nt-r').hidden = b.dataset.t !== 'r'; });
+    app.querySelectorAll('.nt-tabs button').forEach(x => x.classList.toggle('on', x === b)); ['o', 'r', 'g'].forEach(t => { const el = document.getElementById('nt-' + t); if (el) el.hidden = b.dataset.t !== t; }); });
   app.addEventListener('submit', e => { const f = e.target.closest('.nt-sa'); if (!f) return; e.preventDefault(); const a = f.a.value.trim(); if (a) send(f.closest('.nt-pick'), a); });
 }
 
