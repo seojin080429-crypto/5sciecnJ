@@ -16,6 +16,7 @@
 //   SWITCH_URL, SWITCH_KEY       /config 가 알려 줄 서버 주소·공개 키 (비우면 이 서버 자신)
 //   SWITCH_MAINTENANCE           1 이면 직원 앱에 '점검 중' 표시
 //   PUBLIC_URL    이 서버의 공개 주소 (예: https://api-5cience.up.railway.app)
+import { wrongNoteSelfTest } from './selftest.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { createHmac } from 'node:crypto';
@@ -193,6 +194,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   startBackup(env).then(b => { setBackup(b); if (!b) return; setFiles(makeFiles({ db: b.db }));
     // FILES_COPY_ON_START=1 이면 시작 20초 뒤 예전 DB 그림·한글·화면 사진을 Drive로 '복사만' 해요(원본은 그대로, 이미 확인된 사본은 건너뜀). 진행은 로그로 봐요
     if (env('FILES_COPY_ON_START') === '1') setTimeout(() => { try { FILES.startCopy({ name: '서버 시작(FILES_COPY_ON_START)' }); } catch (e) { console.warn('Drive 복사를 시작하지 못했어요:', e.message); } }, 20e3);
+    // WRONG_NOTE_SELFTEST=1 이면 시작 15초 뒤 오답노트 081(다시 만들어도 푼 기록 유지)을 실제 DB에서 시험하고 되돌려요
+    if (env('WRONG_NOTE_SELFTEST') === '1') setTimeout(() => wrongNoteSelfTest(b.db).catch(e => console.warn('오답노트 시험:', e.message)), 15e3);
     // FILES_CLEAR_ON_START=1 이면 시작 30초 뒤 DB 비우기(Drive 사본이 확인된 값만 주소로) + VACUUM FULL 을 한 번 해요. 끝나면 0 으로 돌려 두세요
     if (env('LESSON_IMPORT_ON_START') === '1') setTimeout(() => { try { FILES.startLessonImport(CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : '')); } catch (e) { console.warn('수업 HTML 가져오기를 시작하지 못했어요:', e.message); } }, 20e3);
 if (env('FILES_CLEAR_ON_START') === '1') setTimeout(() => { try { const base = CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : ''); console.log('DB 비우기 주소:', base); FILES.startClear(base); } catch (e) { console.warn('DB 비우기를 시작하지 못했어요:', e.message); } }, 30e3); }).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
