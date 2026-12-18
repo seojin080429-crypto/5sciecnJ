@@ -4,6 +4,7 @@ mod bankapp;
 mod drive;
 mod extract;
 mod gtasks;
+mod token_file;
 
 use drive::{Drive, DriveError, DriveStatus, Endpoints, FileText, GoogleClient, ListRequest, ListResult, PickResult, ShareOutcome};
 use gtasks::{GTasks, TasksStatus};
@@ -195,6 +196,8 @@ async fn app_update_install(app: AppHandle) -> Result<(), String> {
         .download_and_install(|_, _| {}, || {})
         .await
         .map_err(|_| "업데이트를 설치하지 못했어요. 잠시 뒤 다시 시도해 주세요.".to_string())?;
+    // 화면(웹뷰)이 로그인 정보를 디스크에 다 쓸 시간을 조금 줘요. 바로 끄면 마지막 변경이 사라질 수 있어요.
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     app.restart();
 }
 

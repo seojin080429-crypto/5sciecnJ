@@ -5,7 +5,7 @@
 //! - 권한: 처음엔 `drive.file`이었지만 2026-12-07 앱 안 탐색 창을 위해 `drive`로 넓혔어요(정서진 결정).
 //!   (아래 줄은 예전 설명) Google 파일 선택 창(`trigger_onepick=true`,
 //!   `allow_multiple=true`)을 띄우고, 돌아온 `picked_file_ids`만 다뤄요.
-//! - 갱신 토큰은 운영실 계정별로 OS 자격 증명 저장소(Windows: 자격 증명 관리자·DPAPI)에만 두고,
+//! - 갱신 토큰은 운영실 계정별로 Windows는 자격 증명 관리자(DPAPI), 맥은 앱 데이터 폴더의 암호화 파일에 두고,
 //!   접근 토큰은 이 프로세스 메모리에만 둬요. 화면(웹뷰)에는 어떤 Google 토큰도 넘기지 않아요.
 //! - 모든 명령은 먼저 운영실(Supabase) 로그인 토큰으로 `is_materials_teacher()`를 확인해요.
 //!
@@ -134,10 +134,55 @@ impl Vault for MemoryOnlyVault {
     fn clear(&self, _uid: &str) {}
 }
 
+/// 맥: 앱 데이터 폴더의 암호화 파일에 둬요(crate::token_file 설명 참고).
+/// 키체인은 임시 서명 빌드가 바뀔 때마다 예전 항목을 내주지 않아 업데이트마다 연결이 풀렸어요.
+/// 파일이 아직 없으면 예전 키체인 값을 계정마다 한 번만 읽어 옮겨 와요.
+pub struct FileVault {
+    pub file: crate::token_file::TokenFile,
+    pub legacy: Option<Box<dyn Vault>>,
+}
+
+impl Vault for FileVault {
+    fn load(&self, uid: &str) -> Option<String> {
+        if let Some(t) = self.file.load(uid) {
+            return Some(t);
+        }
+        if self.file.legacy_checked(uid) {
+            return None;
+        }
+        let old = self.legacy.as_ref().and_then(|l| l.load(uid));
+        self.file.mark_legacy_checked(uid);
+        let t = old?;
+        let _ = self.file.save(uid, &t);
+        Some(t)
+    }
+    fn save(&self, uid: &str, token: &str) -> bool {
+        // 이번에 새로 저장했으면 예전 키체인 값은 다시 볼 필요가 없어요.
+        self.file.mark_legacy_checked(uid);
+        self.file.save(uid, token)
+    }
+    fn clear(&self, uid: &str) {
+        self.file.clear(uid);
+        self.file.mark_legacy_checked(uid);
+        if let Some(l) = &self.legacy {
+            l.clear(uid);
+        }
+    }
+}
+
 pub fn default_vault() -> Box<dyn Vault> {
     let _ = KEYRING_SERVICE;
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     {
+        if let Some(root) = crate::token_file::app_data_dir("kr.fivecience.desktop") {
+            let file = crate::token_file::TokenFile::new(&root, "google-drive", crate::token_file::machine_id());
+            return Box::new(FileVault { file, legacy: Some(Box::new(KeyringVault)) });
+        }
+        Box::new(KeyringVault)
+    }
+    #[cfg(windows)]
+    {
+        // Windows 자격 증명 관리자는 서명과 상관없이 같은 사용자면 읽혀서 그대로 둬요.
         Box::new(KeyringVault)
     }
     #[cfg(not(any(windows, target_os = "macos")))]

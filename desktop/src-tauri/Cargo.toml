@@ -16,6 +16,8 @@ tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros",
 rand = "0.8"
 sha2 = "0.10"
 base64 = "0.22"
+# 맥에서 Drive 갱신 토큰을 앱 데이터 폴더에 암호화해 둘 때 (AES-256-GCM)
+aes-gcm = "0.10"
 url = "2"
 # 시스템 기본 브라우저로 Google 로그인 창을 열어요.
 webbrowser = "1"

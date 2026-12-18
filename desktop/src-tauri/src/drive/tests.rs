@@ -326,3 +326,52 @@ async fn backup_link_needs_drive_connection() {
     let d = Drive::with_browser(client(), eps(&base), Box::new(FixedVault(M::new(None))), Box::new(|_: &str| true));
     assert_eq!(d.backup_link(JWT).await.unwrap_err().code, "disconnected");
 }
+
+/// 맥 업데이트 뒤에도 연결 유지: 파일 보관함이 예전 키체인 값을 한 번만 옮겨 오고, 그다음엔 파일에서 읽어요.
+struct CountingVault(M<Option<String>>, M<u32>);
+impl Vault for CountingVault {
+    fn load(&self, _: &str) -> Option<String> { *self.1.lock().unwrap() += 1; self.0.lock().unwrap().clone() }
+    fn save(&self, _: &str, t: &str) -> bool { *self.0.lock().unwrap() = Some(t.into()); true }
+    fn clear(&self, _: &str) { *self.0.lock().unwrap() = None; }
+}
+
+fn file_vault(name: &str, legacy: Option<&'static str>) -> (FileVault, std::path::PathBuf, Arc<CountingVault>) {
+    let root = std::env::temp_dir().join(format!("5ct-fv-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let old = Arc::new(CountingVault(M::new(legacy.map(String::from)), M::new(0)));
+    struct Shared(Arc<CountingVault>);
+    impl Vault for Shared {
+        fn load(&self, u: &str) -> Option<String> { self.0.load(u) }
+        fn save(&self, u: &str, t: &str) -> bool { self.0.save(u, t) }
+        fn clear(&self, u: &str) { self.0.clear(u) }
+    }
+    let file = crate::token_file::TokenFile::new(&root, "google-drive", "MAC".into());
+    (FileVault { file, legacy: Some(Box::new(Shared(old.clone()))) }, root, old)
+}
+
+#[test]
+fn file_vault_migrates_keychain_once() {
+    let (v, root, old) = file_vault("mig", Some("RT_OLD"));
+    assert_eq!(v.load("u1").as_deref(), Some("RT_OLD"));
+    assert_eq!(v.load("u1").as_deref(), Some("RT_OLD"));
+    assert_eq!(*old.1.lock().unwrap(), 1, "키체인은 한 번만 읽어요");
+    // 새 버전처럼 보관함을 다시 만들어도 파일에서 읽혀요
+    let again = FileVault { file: crate::token_file::TokenFile::new(&root, "google-drive", "MAC".into()), legacy: None };
+    assert_eq!(again.load("u1").as_deref(), Some("RT_OLD"));
+    // 연결 끊기는 파일과 예전 키체인 값을 모두 지워요
+    v.clear("u1");
+    assert_eq!(v.load("u1"), None);
+    assert!(old.0.lock().unwrap().is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn file_vault_without_keychain_value_asks_once() {
+    let (v, root, old) = file_vault("none", None);
+    assert_eq!(v.load("u1"), None);
+    assert_eq!(v.load("u1"), None);
+    assert_eq!(*old.1.lock().unwrap(), 1);
+    assert!(v.save("u1", "RT_NEW"));
+    assert_eq!(v.load("u1").as_deref(), Some("RT_NEW"));
+    let _ = std::fs::remove_dir_all(&root);
+}
