@@ -191,7 +191,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
      (정서진 2026-12-18 "정리해"; 문제은행 0.2.43 출시 뒤 FILES_CLEAR_ON_START=1 로 한 번 돌려요)
      - 먼저 복사를 한 번 더 돌려 그사이 예전 앱이 넣은 data: 값도 Drive에 올리고 대조해요(이미 확인된 건 건너뜀).
      - 바꾸는 건 sha256 이 Drive 사본과 같은 값만이에요. 다르거나 확인 안 된 값은 그대로 둬요.
-     - 한 트랜잭션: 문제 줄의 사용자 트리거(updated_at·updated_by 바꾸는 것)는 이 동안만 꺼요(선생님 PC가 모든 문제를 다시 올리지 않게).
+     - 20줄씩 따로 커밋 + CHECKPOINT (한 번에 하다 WAL 로 저장공간이 찼어요): 문제 줄의 사용자 트리거(updated_at·updated_by 바꾸는 것)는 이 동안만 꺼요(선생님 PC가 모든 문제를 다시 올리지 않게).
      - 046 칸 제한(data:image만)이 남아 있으면 아무것도 안 바꾸고 멈춰요(079 필요). */
   let clearJob = null;
   async function clearAll(base) {
@@ -205,57 +205,70 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     const url = id => `${base}/files/${id}`;
     const ver = (await db.query(`select drive_id, sha256, src_table, src_id, src_col, src_path from ops.drive_files where src_table is not null and verified_at is not null`)).rows;
     const V = new Map(ver.map(r => [`${r.src_table}|${r.src_id}|${r.src_col}|${r.src_path}`, r]));
-    const c = await db.connect();
     const n = { img: 0, sol_img: 0, figs: 0, hwpx: 0, screenshot: 0, kept: 0 };
-    try {
-      await c.query('begin');
-      await c.query('alter table public.bank_questions disable trigger user');
-      await c.query('alter table public.problem_reports disable trigger user');
-      const ids = (await c.query(`select id from public.bank_questions where img like 'data:%' or sol_img like 'data:%' or typed::text like '%"data:%' order by id`)).rows.map(r => r.id);
-      for (const id of ids) {
-        const q = (await c.query(`select id, img, sol_img, typed from public.bank_questions where id = $1`, [id])).rows[0]; if (!q) continue;
-        const set = {};
-        for (const col of ['img', 'sol_img']) {
-          const p = dataUrl(q[col]); if (!p) continue;
-          const v = V.get(`bank_questions|${q.id}|${col}|`);
-          if (v && v.sha256 === sha(p.buf)) { set[col] = url(v.drive_id); n[col]++; } else n.kept++;
-        }
-        let typed = null;
-        if (Array.isArray(q.typed?.figs)) {
-          const figs = q.typed.figs.map((f, i) => {
-            const g = f && typeof f === 'object' ? { ...f } : f;
-            for (const k of ['orig', 'gen']) {
-              const p = dataUrl(g?.[k]); if (!p) continue;
-              const v = V.get(`bank_questions|${q.id}|typed|figs/${i}/${k}`);
-              if (v && v.sha256 === sha(p.buf)) { g[k] = url(v.drive_id); n.figs++; typed = true; } else n.kept++;
-            }
-            return g;
-          });
-          if (typed) typed = { ...q.typed, figs };
-        }
-        if (!Object.keys(set).length && !typed) continue;
-        await c.query(`update public.bank_questions set img = coalesce($2, img), sol_img = coalesce($3, sol_img), typed = coalesce($4::jsonb, typed) where id = $1`,
-          [q.id, set.img ?? null, set.sol_img ?? null, typed ? JSON.stringify(typed) : null]);
+    // 2026-12-18: 한 트랜잭션으로 돌렸다가 WAL 이 저장공간(500MB)을 채워 DB가 멈췄어요.
+    // 이제 BATCH 줄씩 따로 커밋하고, 커밋마다 CHECKPOINT 로 WAL 을 돌려쓰게 해요. WAL 이 WAL_STOP 을 넘으면 멈춰요(바꾼 건 그대로 둠).
+    const BATCH = 20, WAL_STOP = 250 * 1024 * 1024;
+    const walBytes = async () => { try { return Number((await db.query(`select coalesce(sum(size),0) b from pg_ls_waldir()`)).rows[0].b); } catch { return null; } };
+    async function batch(label, items, fn) {
+      for (let i = 0; i < items.length; i += BATCH) {
+        const c = await db.connect();
+        try {
+          await c.query('begin');
+          await c.query('alter table public.bank_questions disable trigger user');
+          await c.query('alter table public.problem_reports disable trigger user');
+          for (const it of items.slice(i, i + BATCH)) await fn(c, it);
+          await c.query('alter table public.bank_questions enable trigger user');
+          await c.query('alter table public.problem_reports enable trigger user');
+          await c.query('commit');
+        } catch (e) { await c.query('rollback').catch(() => {}); throw e; }
+        finally { c.release(); }
+        await db.query('checkpoint').catch(e => log.warn?.('checkpoint 못 함: ' + e.message));
+        const w = await walBytes();
+        log.log?.(`DB 비우기 진행: ${label} ${Math.min(i + BATCH, items.length)}/${items.length} · WAL ${w == null ? '?' : Math.round(w / 1048576) + 'MB'} · ${JSON.stringify(n)}`);
+        if (w != null && w > WAL_STOP) throw new Error(`WAL 이 ${Math.round(w / 1048576)}MB 라 멈췄어요(바꾼 줄은 그대로, 다시 켜면 남은 것부터)`);
       }
-      const fids = (await c.query(`select question_id from public.bank_files where hwpx is not null order by question_id`)).rows.map(r => r.question_id);
-      for (const qid of fids) {
-        const r = (await c.query(`select hwpx, hwpx_url from public.bank_files where question_id = $1`, [qid])).rows[0]; if (!r?.hwpx) continue;
-        const v = V.get(`bank_files|${qid}|hwpx|`);
-        if (v && v.sha256 === sha(Buffer.from(r.hwpx, 'base64'))) {
-          await c.query(`update public.bank_files set hwpx = null, hwpx_url = coalesce(hwpx_url, $2) where question_id = $1`, [qid, url(v.drive_id)]); n.hwpx++;
-        } else n.kept++;
+    }
+    const ids = (await db.query(`select id from public.bank_questions where img like 'data:%' or sol_img like 'data:%' or typed::text like '%"data:%' order by id`)).rows.map(r => r.id);
+    await batch('문제', ids, async (c, id) => {
+      const q = (await c.query(`select id, img, sol_img, typed from public.bank_questions where id = $1`, [id])).rows[0]; if (!q) return;
+      const set = {};
+      for (const col of ['img', 'sol_img']) {
+        const p = dataUrl(q[col]); if (!p) continue;
+        const v = V.get(`bank_questions|${q.id}|${col}|`);
+        if (v && v.sha256 === sha(p.buf)) { set[col] = url(v.drive_id); n[col]++; } else n.kept++;
       }
-      const rids = (await c.query(`select id from public.problem_reports where screenshot like 'data:%'`)).rows.map(r => r.id);
-      for (const rid of rids) {
-        const r = (await c.query(`select screenshot from public.problem_reports where id = $1`, [rid])).rows[0]; const p = dataUrl(r?.screenshot); if (!p) continue;
-        const v = V.get(`problem_reports|${rid}|screenshot|`);
-        if (v && v.sha256 === sha(p.buf)) { await c.query(`update public.problem_reports set screenshot = $2 where id = $1`, [rid, url(v.drive_id)]); n.screenshot++; } else n.kept++;
+      let typed = null;
+      if (Array.isArray(q.typed?.figs)) {
+        const figs = q.typed.figs.map((f, i) => {
+          const g = f && typeof f === 'object' ? { ...f } : f;
+          for (const k of ['orig', 'gen']) {
+            const p = dataUrl(g?.[k]); if (!p) continue;
+            const v = V.get(`bank_questions|${q.id}|typed|figs/${i}/${k}`);
+            if (v && v.sha256 === sha(p.buf)) { g[k] = url(v.drive_id); n.figs++; typed = true; } else n.kept++;
+          }
+          return g;
+        });
+        if (typed) typed = { ...q.typed, figs };
       }
-      await c.query('alter table public.bank_questions enable trigger user');
-      await c.query('alter table public.problem_reports enable trigger user');
-      await c.query('commit');
-    } catch (e) { await c.query('rollback').catch(() => {}); throw e; }
-    finally { c.release(); }
+      if (!Object.keys(set).length && !typed) return;
+      await c.query(`update public.bank_questions set img = coalesce($2, img), sol_img = coalesce($3, sol_img), typed = coalesce($4::jsonb, typed) where id = $1`,
+        [q.id, set.img ?? null, set.sol_img ?? null, typed ? JSON.stringify(typed) : null]);
+    });
+    const fids = (await db.query(`select question_id from public.bank_files where hwpx is not null order by question_id`)).rows.map(r => r.question_id);
+    await batch('한글', fids, async (c, qid) => {
+      const r = (await c.query(`select hwpx, hwpx_url from public.bank_files where question_id = $1`, [qid])).rows[0]; if (!r?.hwpx) return;
+      const v = V.get(`bank_files|${qid}|hwpx|`);
+      if (v && v.sha256 === sha(Buffer.from(r.hwpx, 'base64'))) {
+        await c.query(`update public.bank_files set hwpx = null, hwpx_url = coalesce(hwpx_url, $2) where question_id = $1`, [qid, url(v.drive_id)]); n.hwpx++;
+      } else n.kept++;
+    });
+    const rids = (await db.query(`select id from public.problem_reports where screenshot like 'data:%'`)).rows.map(r => r.id);
+    await batch('화면 사진', rids, async (c, rid) => {
+      const r = (await c.query(`select screenshot from public.problem_reports where id = $1`, [rid])).rows[0]; const p = dataUrl(r?.screenshot); if (!p) return;
+      const v = V.get(`problem_reports|${rid}|screenshot|`);
+      if (v && v.sha256 === sha(p.buf)) { await c.query(`update public.problem_reports set screenshot = $2 where id = $1`, [rid, url(v.drive_id)]); n.screenshot++; } else n.kept++;
+    });
     clearJob.changed = n;
     log.log?.('DB 비우기: 주소로 바꿈 ' + JSON.stringify(n));
     // VACUUM FULL 은 트랜잭션 밖에서 표마다 (잠깐 그 표를 잠가요)
