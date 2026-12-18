@@ -160,6 +160,33 @@ impl TokenFile {
         let _ = fs::remove_file(self.path(uid, "bin"));
     }
 
+    /// 파일에서 읽고, 없으면 예전 보관함(키체인)을 계정마다 한 번만 읽어 파일로 옮겨요.
+    pub fn load_or_migrate(&self, uid: &str, legacy: impl FnOnce() -> Option<String>) -> Option<String> {
+        if let Some(t) = self.load(uid) {
+            return Some(t);
+        }
+        if self.legacy_checked(uid) {
+            return None;
+        }
+        let old = legacy().filter(|t| !t.is_empty());
+        self.mark_legacy_checked(uid);
+        let t = old?;
+        let _ = self.save(uid, &t);
+        Some(t)
+    }
+
+    /// 새로 저장: 이후로는 예전 키체인 값을 보지 않아요.
+    pub fn save_new(&self, uid: &str, token: &str) -> bool {
+        self.mark_legacy_checked(uid);
+        self.save(uid, token)
+    }
+
+    /// 연결 끊기: 파일을 지우고 다시 옮겨 오지 않게 표시해요.
+    pub fn forget(&self, uid: &str) {
+        self.clear(uid);
+        self.mark_legacy_checked(uid);
+    }
+
     /// 예전 보관함(키체인)에서 한 번 옮겨 왔는지 표시. 키체인 확인 창이 매번 뜨지 않게 해요.
     pub fn legacy_checked(&self, uid: &str) -> bool {
         self.path(uid, "legacy").exists()

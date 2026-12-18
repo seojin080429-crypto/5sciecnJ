@@ -58,9 +58,38 @@ impl TokenVault for MemoryVault {
     }
 }
 
-pub fn default_vault() -> Box<dyn TokenVault> {
-    let _ = KEYRING_SERVICE;
-    #[cfg(any(windows, target_os = "macos"))]
+/// 맥: 앱 데이터 폴더의 암호화 파일(crate::token_file). 업데이트마다 키체인이 예전 값을 내주지 않아 연결이 풀렸어요.
+/// 파일이 없으면 예전 키체인 값을 계정마다 한 번만 옮겨 와요.
+pub struct FileVault {
+    pub file: crate::token_file::TokenFile,
+    pub legacy: Option<Box<dyn TokenVault>>,
+}
+impl TokenVault for FileVault {
+    fn load(&self, uid: &str) -> Option<String> {
+        self.file.load_or_migrate(uid, || self.legacy.as_ref().and_then(|l| l.load(uid)))
+    }
+    fn save(&self, uid: &str, token: &str) -> bool {
+        self.file.save_new(uid, token)
+    }
+    fn clear(&self, uid: &str) {
+        self.file.forget(uid);
+        if let Some(l) = &self.legacy {
+            l.clear(uid);
+        }
+    }
+}
+
+pub fn default_vault(app_id: &str) -> Box<dyn TokenVault> {
+    let _ = (KEYRING_SERVICE, app_id);
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(root) = crate::token_file::app_data_dir(app_id) {
+            let file = crate::token_file::TokenFile::new(&root, "google-tasks", crate::token_file::machine_id());
+            return Box::new(FileVault { file, legacy: Some(Box::new(KeyringVault)) });
+        }
+        Box::new(KeyringVault)
+    }
+    #[cfg(windows)]
     {
         Box::new(KeyringVault)
     }
@@ -451,6 +480,22 @@ mod tests {
     }
 
     const JWT: &str = "aaa.bbb.ccc";
+
+    #[test]
+    fn file_vault_keeps_tasks_link_across_updates() {
+        let root = std::env::temp_dir().join(format!("5ct-gt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let legacy = MemoryVault(StdMutex::new(HashMap::from([("u1".to_string(), "RT_OLD".to_string())])));
+        let v = FileVault { file: crate::token_file::TokenFile::new(&root, "google-tasks", "MAC".into()), legacy: Some(Box::new(legacy)) };
+        assert_eq!(v.load("u1").as_deref(), Some("RT_OLD"));
+        let next = FileVault { file: crate::token_file::TokenFile::new(&root, "google-tasks", "MAC".into()), legacy: None };
+        assert_eq!(next.load("u1").as_deref(), Some("RT_OLD"));
+        assert!(next.save("u1", "RT_NEW"));
+        assert_eq!(v.load("u1").as_deref(), Some("RT_NEW"));
+        v.clear("u1");
+        assert_eq!(next.load("u1"), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn connect_and_call() {

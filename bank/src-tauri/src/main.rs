@@ -10,6 +10,9 @@ mod drive;
 #[allow(dead_code)]
 #[path = "../../../desktop/src-tauri/src/extract.rs"]
 mod extract;
+#[allow(dead_code)]
+#[path = "../../../desktop/src-tauri/src/token_file.rs"]
+mod token_file;
 mod ai;
 mod awake;
 
@@ -173,7 +176,7 @@ fn app_version(app: AppHandle) -> String {
 }
 
 fn main() {
-    let drive = Drive::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), drive::default_vault());
+    let drive = Drive::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), drive::default_vault("kr.fivecience.bank"));
     let http = reqwest::Client::builder().user_agent("5cience-bank").build().expect("http");
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())

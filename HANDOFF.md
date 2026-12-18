@@ -402,6 +402,6 @@
 - 원인: 맥 설치 파일이 임시 서명(signingIdentity "-")이라 버전마다 서명이 바뀌고, 키체인이 새 버전에 예전 Drive 갱신 토큰을 내주지 않았어요.
 - 고친 것: 맥에서 Drive 갱신 토큰을 `~/Library/Application Support/kr.fivecience.desktop/tokens/google-drive/`에 AES-256-GCM으로 암호화해 둬요(src/token_file.rs, 폴더 0700·파일 0600, 키는 맥 하드웨어 UUID + 설치별 무작위 값 + 계정). 파일이 없으면 예전 키체인 값을 계정마다 한 번만 읽어 옮겨요. Windows는 그대로 자격 증명 관리자.
 - 함께: 업데이트 설치 중에는 운영실 로그인 자동 갱신을 멈추고, 설치 뒤 1.5초 기다렸다 다시 켜요. 시작할 때 인터넷 일시 오류면 로그아웃하지 않고 다시 확인해요(index.html boot/bootRetry).
-- 남은 것: 할 일(Google Tasks) 연결(gtasks.rs)도 같은 키체인 방식이라 업데이트마다 풀릴 수 있어요. 같은 TokenFile로 바꾸면 돼요.
+- 같이 바꾼 것: 할 일(Google Tasks) 연결(gtasks.rs, tokens/google-tasks)과 문제은행 앱의 Drive 연결(bank, 같은 drive.rs를 씀, ~/Library/Application Support/kr.fivecience.bank/tokens)도 같은 방식이에요. 키체인을 쓰던 저장값은 이 세 가지뿐이었어요. 문제은행 앱도 다시 빌드해야 적용돼요.
 - 서명 고정(선택): 자체 서명 코드 서명 인증서를 한 번 만들어 .p12를 GitHub Secrets에 넣고, desktop-release.yml 맥 job에서 임시 키체인에 가져온 뒤 tauri.conf.json `bundle.macOS.signingIdentity`를 그 인증서 이름으로 바꾸면 버전이 바뀌어도 서명이 같아져요(무료, 첫 실행 경고는 그대로). 경고까지 없애려면 Apple Developer ID(연 $99)로 서명·공증.
 - 배포 전 확인: 새 버전을 한 번 설치하면 그때 키체인 허용 창이 한 번 뜰 수 있어요(옮겨 오기). 거절하면 Drive만 한 번 다시 연결하면 되고, 그다음 업데이트부터는 유지돼요.

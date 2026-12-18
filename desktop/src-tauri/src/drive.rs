@@ -144,37 +144,25 @@ pub struct FileVault {
 
 impl Vault for FileVault {
     fn load(&self, uid: &str) -> Option<String> {
-        if let Some(t) = self.file.load(uid) {
-            return Some(t);
-        }
-        if self.file.legacy_checked(uid) {
-            return None;
-        }
-        let old = self.legacy.as_ref().and_then(|l| l.load(uid));
-        self.file.mark_legacy_checked(uid);
-        let t = old?;
-        let _ = self.file.save(uid, &t);
-        Some(t)
+        self.file.load_or_migrate(uid, || self.legacy.as_ref().and_then(|l| l.load(uid)))
     }
     fn save(&self, uid: &str, token: &str) -> bool {
-        // 이번에 새로 저장했으면 예전 키체인 값은 다시 볼 필요가 없어요.
-        self.file.mark_legacy_checked(uid);
-        self.file.save(uid, token)
+        self.file.save_new(uid, token)
     }
     fn clear(&self, uid: &str) {
-        self.file.clear(uid);
-        self.file.mark_legacy_checked(uid);
+        self.file.forget(uid);
         if let Some(l) = &self.legacy {
             l.clear(uid);
         }
     }
 }
 
-pub fn default_vault() -> Box<dyn Vault> {
-    let _ = KEYRING_SERVICE;
+/// `app_id`: 앱 식별자(운영실 kr.fivecience.desktop, 문제은행 kr.fivecience.bank). 앱마다 따로 보관해요.
+pub fn default_vault(app_id: &str) -> Box<dyn Vault> {
+    let _ = (KEYRING_SERVICE, app_id);
     #[cfg(target_os = "macos")]
     {
-        if let Some(root) = crate::token_file::app_data_dir("kr.fivecience.desktop") {
+        if let Some(root) = crate::token_file::app_data_dir(app_id) {
             let file = crate::token_file::TokenFile::new(&root, "google-drive", crate::token_file::machine_id());
             return Box::new(FileVault { file, legacy: Some(Box::new(KeyringVault)) });
         }

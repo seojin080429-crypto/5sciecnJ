@@ -223,9 +223,9 @@ fn main() {
     let drive = Drive::new(
         GoogleClient::from_build(),
         Endpoints::google(SUPABASE_URL, SUPABASE_KEY),
-        drive::default_vault(),
+        drive::default_vault("kr.fivecience.desktop"),
     );
-    let gtasks = GTasks::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), gtasks::default_vault());
+    let gtasks = GTasks::new(GoogleClient::from_build(), Endpoints::google(SUPABASE_URL, SUPABASE_KEY), gtasks::default_vault("kr.fivecience.desktop"));
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
