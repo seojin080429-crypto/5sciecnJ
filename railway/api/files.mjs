@@ -314,7 +314,10 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
           if (!d || d.sha256 !== r.html_sha256 || !d.verified_at) id = null;
         }
         if (!id) {
-          const br = await google.download(await token(), r.br_id);
+          // br_id 는 Drive 파일 하나, 또는 Drive 한도 때문에 나눠 올린 조각들(쉼표로 이음, 순서대로 이어 붙여요)
+          const parts = [];
+          for (const pid of String(r.br_id).split(',').map(x => x.trim()).filter(Boolean)) parts.push(await google.download(await token(), pid));
+          const br = Buffer.concat(parts);
           if (br.length !== Number(r.br_bytes) || sha(br) !== r.br_sha256) throw new Error('압축본이 목록과 달라요');
           const html = brotliDecompressSync(br);
           if (html.length !== Number(r.html_bytes) || sha(html) !== r.html_sha256) throw new Error('푼 HTML이 원본과 달라요');
@@ -328,6 +331,12 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
         }
         const url = `${base}/files/${id}`;
         let m = (await db.query(`select id from public.materials where url = $1 limit 1`, [url])).rows[0];
+        if (!m && r.material_id) {
+          // 이미 자료실에 있던 강의를 새 판으로 바꾼 경우: 같은 자료실 줄이 새 파일을 가리키게 해요(줄은 그대로)
+          m = (await db.query(`update public.materials set url = $2, file_size = $3 where id = $1 returning id`,
+            [r.material_id, url, Number(r.html_bytes)])).rows[0];
+          if (m) lessonJob.replaced = (lessonJob.replaced || 0) + 1;
+        }
         if (!m) {
           m = (await db.query(`insert into public.materials (title, category, class_id, url, note, subject, unit, units, unit_order, week, file_name, file_size, mime_type, bundle_id, created_by)
             values ($1, '수업 자료', null, $2, '수업 HTML 슬라이드(Drive)', $3, '단원 없음', '{}'::text[], 999, null, $4, $5, 'text/html', null, $6) returning id`,
@@ -349,7 +358,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     log.log?.('수업 HTML 가져오기 시작');
     importLessons(base).catch(e => { lessonJob.error = e.message; })
       .finally(() => { lessonJob.running = false; lessonJob.finished_at = new Date().toISOString();
-        log.log?.(`수업 HTML 가져오기 끝: ${lessonJob.done}/${lessonJob.total} · 새로 올림 ${lessonJob.uploaded} · 자료실 새 줄 ${lessonJob.linked} · 실패 ${lessonJob.failed.length}${lessonJob.error ? `, 멈춘 까닭 ${lessonJob.error}` : ''}`);
+        log.log?.(`수업 HTML 가져오기 끝: ${lessonJob.done}/${lessonJob.total} · 새로 올림 ${lessonJob.uploaded} · 자료실 새 줄 ${lessonJob.linked} · 새 판으로 바꿈 ${lessonJob.replaced || 0} · 실패 ${lessonJob.failed.length}${lessonJob.error ? `, 멈춘 까닭 ${lessonJob.error}` : ''}`);
         lessonJob.failed.forEach(f => log.warn?.('수업 HTML 실패', JSON.stringify(f))); });
     return lessonJob;
   }
