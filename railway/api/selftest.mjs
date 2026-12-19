@@ -25,3 +25,38 @@ export async function wrongNoteSelfTest(db, log = console) {
   } catch (e) { log.warn('오답노트 시험 실패:', e.message); }
   finally { await c.query('rollback').catch(() => {}); c.release(); }
 }
+
+// 읽기만 하는 개수 세기 (정서진 2026-12-19 "개수 세어 봐"). READONLY_COUNT=1 일 때 서버 시작 뒤 한 번, read only 트랜잭션.
+// 쌤 주간지(memo '묶음:…')는 지울 후보에서 빼요.
+export async function readonlyCount(db, log = console) {
+  const c = await db.connect();
+  const q = async (sql) => { await c.query('savepoint s'); try { const r = (await c.query(sql)).rows; await c.query('release savepoint s'); return r; } catch (e) { await c.query('rollback to savepoint s'); return [{ error: e.message.slice(0, 120) }]; } };
+  try {
+    await c.query('begin read only');
+    const out = {
+      bank_all: await q(`select count(*)::int n from public.bank_questions`),
+      bank_split: await q(`select (coalesce(memo,'') like '묶음:%') jugan, coalesce(category,'-') category, created_at::date d, count(*)::int n from public.bank_questions group by 1,2,3 order by 1,3,2`),
+      bank_files_old: await q(`select count(*)::int n from public.bank_files where question_id in (select id from public.bank_questions where coalesce(memo,'') not like '묶음:%')`),
+      variants_pointing_old: await q(`select (coalesce(v.memo,'') like '묶음:%') child_jugan, count(*)::int n from public.bank_questions v join public.bank_questions o on o.id = v.origin_id where coalesce(o.memo,'') not like '묶음:%' group by 1`),
+      notes: await q(`select count(*)::int notes, count(*) filter (where exists (select 1 from jsonb_array_elements(case when jsonb_typeof(items)='array' then items else '[]' end) it where it.value->>'q' in (select id::text from public.bank_questions where coalesce(memo,'') not like '묶음:%')))::int notes_using_old, count(*) filter (where student_id::text like '5eed%')::int notes_5eed from public.bank_notes`),
+      papers: await q(`select count(*)::int papers, count(*) filter (where exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(items)='array' then items else '[]' end) x where x in (select id::text from public.bank_questions where coalesce(memo,'') not like '묶음:%')))::int papers_using_old, count(*) filter (where test_id is not null)::int papers_with_test from public.bank_papers`),
+      ai_rules_old: await q(`select count(*)::int n from public.bank_ai_rules where question_id in (select id from public.bank_questions where coalesce(memo,'') not like '묶음:%')`),
+      drive_files: await q(`select kind, count(*)::int n from ops.drive_files group by 1`),
+      practice: await q(`select (select count(*) from public.classes where id like 'practice-%')::int classes,
+        (select count(*) from public.students where id::text like '5eed%')::int students,
+        (select count(*) from public.tests where id::text like '5eed%')::int tests,
+        (select count(*) from public.rounds where id::text like '5eed%')::int rounds,
+        (select count(*) from public.results where round_id::text like '5eed%')::int results,
+        (select count(*) from public.attendance where student_id::text like '5eed%')::int attendance,
+        (select count(*) from public.homework_records where student_id::text like '5eed%')::int homework,
+        (select count(*) from public.monthly_reports where id::text like '5eed%' or student_id::text like '5eed%')::int monthly,
+        (select count(*) from public.clinic_sessions where id::text like '5eed%')::int clinic_sessions,
+        (select count(*) from ops.practice_lessons)::int practice_lessons`),
+      practice_class_other_rows: await q(`select (select count(*) from public.enrollments e where e.class_id like 'practice-%' and e.student_id::text not like '5eed%')::int non5eed_students_in_practice, (select count(*) from public.rounds r where r.class_id like 'practice-%' and r.id::text not like '5eed%')::int non5eed_rounds_in_practice`),
+      tests: await q(`select (id::text like '5eed%') practice, count(*)::int n, count(*) filter (where material_id is not null)::int with_material, (select count(*) from public.rounds r where r.test_id in (select id from public.tests t2 where (t2.id::text like '5eed%') = (t.id::text like '5eed%')))::int rounds from public.tests t group by 1`),
+      tests_real: await q(`select title, subject, jsonb_array_length(answers) n, (select count(*) from public.rounds r where r.test_id = t.id)::int rounds from public.tests t where id::text not like '5eed%' order by title limit 60`),
+    };
+    log.log('개수 세기(읽기만): ' + JSON.stringify(out));
+  } catch (e) { log.warn('개수 세기 실패:', e.message); }
+  finally { await c.query('rollback').catch(() => {}); c.release(); }
+}
