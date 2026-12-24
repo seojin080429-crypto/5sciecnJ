@@ -89,7 +89,6 @@ const SUBJ_CODE = s => ({ '통합과학1': 'IS1', '통합과학2': 'IS2', '화�
 const CAT = { own: '선생님 자체', private: '사설', variant: '사설 변형' };
 const CAT_DIR = { own: '자체', private: '사설', variant: '변형' };
 const DIFF = ['', '1 쉬움', '2 조금 쉬움', '3 보통', '4 조금 어려움', '5 어려움'];
-const DIFF_S = ['', '하', '중하', '중', '중상', '상'];
 /* 개념·유형 태그 (DB 046 tags, 기준: 문제은행_등록준비/태그기준.md, 정서진 12-18 "틀린 문제가 있어도 유사 문제를 알 수 없지 않나?")
    tags = ['개념:몰 농도 계산', '유형:그래프 해석'] 꼴. 단원(units)·난이도(difficulty)는 따로 있는 칸을 써요. */
 const TAG_KINDS = ['개념', '유형'];

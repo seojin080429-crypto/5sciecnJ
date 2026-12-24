@@ -1,5 +1,5 @@
 // 화면 3: 시험지 만들기 — 단계별 (정서진 12-13)
-// ① 문제 검색: 출처 → 연도(몇 년도~몇 년도) → 정답 종류(객관식/주관식) → 제외 조건 → 조건에 맞는 문제가 카드로 보이고 골라 담기
+// ① 문제 검색(직접 고르기 / 자동으로 고르기, 자동 계산은 pick.js): 출처 → 연도(몇 년도~몇 년도) → 정답 종류(객관식/주관식) → 제외 조건 → 조건에 맞는 문제가 카드로 보이고 골라 담기
 // ② 편집: 담은 문제 순서·배점·중복 제거·정렬(유형순/출처 번호순/단원순/난이도순/랜덤)
 // ③ 출제: 양식 고르기(미리보기) + 포함할 항목 → 한글 파일 만들기 + 서버에 문제지 저장(bank_papers, DB 065)
 // 한 문제는 반드시 한 단에(render.js fitColumns), 선생님 양식·배점·자동 고르기는 그대로 써요.
@@ -26,15 +26,16 @@ async function pwFull(ids) {
 }
 const pwKind = q => q.kind || 'mc';
 const pwPassage = q => String(q.body_text || '').replace(/\s+/g, '').length > 380;   // 지문형: 글이 긴 문제(공통 지문·자료 글)
-function pwFilter(L) {
-  const f = PAPER.f, words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+/* free: 다른 문제로 바꿀 때, 과목·단원·시험지·연도·글자 조건을 안 봐요. noDiff: 자동으로 고를 때, 왼쪽 난이도 칸을 안 봐요 */
+function pwFilter(L, { noDiff = false, free = false } = {}) {
+  const f = free ? { ...PF_DEF, cats: PAPER.f.cats, kinds: PAPER.f.kinds, ex: PAPER.f.ex } : PAPER.f, words = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return L.filter(q => f.cats.includes(q.category)
     && (!f.subject || q.subject === f.subject)
     && (!f.units.length || (q.units || []).some(u => f.units.includes(u)))
     && (!f.sources.length || f.sources.includes(q.source || ''))
     && (!f.y1 || (q.year && q.year >= +f.y1)) && (!f.y2 || (q.year && q.year <= +f.y2))
     && f.kinds.includes(pwKind(q) === 'mc' ? 'mc' : 'sa')
-    && (!f.diffs.length || f.diffs.includes(String(q.difficulty || '')))
+    && (noDiff || !f.diffs.length || f.diffs.includes(String(q.difficulty || '')))
     && !(f.ex.nounit && !(q.units || []).length)
     && !(f.ex.noexp && !String(q.explain || '').trim())
     && !(f.ex.noans && !String(q.answer || '').trim())
@@ -44,13 +45,13 @@ function pwFilter(L) {
     && words.every(w => [q.code, q.body_text, q.feature, q.source, q.school, q.memo, ...(q.units || [])].join(' ').toLowerCase().includes(w)));
 }
 const pwSrcText = q => [q.year, q.school, q.source, q.book_page ? q.book_page + '쪽' : '', q.source_q ? q.source_q + '번' : ''].filter(Boolean).join(' ');
-function pwCard(q, i, { sel, edit } = {}) {
+function pwCard(q, i, { sel, edit, auto } = {}) {
   const full = PW_FULL.get(q.id), t = full?.typed, kind = pwKind(q) === 'mc' ? '객관식' : '서술형';
   const body = t ? typedHtml(t) : full?.img ? `<img class="orig" src="${full.img}" alt="${esc(q.code)}" loading="lazy">` : `<p>${esc((q.body_text || '').slice(0, 220))}</p>`;
-  const badges = `${String(q.answer || '').trim() ? '<span class="tag ok">정답</span>' : '<span class="tag">정답 없음</span>'}${String(q.explain ?? full?.typed?.explain ?? '').trim() ? '<span class="tag ok">해설</span>' : ''}${q.difficulty ? `<span class="tag">${esc(DIFF[q.difficulty])}</span>` : ''}${dupTag(q)}`;
+  const badges = `${String(q.answer || '').trim() ? '<span class="tag ok">정답</span>' : '<span class="tag">정답 없음</span>'}${String(q.explain ?? full?.typed?.explain ?? '').trim() ? '<span class="tag ok">해설</span>' : ''}<span class="tag">${q.difficulty ? `난이도 ${lvName(lvOf(q))} · ${esc(DIFF[q.difficulty])}` : '난이도 없음'}</span>${dupTag(q)}`;
   return `<div class="qc pwc${sel ? ' on' : ''}" data-id="${q.id}">
     <div class="top"><label class="chk"><input type="checkbox" data-pick${sel ? ' checked' : ''} aria-label="${esc(q.code)} 고르기"></label><b>${String(i + 1).padStart(2, '0')} ${kind}</b><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}<span class="sp"></span>
-      ${edit ? `<label class="chk" title="배점">배점 <input type="number" data-pts min="0" max="100" step="0.1" value="${PAPER.points?.[q.id] ?? ''}" placeholder="자동" style="width:64px"></label><button type="button" class="btn sm" data-mv="-1" title="앞으로">↑</button><button type="button" class="btn sm" data-mv="1" title="뒤로">↓</button><button type="button" class="btn sm danger" data-mv="x">빼기</button>` : ''}</div>
+      ${edit ? `<label class="chk" title="배점">배점 <input type="number" data-pts min="0" max="100" step="0.1" value="${PAPER.points?.[q.id] ?? ''}" placeholder="자동" style="width:64px"></label><button type="button" class="btn sm" data-mv="-1" title="앞으로">↑</button><button type="button" class="btn sm" data-mv="1" title="뒤로">↓</button>` : ''}${edit || auto ? `<button type="button" class="btn sm" data-mv="sw" title="난이도가 같은 다른 문제로 바꿔요">다른 문제로</button><button type="button" class="btn sm danger" data-mv="x">빼기</button>` : ''}</div>
     <div class="body">${body}</div>
     <div class="bar" style="gap:6px">${badges}</div>
     <div class="meta" style="flex-direction:column;gap:2px"><span><b>출처</b> ${esc(pwSrcText(q) || '없음')}</span><span><b>단원</b> ${esc([q.subject, unitsText(q)].filter(Boolean).join(' > ') || '없음')}</span>${q.feature ? `<span><b>태그</b> ${esc(q.feature)}</span>` : ''}</div></div>`;
@@ -88,12 +89,12 @@ async function pwStep1(main, ok, top, go) {
   const [L, papers] = await Promise.all([pwLoadAll(true), sb.from('bank_papers').select('id, title, created_name, updated_at, items').order('updated_at', { ascending: false }).limit(50)]);
   if (!ok()) return;
   { const have = new Set(L.map(q => q.id)), n0 = PAPER.items.length; PAPER.items = PAPER.items.filter(id => have.has(id)); if (PAPER.items.length !== n0) paperSave(); }
-  const f = PAPER.f;
+  const f = PAPER.f, auto = PAPER.mode === 'auto';
   const years = [...new Set(L.map(q => q.year).filter(Boolean))].sort((a, b) => a - b);
   const srcCount = new Map(); L.forEach(q => { if (q.subject === f.subject || !f.subject) srcCount.set(q.source || '', (srcCount.get(q.source || '') || 0) + 1); });
   const srcs = [...srcCount].sort((a, b) => b[1] - a[1]);
   const EX = [['nounit', '교과외 문제', '단원이 없는 문제'], ['noexp', '해설 없는 문제'], ['noans', '정답 없는 문제'], ['variant', '새끼 문제', '사설 변형 문제(원본에서 만든 변형)'], ['passage', '지문형 문제', '글이 긴 문제(공통 지문·자료 글)'], ['dup', '중복 의심 문제']];
-  main.innerHTML = `${top('출처·연도·정답 종류·제외 조건으로 문제를 찾아 골라 담아요.')}
+  main.innerHTML = `${top('출처·연도·정답 종류·제외 조건으로 문제를 찾아요. 하나씩 직접 고르거나, 하·중·상 문제 수만 정해서 자동으로 고를 수 있어요.')}
     <div class="pwgrid">
       <form class="card pwside" id="pf" novalidate>
         <h3>문제지 만들기</h3>
@@ -108,15 +109,16 @@ async function pwStep1(main, ok, top, go) {
         <div class="bar"><select name="y1"><option value="">처음부터</option>${years.map(y => `<option${String(y) === String(f.y1) ? ' selected' : ''}>${y}</option>`).join('')}</select><span>~</span><select name="y2"><option value="">지금까지</option>${years.map(y => `<option${String(y) === String(f.y2) ? ' selected' : ''}>${y}</option>`).join('')}</select></div>
         <h4>정답 종류</h4>
         <div class="bar"><label class="chk"><input type="checkbox" name="kind" value="mc"${f.kinds.includes('mc') ? ' checked' : ''}> 객관식</label><label class="chk"><input type="checkbox" name="kind" value="sa"${f.kinds.includes('sa') ? ' checked' : ''}> 주관식(서술형)</label></div>
-        <h4>난이도</h4>
-        <div class="bar">${[1, 2, 3, 4, 5].map(d => `<label class="chk"><input type="checkbox" name="diff" value="${d}"${f.diffs.includes(String(d)) ? ' checked' : ''}> ${DIFF_S[d]}</label>`).join('')}</div>
+        <div${auto ? ' hidden' : ''}><h4>난이도</h4>
+        <div class="bar">${[1, 2, 3, 4, 5].map(d => `<label class="chk"><input type="checkbox" name="diff" value="${d}"${f.diffs.includes(String(d)) ? ' checked' : ''}> ${DIFF[d]}</label>`).join('')}</div></div>
         <h4>제외 조건</h4>
         <div class="grid g2" style="gap:4px 10px">${EX.map(([k, v, tip]) => `<label class="chk"${tip ? ` title="${esc(tip)}"` : ''}><input type="checkbox" name="ex" value="${k}"${f.ex[k] ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</div>
         <label class="f" style="margin-top:10px">글자로 찾기<input type="search" name="q" value="${esc(f.q)}" placeholder="코드, 본문 글자, 태그"></label>
-        <details style="margin-top:10px"><summary class="cap"><b>자동으로 고르기</b> (단원·난이도별 문항 수)</summary><div id="auto" style="margin-top:8px"></div></details>
       </form>
       <div>
-        <div class="bar" style="margin-bottom:10px"><b id="cnt"></b><span class="sp"></span><button type="button" class="btn sm" id="selpage">이 쪽 모두 고르기</button><button type="button" class="btn sm" id="selall">찾은 문제 모두 고르기</button><button type="button" class="btn sm" id="selnone">고른 문제 모두 빼기</button></div>
+        <div class="seg pwmode" role="group" aria-label="문제 고르는 방법">${[['hand', '직접 고르기'], ['auto', '자동으로 고르기']].map(([k, v]) => `<button type="button" data-mode="${k}" class="${(k === 'auto') === auto ? 'on' : ''}" aria-pressed="${(k === 'auto') === auto}">${v}</button>`).join('')}</div>
+        ${auto ? '<form class="card pwauto" id="auto" novalidate></form>' : ''}
+        <div class="bar" style="margin-bottom:10px"><b id="cnt"></b><span class="sp"></span><button type="button" class="btn sm" id="selpage"${auto ? ' hidden' : ''}>이 쪽 모두 고르기</button><button type="button" class="btn sm" id="selall"${auto ? ' hidden' : ''}>찾은 문제 모두 고르기</button><button type="button" class="btn sm" id="selnone">고른 문제 모두 빼기</button></div>
         <div class="qlist" id="ql"></div><div class="bar" style="justify-content:center;margin-top:16px" id="pager"></div>
         <div class="card pwnext"><span>고른 문제 <b id="pc">${PAPER.items.length}</b><span id="pcg"></span>개 <span class="cap" id="pcgm"></span> <span class="cap dim" id="pcx"></span></span><button type="button" class="btn sm" id="pckeep" hidden>지금 검색 결과에 없는 문제 빼기</button><span class="sp"></span><button type="button" class="btn solid" id="next">편집으로 →</button></div>
       </div></div></div>`;
@@ -133,9 +135,10 @@ async function pwStep1(main, ok, top, go) {
   pf.addEventListener('input', e => { if (e.target.name === 'q') { clearTimeout(pf._t); pf._t = setTimeout(() => { sync(); PW_PAGE = 0; draw(); }, 250); } });
   pf.addEventListener('submit', e => e.preventDefault());
   let R = [];
-  const setGoal = v => { v = Math.max(0, Math.min(300, parseInt(v, 10) || 0)); PAPER.f.goal = v || ''; pf.goal.value = v || ''; paperSave(); pcShow(); autoFill(); };
+  const setGoal = v => { v = Math.max(0, Math.min(300, parseInt(v, 10) || 0)); PAPER.f.goal = v || ''; pf.goal.value = v || ''; paperSave(); pcShow(); A?.show(); };
   pf.addEventListener('click', e => { const b = e.target.closest('[data-goal]'); if (b) setGoal(b.dataset.goal); });
-  const autoFill = () => { const a = $('#auto [data-aany]'), g = +PAPER.f.goal || 0; if (a && !a.dataset.touched) a.value = g > PAPER.items.length ? g - PAPER.items.length : ''; };
+  const byId = new Map(L.map(q => [q.id, q])), picked = () => PAPER.items.map(id => byId.get(id)).filter(Boolean);
+  let A = null;   // 자동으로 고르기 칸
   const pcShow = () => { const inR = new Set(R.map(q => q.id)), a = PAPER.items.filter(id => inR.has(id)).length, b = PAPER.items.length - a;
     $('#pc').textContent = PAPER.items.length;
     const g = +PAPER.f.goal || 0, n = PAPER.items.length; $('#pcg').textContent = g ? ` / 목표 ${g}` : '';
@@ -144,17 +147,21 @@ async function pwStep1(main, ok, top, go) {
     $('#pckeep').hidden = !b; };
   async function draw() {
     if (!ok()) return;
-    R = pwFilter(L); const pages = Math.ceil(R.length / PW_PER); PW_PAGE = Math.min(PW_PAGE, Math.max(0, pages - 1));
-    const cur = R.slice(PW_PAGE * PW_PER, PW_PAGE * PW_PER + PW_PER);
-    $('#cnt').textContent = `검색 결과 ${R.length}문제`;
+    R = pwFilter(L, { noDiff: auto }); const show = auto ? picked() : R, pages = Math.ceil(show.length / PW_PER);   // 자동일 때 아래 목록 = 고른 문제 PW_PAGE = Math.min(PW_PAGE, Math.max(0, pages - 1));
+    const cur = show.slice(PW_PAGE * PW_PER, PW_PAGE * PW_PER + PW_PER);
+    $('#cnt').textContent = auto ? `고른 문제 ${show.length}개${show.length ? ` (${lvText(show)})` : ''}` : `검색 결과 ${R.length}문제`; A?.show();
     await pwFull(cur.map(q => q.id)); if (!ok()) return;
-    $('#ql').innerHTML = cur.map((q, i) => pwCard(q, PW_PAGE * PW_PER + i, { sel: inPaper(q.id) })).join('') || '<p class="empty">조건에 맞는 문제가 없어요. 조건을 넓혀 보세요.</p>';
+    $('#ql').innerHTML = cur.map((q, i) => pwCard(q, PW_PAGE * PW_PER + i, { sel: inPaper(q.id), auto })).join('') || `<p class="empty">${auto ? '아직 고른 문제가 없어요. 위에 문제 수를 적고 버튼을 눌러 주세요.' : '조건에 맞는 문제가 없어요. 조건을 넓혀 보세요.'}</p>`;
     $('#pager').innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<button type="button" class="btn sm${i === PW_PAGE ? ' solid' : ''}" data-pg="${i}">${i + 1}</button>`).join('') : '';
     pcShow();
   }
   $('#ql').addEventListener('change', e => { const c = e.target.closest('[data-pick]'); if (!c) return; const id = c.closest('[data-id]').dataset.id;
     if (c.checked && !inPaper(id)) PAPER.items.push(id); if (!c.checked && inPaper(id)) PAPER.items.splice(PAPER.items.indexOf(id), 1);
-    c.closest('.qc').classList.toggle('on', c.checked); paperSave(); pcShow(); });
+    c.closest('.qc').classList.toggle('on', c.checked); paperSave(); if (auto) draw(); else pcShow(); });
+  $('#ql').addEventListener('click', async e => { const b = e.target.closest('[data-mv]'); if (!b) return; const id = b.closest('[data-id]').dataset.id;
+    if (b.dataset.mv === 'sw') { b.disabled = true; await pwSwap(id, L); } else { const i = PAPER.items.indexOf(id); if (i >= 0) PAPER.items.splice(i, 1); paperSave(); }
+    draw(); });
+  $$('.pwmode [data-mode]').forEach(b => { b.onclick = () => { if ((b.dataset.mode === 'auto') === auto) return; PAPER.mode = b.dataset.mode; PW_PAGE = 0; paperSave(); route(); }; });
   $('#pckeep').onclick = async () => { const inR = new Set(R.map(q => q.id)), out = PAPER.items.filter(id => !inR.has(id)); if (!out.length) return;
     if (!await dialog({ title: '다른 조건에서 고른 문제 빼기', text: `지금 검색 결과에 없는 ${out.length}문제를 고른 목록에서 뺄까요?`, ok: '빼기', danger: true })) return;
     PAPER.items = PAPER.items.filter(id => inR.has(id)); out.forEach(id => { if (PAPER.points) delete PAPER.points[id]; }); paperSave(); pcShow(); toast(`${out.length}문제를 뺐어요.`); };
@@ -166,41 +173,81 @@ async function pwStep1(main, ok, top, go) {
     const g = +PAPER.f.goal || 0, n = PAPER.items.length;
     if (g && n !== g && !await dialog({ title: '목표 문항 수', text: `목표는 ${g}문제인데 ${n}문제를 골랐어요. ${n > g ? '편집에서 빼도 돼요. ' : ''}그대로 편집으로 갈까요?`, ok: '편집으로' })) return;
     go(2); };
-  pwAuto($('#auto'), () => R, async () => { await draw(); autoFill(); });
-  $('#auto').addEventListener('input', e => { if (e.target.matches('[data-aany]')) e.target.dataset.touched = '1'; });
-  draw().then(autoFill);
+  if (auto) A = pwAuto($('#auto'), () => R, picked, () => { PW_PAGE = 0; return draw(); }, ok);
+  draw();
 }
 
-/* 자동으로 고르기: 지금 검색 결과 안에서 단원별·난이도별 문항 수만큼 골라요 */
-function pwAuto(box, getR, redraw) {
-  const subj = PAPER.f.subject, U = subj ? unitsOf(subj) : [];
-  box.innerHTML = `<p class="cap dim">지금 검색 결과 안에서 골라요.</p>
-    ${U.length ? `<div class="pwlist" style="max-height:200px">${U.map(u => `<label class="chk" style="justify-content:space-between"><span>${esc(unitLabel(subj, u.name))}</span><input type="number" data-au="${esc(u.name)}" min="0" max="200" placeholder="0" style="width:58px"></label>`).join('')}</div>` : '<p class="cap dim">과목을 고르면 단원별로 정할 수 있어요.</p>'}
-    <label class="chk" style="justify-content:space-between;margin-top:6px"><span>단원 상관없이</span><input type="number" data-aany min="0" max="300" placeholder="0" style="width:58px"></label>
-    <p class="cap" style="margin:8px 0 4px">난이도별 문항 수 <small class="faint">(비우면 상관없이)</small></p><div class="bar">${[1, 2, 3, 4, 5].map(d => `<label class="chk">${DIFF_S[d]}<input type="number" data-ad="${d}" min="0" max="200" style="width:48px"></label>`).join('')}</div>
-    <div class="bar" style="margin-top:8px"><button type="button" class="btn sm solid" id="ago">골라서 담기</button><span class="msg cap" id="am"></span></div>`;
-  box.querySelector('#ago').onclick = () => {
-    const am = box.querySelector('#am'); am.className = 'msg cap';
-    const need = [...box.querySelectorAll('[data-au]')].map(x => [x.dataset.au, +x.value || 0]).filter(([, n]) => n > 0), any = +box.querySelector('[data-aany]').value || 0;
-    if (!need.length && !any) return toast('문항 수를 적어 주세요.');
-    const dq = [1, 2, 3, 4, 5].map(d => +box.querySelector(`[data-ad="${d}"]`).value || 0), useD = dq.some(Boolean);
-    const pool = getR().filter(q => !inPaper(q.id)), used = new Set(), picked = [], short = [];
-    const shuf = L => { for (let i = L.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [L[i], L[j]] = [L[j], L[i]]; } return L; };
-    const score = q => { if (!useD) return 0; const d = q.difficulty || 3; if (dq[d - 1] > 0) return -100 - dq[d - 1]; let best = 9; dq.forEach((n, i) => { if (n > 0) best = Math.min(best, Math.abs(i + 1 - d)); }); return best; };
-    const take = (list, n, label) => { const c = shuf(list.filter(q => !used.has(q.id))); let got = 0;
-      while (got < n) { c.sort((x, y) => score(x) - score(y)); const q = c.shift(); if (!q) break; used.add(q.id); picked.push(q); got++; if (useD && q.difficulty && dq[q.difficulty - 1] > 0) dq[q.difficulty - 1]--; }
-      if (got < n) short.push(`${label} ${n - got}문항`); };
-    for (const [u, n] of need) take(pool.filter(q => (q.units || []).includes(u)), n, unitLabel(subj, u));
-    if (any) take(pool, any, '단원 상관없이');
-    picked.forEach(q => PAPER.items.push(q.id)); paperSave(); redraw();
-    am.className = short.length ? 'msg bad cap' : 'msg good cap'; am.textContent = `${picked.length}문제를 담았어요.` + (short.length ? ` 모자라요: ${short.join(', ')}` : '');
+/* 자동으로 고르기 (정서진 12-24): 하·중·상마다 몇 문제인지 적으면 왼쪽 조건에 맞는 문제 안에서 골라 담아요. 단원별 문항 수는 원할 때만.
+   직접 고른 문제는 그대로 둬요. 다시 고르기는 바로 전에 자동으로 고른 문제(PAPER.autoIds)만 바꿔요. 고르는 계산은 pick.js */
+function pwAuto(box, getR, picked, redraw, ok) {
+  const V = PAPER.auto = Object.assign({ e: '', m: '', h: '', any: '', u: {} }, PAPER.auto || {}), subj = PAPER.f.subject;
+  const units = () => subj ? unitsOf(subj).map(u => u.name).filter(u => !PAPER.f.units.length || PAPER.f.units.includes(u)) : [];
+  const batch = () => (PAPER.autoIds || []).filter(inPaper), num = v => Math.max(0, Math.min(200, parseInt(v, 10) || 0));
+  let drafts = 0, said = null;
+  box.innerHTML = `<h3>난이도별로 몇 문제씩 넣을까요?</h3><p class="cap dim" style="margin:0">왼쪽에서 정한 과목·단원·출처 안에서 골라요. 직접 고른 문제는 그대로 두고 더 담아요.</p>
+    <div class="pwlv">${[...PICK_LV, ['any', '난이도 상관없이', '아무 난이도나']].map(([k, v, d]) => `<label class="lv"><b>${v}</b><small class="dim">${d}</small><span><input type="number" data-lv="${k}" min="0" max="200" value="${esc(V[k])}" placeholder="0" aria-label="${v} 문제 수"> 문제</span><small data-av="${k}"></small></label>`).join('')}</div>
+    <details${units().some(u => +V.u[u] > 0) ? ' open' : ''}><summary class="cap">단원마다 몇 문제씩 넣을지도 정하기 <span class="faint">(안 정해도 돼요)</span></summary><div class="pwlist" id="aul"></div></details>
+    <p class="cap dim" id="anote" hidden></p>
+    <div class="bar"><button class="btn solid" id="ago"></button><button type="button" class="btn" id="amore" hidden></button><span class="cap" id="asum"></span></div><p class="msg cap" id="am" role="status"></p>`;
+  const read = () => { const want = Object.fromEntries(['e', 'm', 'h', 'any'].map(k => [k, num(V[k])])), un = Object.fromEntries(units().map(u => [u, num(V.u[u])]).filter(([, n]) => n));
+    const s = Object.values(un).reduce((t, n) => t + n, 0); let n = want.e + want.m + want.h + want.any; if (!n && s) n = want.any = s;   // 단원만 적으면 난이도 상관없이
+    return { want, un, n, s }; };
+  let uKey = null;
+  const show = () => {
+    const mine = new Set(batch()), P = getR().filter(q => !inPaper(q.id) || mine.has(q.id)), c = lvCount(P), { want, n, s } = read(), us = units(), g = +PAPER.f.goal || 0;
+    for (const k of ['e', 'm', 'h', 'any']) { const have = k === 'any' ? P.length : c[k], el = box.querySelector(`[data-av="${k}"]`), low = num(V[k]) > have; el.textContent = low ? `${have}문제뿐이에요` : `${have}문제 있어요`; el.className = low ? 'bad' : 'dim'; }
+    if (uKey !== us.join()) { uKey = us.join(); $('#aul').innerHTML = us.map(u => `<label class="chk"><span>${esc(unitLabel(subj, u))} <small class="faint" data-un="${esc(u)}"></small></span><input type="number" data-au="${esc(u)}" min="0" max="200" value="${esc(V.u[u] || '')}" placeholder="0"></label>`).join('') || '<p class="cap dim">왼쪽에서 과목을 고르면 단원이 나와요.</p>'; }
+    box.querySelectorAll('[data-un]').forEach(x => { x.textContent = P.filter(q => (q.units || []).includes(x.dataset.un)).length; });
+    const note = [c.none ? `난이도를 안 정한 문제 ${c.none}개는 하·중·상에 안 들어가요. '난이도 상관없이'로만 골라져요.` : '', drafts ? `아직 '확인 전'인 ${subj ? subj + ' ' : ''}문제 ${drafts}개는 시험지에 못 넣어요. '확인 끝'을 누르면 여기서 골라져요.` : ''].filter(Boolean);
+    $('#anote').textContent = note.join('\n'); $('#anote').hidden = !note.length;
+    const kept = PAPER.items.length - mine.size, over = s > n;
+    $('#ago').textContent = mine.size ? `다시 고르기 (${n}문제)` : n ? `${n}문제 자동으로 고르기` : '자동으로 고르기'; $('#ago').disabled = !n || over;
+    $('#amore').hidden = !mine.size; $('#amore').textContent = `${n}문제 더 담기`; $('#amore').disabled = !n || over;
+    const sum = $('#asum'); sum.className = over ? 'cap bad' : 'cap dim';
+    sum.textContent = over ? `단원마다 적은 수(${s})가 난이도에 적은 수(${n})보다 많아요. 맞춰 주세요.` : !n ? '' : [want.e || want.m || want.h ? `하 ${want.e} · 중 ${want.m} · 상 ${want.h}${want.any ? ` · 상관없이 ${want.any}` : ''}` : '', kept ? `직접 고른 ${kept}문제는 그대로 둬요` : '', g ? (kept + n === g ? `목표 ${g}문제에 딱 맞아요` : `목표 ${g}문제보다 ${Math.abs(g - kept - n)}개 ${kept + n < g ? '적어요' : '많아요'}`) : ''].filter(Boolean).join(' · ');
+    if (said?.got && !mine.size) said = null;
+    $('#am').className = `msg cap ${said?.bad ? 'bad' : 'good'}`; $('#am').textContent = said?.t || '';
   };
+  const run = redo => {
+    const { want, un, n, s } = read(); if (!n || s > n) return;
+    const old = redo ? batch() : [], out = new Set(old), stay = picked().filter(q => !out.has(q.id)), keep = new Set(stay.map(q => q.id));
+    const r = autoPick(getR().filter(q => !keep.has(q.id)), want, un, { have: stay, late: out });
+    if (!r.picked.length) { said = { bad: true, t: '조건에 맞는 문제가 없어서 하나도 못 골랐어요. 왼쪽 조건을 넓히거나 다른 난이도를 적어 주세요.' }; return show(); }
+    const ids = r.picked.map(q => q.id), now = new Set(ids);
+    PAPER.items = [...stay.map(q => q.id), ...ids]; old.forEach(id => { if (!now.has(id) && PAPER.points) delete PAPER.points[id]; });
+    PAPER.autoIds = redo ? ids : [...batch(), ...ids]; paperSave();
+    const lack = [...Object.entries(r.short).map(([k, x]) => `${k === 'any' ? '난이도 상관없이' : lvName(k)} ${x}문제`), ...Object.entries(r.shortUnits).map(([u, x]) => `'${unitLabel(subj, u)}' 단원 ${x}문제`)];
+    said = { got: true, bad: !!lack.length, t: `${ids.length}문제를 골랐어요(${lvText(r.picked)}).${lack.length ? ` 조건에 맞는 문제가 모자라서 ${lack.join(', ')}를 못 채웠어요.` : ''}${r.twins ? ` 거의 같은 문제 ${r.twins}개는 겹치지 않게 뺐어요.` : ''}` };
+    return redraw();
+  };
+  box.addEventListener('input', e => { const d = e.target.dataset; if (d.lv) V[d.lv] = e.target.value; else if (d.au) V.u[d.au] = e.target.value; else return; said = null; paperSave(); show(); });
+  box.addEventListener('submit', e => { e.preventDefault(); run(batch().length > 0); });
+  $('#amore').onclick = () => run(false);
+  { const c = sb.from('bank_questions').select('id', { count: 'exact', head: true }).eq('status', 'draft'); (subj ? c.eq('subject', subj) : c).then(r => { if (r.error || !ok()) return; drafts = r.count || 0; show(); }); }
+  return { show };
+}
+
+/* 다른 문제로: 난이도(하·중·상)·과목·객관식/서술형이 같은 문제 중에서 하나로 바꿔요. 같은 단원 먼저, 없으면 다른 단원. 배점은 그대로 */
+const PW_PAST = new Set();   // 바꿔서 내보낸 문제: 계속 누르면 둘이 왔다 갔다 하지 않게
+async function pwSwap(id, all) {
+  const L = all || await pwLoadAll(), q = L.find(x => x.id === id), i = PAPER.items.indexOf(id); if (!q || i < 0) return null;
+  const rest = L.filter(x => x.id !== id && inPaper(x.id)), near = x => (x.units || []).some(u => (q.units || []).includes(u));
+  const strict = pwFilter(L, { noDiff: true }), base = strict.includes(q) ? strict : pwFilter(L, { free: true });
+  const C = pickShuffle(base.filter(x => x.id !== id && !inPaper(x.id) && x.subject === q.subject && lvOf(x) === lvOf(q) && pwKind(x) === pwKind(q)));
+  const find = P => P.find(x => !rest.some(k => pickTwin(x, k)) && !pickTwin(x, q)), fresh = C.filter(x => !PW_PAST.has(x.id));
+  const to = find(fresh.filter(near)) || find(C.filter(near)) || find(fresh) || find(C), lv = lvName(lvOf(q));
+  if (!to) { toast(lv ? `난이도가 '${lv}'인 문제가 더 없어요.` : '바꿀 만한 문제가 더 없어요.', 4000); return null; }
+  PAPER.items[i] = to.id; PW_PAST.add(id);
+  if (PAPER.points?.[id] != null) { PAPER.points[to.id] = PAPER.points[id]; delete PAPER.points[id]; }
+  PAPER.autoIds = (PAPER.autoIds || []).map(x => x === id ? to.id : x); paperSave();
+  toast(near(to) || !(q.units || []).length ? '다른 문제로 바꿨어요.' : '같은 단원에 남은 문제가 없어서 다른 단원 문제로 바꿨어요.', 3500);
+  return to.id;
 }
 
 async function pwOpenPaper(id) {
-  if (!id) { if (PAPER.items.length && !await dialog({ title: '새 문제지', text: '지금 고른 문제를 비우고 새로 시작할까요?', ok: '새로 시작' })) return route(); Object.assign(PAPER, { paperId: null, items: [], points: {}, title: '' }); paperSave(); return route(); }
+  if (!id) { if (PAPER.items.length && !await dialog({ title: '새 문제지', text: '지금 고른 문제를 비우고 새로 시작할까요?', ok: '새로 시작' })) return route(); Object.assign(PAPER, { paperId: null, items: [], points: {}, title: '', autoIds: [] }); paperSave(); return route(); }
   const r = await sb.from('bank_papers').select('*').eq('id', id).single(); if (r.error) return toast(r.error.message, 5000);
-  const p = r.data; Object.assign(PAPER, p.opts || {}, { paperId: p.id, title: p.title, items: p.items || [], points: p.points || {} });
+  const p = r.data; Object.assign(PAPER, p.opts || {}, { paperId: p.id, title: p.title, items: p.items || [], points: p.points || {}, autoIds: [] });
   if (p.filters && Object.keys(p.filters).length) { PAPER.f = Object.assign({}, PF_DEF, p.filters); PAPER.f.ex = Object.assign({}, PF_DEF.ex, p.filters.ex || {}); }
   paperSave(); toast(`'${p.title}' 문제지를 열었어요(${PAPER.items.length}문제).`); PAPER.step = 2; paperSave(); location.hash = '#paper/2';
 }
@@ -223,14 +270,15 @@ async function pwStep2(main, ok, top, go) {
     const L = items(), priv = L.filter(q => q.category === 'private').length, mc = L.filter(q => pwKind(q) === 'mc').length;
     const set = L.filter(q => PAPER.points?.[q.id] != null && PAPER.points[q.id] !== ''), sum = set.reduce((t, q) => t + +PAPER.points[q.id], 0);
     const g = +PAPER.f.goal || 0;
-    $('#pn').textContent = `${L.length}문제${g ? (L.length === g ? ` (목표 ${g} ✓)` : ` (목표 ${g}, ${L.length > g ? `${L.length - g}개 많음` : `${g - L.length}개 모자람`})`) : ''} (객관식 ${mc} · 서술형 ${L.length - mc})${priv ? ` · 사설 ${priv}문제(학원 안에서만)` : ''}${set.length ? ` · 배점 합 ${Math.round(sum * 10) / 10}점${set.length < L.length ? ` (${L.length - set.length}문제 자동)` : ''}` : ''}`;
+    $('#pn').textContent = `${L.length}문제${g ? (L.length === g ? ` (목표 ${g} ✓)` : ` (목표 ${g}, ${L.length > g ? `${L.length - g}개 많음` : `${g - L.length}개 모자람`})`) : ''} (객관식 ${mc} · 서술형 ${L.length - mc})${L.length ? ` · 난이도 ${lvText(L)}` : ''}${priv ? ` · 사설 ${priv}문제(학원 안에서만)` : ''}${set.length ? ` · 배점 합 ${Math.round(sum * 10) / 10}점${set.length < L.length ? ` (${L.length - set.length}문제 자동)` : ''}` : ''}`;
     $('#pl').innerHTML = L.map((q, i) => pwCard(q, i, { sel: true, edit: true })).join('') || '<p class="empty">담은 문제가 없어요. <a href="#paper/1">문제 검색</a>에서 골라 주세요.</p>';
   }
   draw();
   $('#pl').addEventListener('change', e => { const id = e.target.closest('[data-id]')?.dataset.id; if (!id) return;
     if (e.target.matches('[data-pts]')) { PAPER.points = PAPER.points || {}; if (e.target.value === '') delete PAPER.points[id]; else PAPER.points[id] = Math.max(0, Math.round(+e.target.value * 10) / 10); paperSave(); draw(); }
     if (e.target.matches('[data-pick]') && !e.target.checked) { PAPER.items.splice(PAPER.items.indexOf(id), 1); paperSave(); draw(); } });
-  $('#pl').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const id = b.closest('[data-id]').dataset.id, i = PAPER.items.indexOf(id);
+  $('#pl').addEventListener('click', async e => { const b = e.target.closest('[data-mv]'); if (!b) return; const id = b.closest('[data-id]').dataset.id, i = PAPER.items.indexOf(id);
+    if (b.dataset.mv === 'sw') { b.disabled = true; const to = await pwSwap(id, PW_ALL); if (to) (await pwFull([to])).forEach(q => byId.set(q.id, q)); if (ok()) draw(); return; }
     if (b.dataset.mv === 'x') PAPER.items.splice(i, 1); else { const j = i + +b.dataset.mv; if (j < 0 || j >= PAPER.items.length) return; [PAPER.items[i], PAPER.items[j]] = [PAPER.items[j], PAPER.items[i]]; } paperSave(); draw(); });
   $('#ptsEven').onclick = () => { const L = items(); if (!L.length) return; const n = L.length, base = Math.floor(1000 / n) / 10; PAPER.points = {}; L.forEach((q, i) => { PAPER.points[q.id] = i < n - 1 ? base : Math.round((100 - base * (n - 1)) * 10) / 10; }); paperSave(); draw(); };
   $('#ptsKind').onclick = async () => { const f = await dialog({ title: '유형별 배점', ok: '적용', html: `<div class="grid g2" style="gap:10px;margin-top:10px"><label class="f">객관식 한 문제<input name="mc" type="number" min="0" step="0.1" value="3"></label><label class="f">서술형 한 문제<input name="sa" type="number" min="0" step="0.1" value="5"></label></div>` });
