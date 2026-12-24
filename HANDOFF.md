@@ -425,3 +425,11 @@
 - 비슷한 문제: `simScore` (bank/core.js). 같은 과목 필수, 같은 단원 +3, 같은 개념 태그 +2씩, 같은 유형 태그 +2씩, 난이도 차 −1씩, 단원·개념 하나는 같아야 후보. 태그는 `bank_questions.tags`의 `개념:…`/`유형:…`, 문제 화면에 입력 칸. 기준: /mnt/project-files/문제은행_등록준비/태그기준.md.
 - 시험: `node tools/test-wrong-note.mjs`, `PGTEST=… sh tools/sql-test/run-078.sh` (빈 로컬 PostgreSQL).
 - 배포 순서: 합치면 Railway가 081을 먼저 적용(서버) → Pages가 학생 링크(index.html) 반영 → 문제은행 앱 0.2.44 빌드해야 메뉴·태그 칸이 생겨요. 처음 078로 만들었다가 077·079·080 뒤라 081로 옮겼어요.
+
+## 확인 기다리는 문제: 모두 고르기 (브랜치 claude/bank-select-all, 2026-12-24, 문제은행 0.2.45, 출시 안 함)
+
+- 원인: bank/views1.js VIEWS.review가 고르기 이벤트를 `main.querySelector('.card')`(첫 번째 카드)에 걸었어요. 공통 검수 문제가 있으면(0.2.35부터) 첫 카드가 공통 검수 카드라 아래 목록의 #ckall·[data-ck]·#okpick이 안 움직였어요. 이제 목록 카드 #waitbox에 직접 걸어요.
+- 모두 고르기 = 화면에 불러온 문제만(확인 전 문제를 넣은 순서로 최대 500개). 더 있으면 #morenote로 알려요.
+- '고른 문제 확인 끝'은 고른 문제를 전부 done으로 바꾸고 한글 파일을 하나씩 만들어요. 앱에 done → draft로 되돌리는 버튼이 없어서 확인 창에 적었어요. 저장하는 동안에는 다시 누를 수 없어요.
+- 시험: `xvfb-run -a node tools/test-review-select.mjs` (WebKitWebDriver, 가짜 문제만). 실제 데이터·맥 앱에서는 안 눌러 봤어요.
+- 출시: 기본 브랜치에 합치고 Actions 'Question bank release' 실행 → PC마다 왼쪽 아래 'v0.2.45 설치'. 서버(railway/api, supabase/migrations)는 안 바뀌어서 Railway 재배포 없음.

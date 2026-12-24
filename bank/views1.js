@@ -559,7 +559,7 @@ async function resumeTyping() {
 /* ---------- 확인 기다리는 문제 ---------- */
 VIEWS.review = async main => {
   const ok = live();
-  const r = await sb.from('bank_questions').select(Q_COLS).eq('status', 'draft').order('created_at').limit(500);
+  const r = await sb.from('bank_questions').select(Q_COLS, { count: 'exact' }).eq('status', 'draft').order('created_at').limit(500);
   if (!ok()) return;
   if (r.error) throw r.error;
   const sh = await sb.from('bank_questions').select(Q_COLS).not('shared', 'is', null).order('created_at').limit(300); if (!ok()) return;
@@ -567,19 +567,26 @@ VIEWS.review = async main => {
   const L = (r.data || []).filter(q => !q.shared), rank = q => ({ red: 0, yellow: 1, none: 2, ok: 3 })[q.review?.level || 'none'] ?? 2;
   L.sort((a, b) => rank(a) - rank(b));
   const okN = L.filter(q => q.review?.level === 'ok').length;
+  // 한 번에 500문제까지만 불러와요. '모두 고르기'도 여기 보이는 문제만 골라요
+  const more = (r.count || 0) > (r.data || []).length;
   main.innerHTML = `<div class="wrap">${head('문제 넣기', '확인 기다리는 문제', '원본과 AI 타이핑을 나란히 보고 고친 뒤 "확인 끝"을 누르면 한글 파일이 만들어져요. 빨강 = 두 AI가 모두 지적, 노랑 = 하나만 지적.')}
     ${S.length ? `<div class="card" style="border-color:var(--qb-color-yellow, #d9a400)"><h3>공통 검수 <small class="dim">${S.length}문제 · 애매해서 같이 보기로 한 문제예요. 열어서 의견을 남기거나 고쳐 주세요</small></h3>
       <table class="tbl"><thead><tr><th>코드</th><th>상태</th><th>넘긴 사람</th><th>애매한 점</th><th>의견</th></tr></thead><tbody>${S.map(q => `<tr class="click" data-id="${q.id}"><td class="qcode">${esc(q.code || '')}</td><td>${catTag(q.category)} ${q.status === 'draft' ? '<span class="tag">확인 전</span>' : '<span class="tag ok">확인 끝</span>'} ${revTag(q.review)}</td><td>${esc(q.shared.name || '')}<br><span class="faint cap">${fmtDate(q.shared.at)}</span></td><td>${esc(String(q.shared.note || '').slice(0, 80))}</td><td class="dim">${(q.shared.notes || []).length}개</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="card">${L.length ? `<div class="bar" style="margin-bottom:10px"><button class="btn solid" id="okall"${okN ? '' : ' disabled'}>검수 통과 ${okN}문제 한 번에 확인 끝</button><button class="btn" id="okpick" disabled>고른 문제 확인 끝</button><span class="sp"></span><span class="msg" id="bmsg"></span></div>
+    <div class="card" id="waitbox">${L.length ? `<div class="bar" style="margin-bottom:10px"><button class="btn solid" id="okall"${okN ? '' : ' disabled'}>검수 통과 ${okN}문제 한 번에 확인 끝</button><button class="btn" id="okpick" disabled>고른 문제 확인 끝</button><span class="sp"></span><span class="msg" id="bmsg"></span></div>
+      ${more ? `<p class="dim cap" id="morenote" style="margin:0 0 8px">확인 전 문제 ${r.count.toLocaleString()}개 가운데 먼저 넣은 ${r.data.length}개까지만 보여요. 모두 고르기는 이 목록에 보이는 ${L.length}문제만 골라요.</p>` : ''}
       <table class="tbl"><thead><tr><th><input type="checkbox" id="ckall" aria-label="모두 고르기"></th><th>코드</th><th>상태</th><th>과목</th><th>단원</th><th>출처</th><th>넣은 날</th></tr></thead><tbody>${L.map(q => qRow(q).replace('<td class="qcode">', `<td class="ck"><input type="checkbox" data-ck="${q.id}" aria-label="고르기"></td><td class="qcode">`)).join('')}</tbody></table>` : '<p class="empty">확인 기다리는 문제가 없어요.</p>'}</div></div>`;
   main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = e => { if (e.target.closest('.ck')) return; location.hash = '#q/' + tr.dataset.id; });
-  const picked = () => $$('[data-ck]').filter(c => c.checked).map(c => c.dataset.ck);
-  const upd = () => { const n = picked().length; const b = $('#okpick'); if (b) { b.disabled = !n; b.textContent = n ? `고른 ${n}문제 확인 끝` : '고른 문제 확인 끝'; } };
-  main.querySelector('.card')?.addEventListener('change', e => { if (e.target.id === 'ckall') $$('[data-ck]').forEach(c => { c.checked = e.target.checked; }); upd(); });
+  // 목록 카드(#waitbox)에 직접 걸어요. 첫 번째 .card에 걸면 공통 검수 문제가 있을 때 위쪽 공통 검수 카드에 걸려서 고르기가 안 돼요(12-24)
+  const box = $('#waitbox', main), cks = $$('[data-ck]', box), ckall = $('#ckall', box); let busy = false;
+  const picked = () => cks.filter(c => c.checked).map(c => c.dataset.ck);
+  const upd = () => { const n = picked().length, b = $('#okpick', box); if (!b) return;
+    ckall.checked = n > 0 && n === cks.length; ckall.indeterminate = n > 0 && n < cks.length;
+    b.disabled = busy || !n; b.textContent = n ? `고른 ${n}문제 확인 끝` : '고른 문제 확인 끝'; };
+  box.addEventListener('change', e => { if (e.target === ckall) cks.forEach(c => { c.checked = ckall.checked; }); upd(); });
   const batch = async ids => {
-    const sel = L.filter(q => ids.includes(q.id)), warn = sel.filter(q => q.review?.level === 'red').length, nosub = sel.filter(q => !q.subject).length;
-    if (!await dialog({ title: '한 번에 확인 끝', text: `${sel.length}문제를 확인 끝으로 바꾸고 한글 파일을 만들어요${ME.teacher ? '(Drive에도 올려요)' : ''}.${warn ? ` 빨강 표시가 ${warn}문제 있어요.` : ''}${nosub ? ` 과목이 없는 ${nosub}문제는 건너뛰어요.` : ''}`, ok: '확인 끝' })) return;
-    const bm = $('#bmsg'); $$('#okall,#okpick').forEach(b => { b.disabled = true; }); let k = 0, bad = 0;
+    const sel = L.filter(q => ids.includes(q.id)), warn = sel.filter(q => q.review?.level === 'red').length, nosub = sel.filter(q => !q.subject).length, norev = sel.filter(q => (q.review?.level || 'none') === 'none').length;
+    if (!await dialog({ title: '한 번에 확인 끝', text: `${sel.length}문제를 확인 끝으로 바꾸고 한글 파일을 만들어요${ME.teacher ? '(Drive에도 올려요)' : ''}.${warn ? ` 빨강 표시가 ${warn}문제 있어요.` : ''}${norev ? ` AI 검수를 안 한 문제가 ${norev}개 있어요.` : ''}${nosub ? ` 과목이 없는 ${nosub}문제는 건너뛰어요.` : ''} 확인 끝으로 바꾸면 '확인 전'으로 되돌리는 버튼은 없어요.`, ok: '확인 끝' })) return;
+    busy = true; const bm = $('#bmsg'); $$('#okall,#okpick').forEach(b => { b.disabled = true; }); let k = 0, bad = 0;
     for (const q of sel) { if (!q.subject) continue; bm.className = 'msg'; bm.textContent = `한글 파일 만드는 중… ${++k}/${sel.length - nosub}`;
       try { await saveQuestion({ status: 'done' }, { id: q.id, done: true }); } catch (e) { bad++; console.warn(q.code, e); } }
     refreshBadge(); toast(`${k - bad}문제를 확인 끝으로 바꿨어요${bad ? ` (${bad}문제 실패)` : ''}.`, 5000); route();
