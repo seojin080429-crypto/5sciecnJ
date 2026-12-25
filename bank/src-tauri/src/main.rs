@@ -15,6 +15,7 @@ mod extract;
 mod token_file;
 mod ai;
 mod awake;
+mod update_why;
 
 use drive::{Drive, DriveError, DriveStatus, Endpoints, GoogleClient};
 use serde::Serialize;
@@ -167,7 +168,11 @@ async fn app_update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
 async fn app_update_install(app: AppHandle) -> Result<(), String> {
     let update = app.updater().map_err(|_| "업데이트를 준비하지 못했어요.".to_string())?.check().await.map_err(|_| "업데이트를 확인하지 못했어요.".to_string())?;
     let Some(update) = update else { return Ok(()) };
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|_| "업데이트를 설치하지 못했어요. 잠시 뒤 다시 시도해 주세요.".to_string())?;
+    #[cfg(target_os = "macos")]
+    if let Some(why) = std::env::current_exe().ok().and_then(|p| update_why::bad_place(&p.display().to_string())) {
+        return Err(why);
+    }
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| update_why::install(&e))?;
     app.restart();
 }
 #[tauri::command]

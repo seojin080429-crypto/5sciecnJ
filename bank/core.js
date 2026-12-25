@@ -276,7 +276,7 @@ async function checkUpdate() {
   try { const u = await invoke('app_update_check'); if (!u) return;
     if (UPD_SEEN !== u.version) { UPD_SEEN = u.version; toast(`새 버전 v${u.version}이 나왔어요. 왼쪽 아래 'v${u.version} 설치'를 눌러 주세요.`, 9000); }
     const el = $('#upd'); el.innerHTML = `<button class="btn sm solid" style="height:22px">v${esc(u.version)} 설치</button>`;
-    el.querySelector('button').onclick = async () => { if (await dialog({ title: `새 버전 v${u.version}`, text: (u.notes || '').trim() + '\n\n설치가 끝나면 프로그램이 다시 켜져요.', ok: '지금 설치' })) { toast('내려받는 중이에요…', 8000); try { await invoke('app_update_install'); } catch (e) { toast(String(e), 5000); } } };
+    el.querySelector('button').onclick = async () => { if (await dialog({ title: `새 버전 v${u.version}`, text: (u.notes || '').trim() + '\n\n설치가 끝나면 프로그램이 다시 켜져요.', ok: '지금 설치' })) { toast('내려받는 중이에요…', 8000); try { await invoke('app_update_install'); } catch (e) { alertBox('업데이트를 못 했어요', String(e?.message || e)); } } };
   } catch {}
 }
 
