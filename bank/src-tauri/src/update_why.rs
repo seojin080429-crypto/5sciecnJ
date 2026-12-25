@@ -13,6 +13,8 @@ pub fn bad_place(exe: &str) -> Option<String> {
         .then(|| format!("문제은행을 '응용 프로그램' 폴더가 아닌 곳에서 열어서 업데이트할 수 없어요. {APPS}"))
 }
 
+/// 권한 오류(PermissionDenied): 맥 업데이터는 파일을 바꾸다 막히면 관리자 암호를 묻고 다시 하는데, 그것도 실패했다는 뜻이에요.
+/// 맥 '앱 관리'(다른 앱을 바꾸지 못하게 하는 보호)가 막으면 암호를 넣어도 안 돼요. 이 앱은 개발자 서명이 없어서 걸리기 쉬워요.
 /// 설치하다 난 오류를 쉬운 말로. 끝에 원래 오류 글을 붙여서 화면 사진만으로도 원인을 알 수 있게 해요.
 pub fn install(e: &Error) -> String {
     let why = match e {
@@ -22,7 +24,7 @@ pub fn install(e: &Error) -> String {
         }
         Error::TempDirNotOnSameMountPoint => format!("지금 연 자리에서는 업데이트할 수 없어요. {APPS}"),
         Error::Io(x) if x.kind() == ErrorKind::ReadOnlyFilesystem => format!("지금 연 자리에서는 업데이트할 수 없어요. {APPS}"),
-        Error::Io(x) if x.kind() == ErrorKind::PermissionDenied => "프로그램 파일을 바꿀 권한이 없어요. 컴퓨터 암호를 묻는 창이 뜨면 암호를 넣어 주세요.".to_string(),
+        Error::Io(x) if x.kind() == ErrorKind::PermissionDenied => "컴퓨터가 프로그램 파일을 바꾸지 못하게 막았어요.".to_string(),
         Error::Io(x) if x.kind() == ErrorKind::StorageFull => "저장 공간이 모자라요. 공간을 비우고 다시 눌러 주세요.".to_string(),
         _ => "업데이트를 설치하지 못했어요. 잠시 뒤 다시 시도해 주세요.".to_string(),
     };
@@ -45,7 +47,7 @@ mod tests {
         let io = |k| install(&Error::Io(std::io::Error::new(k, "x")));
         assert!(io(ErrorKind::ReadOnlyFilesystem).contains("응용 프로그램"));
         assert!(install(&Error::TempDirNotOnSameMountPoint).contains("응용 프로그램"));
-        assert!(io(ErrorKind::PermissionDenied).contains("권한"));
+        assert!(io(ErrorKind::PermissionDenied).contains("막았어요"));
         assert!(io(ErrorKind::StorageFull).contains("저장 공간"));
         assert!(install(&Error::Network("timeout".into())).contains("인터넷") && install(&Error::Network("timeout".into())).contains("timeout"));
         assert!(io(ErrorKind::Other).starts_with("업데이트를 설치하지 못했어요"));

@@ -276,8 +276,14 @@ async function checkUpdate() {
   try { const u = await invoke('app_update_check'); if (!u) return;
     if (UPD_SEEN !== u.version) { UPD_SEEN = u.version; toast(`새 버전 v${u.version}이 나왔어요. 왼쪽 아래 'v${u.version} 설치'를 눌러 주세요.`, 9000); }
     const el = $('#upd'); el.innerHTML = `<button class="btn sm solid" style="height:22px">v${esc(u.version)} 설치</button>`;
-    el.querySelector('button').onclick = async () => { if (await dialog({ title: `새 버전 v${u.version}`, text: (u.notes || '').trim() + '\n\n설치가 끝나면 프로그램이 다시 켜져요.', ok: '지금 설치' })) { toast('내려받는 중이에요…', 8000); try { await invoke('app_update_install'); } catch (e) { alertBox('업데이트를 못 했어요', String(e?.message || e)); } } };
+    el.querySelector('button').onclick = async () => { if (await dialog({ title: `새 버전 v${u.version}`, text: (u.notes || '').trim() + '\n\n설치가 끝나면 프로그램이 다시 켜져요.', ok: '지금 설치' })) { toast('내려받는 중이에요…', 8000); try { await invoke('app_update_install'); } catch (e) { await updateFailed(u.version, String(e?.message || e)); } } };
   } catch {}
+}
+/* 스스로 업데이트하지 못했을 때(정서진 12-25: 맥에서 암호를 넣어도 실패): 이유를 보여 주고 설치 파일을 바로 받게 해요. 받아서 덮어쓰는 건 늘 돼요 */
+async function updateFailed(v, why) {
+  const mac = /Mac/i.test(navigator.platform || ''), how = mac ? `아래 버튼으로 설치 파일을 받아 직접 바꿀 수 있어요.\n1. 문제은행을 꺼요.\n2. 받은 파일을 열고 5CIENCE-Bank를 '응용 프로그램' 폴더로 끌어다 놓은 뒤 '대치'를 눌러요.\n3. '응용 프로그램' 폴더에서 5CIENCE-Bank를 열어요. 열 수 없다고 나오면 시스템 설정 → 개인정보 보호 및 보안에서 '그래도 열기'를 눌러요.` : '아래 버튼으로 설치 파일을 받아 실행하면 새 버전으로 바뀌어요.';
+  if (!await dialog({ title: '스스로 업데이트하지 못했어요', text: `${why}\n\n${how}`, ok: '설치 파일 받기', cancel: '닫기' })) return;
+  try { await invoke('open_external', { url: `https://github.com/seojin080429-crypto/5sciecnJ/releases/download/bank-v${v}/5CIENCE-Bank_${v}_${mac ? 'universal.dmg' : 'x64-setup.exe'}` }); toast('브라우저에서 설치 파일을 받고 있어요.', 5000); } catch (e) { toast(String(e?.message || e), 5000); }
 }
 
 /* ---------- 파일 고르기 (설치형: PC 창, 웹: input) ---------- */
