@@ -21,12 +21,21 @@ function lineHtml(line, figs) {
     .replace(/\[\[그림\s*(\d+)\]\]/g, (_, n) => { if (figs === false) return `<span class="tag">그림 ${n}</span>`; const f = figs?.[n - 1], u = figUrl(f); return u ? `<img class="fig" src="${u}" style="width:${Math.round((f.w_mm || 40) * 3.2)}px;max-width:100%" alt="그림 ${n}">` : `<span class="fig miss">그림 ${n} 없음</span>`; });
 }
 const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
+/* 표로 된 선지: 테두리 있는 표 / 열 제목 밑줄만 있는 표(좁으면 한 줄에 두 개씩) */
+function choiceTabHtml(T, figs, chars) {
+  const num = i => CIRC[i] || i + 1, c = x => lineHtml(x, figs), per = T.line ? 1 : Hwpx.tabLayout(T, chars).per, hasHead = T.head.some(Boolean);
+  const head = () => `<td class="n"></td>${T.head.map(x => `<th>${x ? `<span>${c(x)}</span>` : ''}</th>`).join('')}`, row = i => T.rows[i] ? `<td class="n">${num(i)}</td>${T.rows[i].map(x => `<td>${c(x)}</td>`).join('')}` : '';
+  let b = hasHead ? `<tr class="h">${Array.from({ length: per }, () => head()).join('')}</tr>` : '';
+  for (let i = 0; i < T.rows.length; i += per) b += `<tr>${Array.from({ length: per }, (_, k) => row(i + k)).join('')}</tr>`;
+  return `<table class="chtab${T.line ? ' line' : ''}">${b}</table>`;
+}
 function typedHtml(t, opt = {}) {
   if (!t) return '<p class="dim">타이핑한 내용이 없어요.</p>';
   const figs = t.figs || [];
   let h = Hwpx.bogiSplit(String(t.stem || '').split('\n')).map((sg, i) => sg.box ? `<div class="bogi"><p class="bt">&lt; 보 기 &gt;</p>${sg.items.map(ln => `<p>${lineHtml(ln, figs)}</p>`).join('')}</div>` : `<p>${i === 0 && opt.num ? `<b>${opt.num}.</b> ` : ''}${lineHtml(sg.ln, figs)}</p>`).join('');
-  const ch = (t.choices || []);
-  if (ch.length) { const long = ch.some(c => String(c).replace(/\$[^$]*\$/g, 'xx').length > 12); h += `<ol class="ch${long ? ' col' : ''}">${ch.map((c, i) => `<li>${CIRC[i] || i + 1} ${lineHtml(String(c), figs)}</li>`).join('')}</ol>`; }
+  const ch = (t.choices || []), T = Hwpx.choiceTable(t);
+  if (T) h += choiceTabHtml(T, figs, opt.chars || 34);
+  else if (ch.length) { const long = ch.some(c => String(c).replace(/\$[^$]*\$/g, 'xx').length > 12); h += `<ol class="ch${long ? ' col' : ''}">${ch.map((c, i) => `<li>${CIRC[i] || i + 1} ${lineHtml(String(c), figs)}</li>`).join('')}</ol>`; }
   if (opt.answer) { h += `<p style="margin-top:10px"><b>정답</b> ${esc(t.answer || '')}</p>`; if (t.explain) h += String(t.explain).split('\n').map(ln => `<p class="dim">${lineHtml(ln, figs)}</p>`).join(''); }
   return `<div class="qv">${h}</div>`;
 }
@@ -122,7 +131,7 @@ async function fitColumns(make, paras, QR, nHead) {
     let fix = -1;
     for (const [s, e] of QR) {
       if (done.has(s)) continue;
-      const a = at(nHead + s, 0); let e2 = e; while (e2 > s && !(paras[e2].runs || []).length && !paras[e2].choiceGrid && !paras[e2].box) e2--;
+      const a = at(nHead + s, 0); let e2 = e; while (e2 > s && !(paras[e2].runs || []).length && !paras[e2].choiceGrid && !paras[e2].choiceTab && !paras[e2].box) e2--;
       const b = at(nHead + e2, Math.max(0, plen(nHead + e2) - 1));
       if (!a || !b) continue;
       if (a.page === b.page && a.col === b.col) continue;
@@ -165,7 +174,8 @@ const EQ_PUA = (() => {
   for (let i = 0; i < 26; i++) { put(0xE000 + i, String.fromCharCode(65 + i), 1); put(0xE0E5 + i, String.fromCharCode(97 + i), 1); }
   for (let i = 1; i <= 9; i++) put(0xE033 + i, String(i), 0);
   put(0xE03D, '0', 0);
-  for (const [cp, ch] of [[0xE046, '−'], [0xE047, '='], [0xE048, '+'], [0xE04F, ':'], [0xE052, ','], [0xE055, '<'], [0xE056, '>']]) put(cp, ch, 0);
+  for (let i = 0; i < 24; i++) { const g = i + (i > 16 ? 1 : 0); put(0xE085 + i, String.fromCharCode(0x391 + g), 1); put(0xE09D + i, String.fromCharCode(0x3B1 + g), 1); }   // 그리스 글자(ΔH, α …)
+  for (const [cp, ch] of [[0xE046, '−'], [0xE047, '='], [0xE048, '+'], [0xE04F, ':'], [0xE052, ','], [0xE055, '&lt;'], [0xE056, '&gt;']]) put(cp, ch, 0);
   return m;
 })();
 function eqFontFix(svg) {

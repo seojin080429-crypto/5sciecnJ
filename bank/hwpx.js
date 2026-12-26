@@ -1,5 +1,6 @@
 // 한글(HWPX) 파일 만들기·읽기. HWPX = XML 묶음(zip). 의존: hwpx-skel.js(HWPX_SKEL), eqdata.js+eqmeasure.js(EqM)
 // 문제 내용 형식(typed): { stem:"본문 $수식$ [[그림1]]\n둘째 줄", choices:["..",..], answer:"3", explain:"..", figs:[{w_mm,h_mm}] }
+//   - 표로 된 선지: choices 는 그대로 글 배열이고 칸을 ' | '로 나눠요(["중성 | 염기성", …]). choice_table:{ head:["열 제목",…], line:true(테두리 있는 표)|false(제목 밑줄만) } 이 있을 때만 표로 그려요.
 //   - $...$ 안은 한글 수식 스크립트(예: {1} over {2} mv ^{2}), [[그림N]] = figs[N-1]
 const Hwpx = (() => {
   const enc = new TextEncoder();
@@ -86,12 +87,12 @@ const Hwpx = (() => {
     const pl = pm.replace('id="0"', 'id="23"').replace('horizontal="JUSTIFY"', 'horizontal="LEFT"');
     // 24: 유의 사항 '○' 내어쓰기
     const pn = pm.replace('id="0"', 'id="24"').replace('horizontal="JUSTIFY"', 'horizontal="LEFT"').replace(/<hc:left value="0"/g, '<hc:left value="1100"').replace(/<hc:intent value="0"/g, '<hc:intent value="-1100"').replace(/value="160" unit="HWPUNIT"\/>/g, 'value="135" unit="HWPUNIT"/>');
-    // 테두리 3: 실선 상자, 4: 위 굵은 줄만(머리 아래 줄), 5: 테두리 없음, 6: 회색 바탕 상자
+    // 테두리 3: 실선 상자, 4: 위 굵은 줄만(머리 아래 줄), 5: 테두리 없음, 6: 회색 바탕 상자, 7: 아래 줄만(표 선지의 열 제목)
     const bfx = (id, sides, extra = '') => `<hh:borderFill id="${id}" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>`
       + ['left', 'right', 'top', 'bottom'].map(k => sides[k] ? `<hh:${k}Border type="SOLID" width="${sides[k]}" color="#000000"/>` : `<hh:${k}Border type="NONE" width="0.1 mm" color="#000000"/>`).join('') + `<hh:diagonal type="NONE" width="0.1 mm" color="#000000"/>${extra}</hh:borderFill>`;
     const all = w => ({ left: w, right: w, top: w, bottom: w });
-    const bf = bfx(3, all('0.12 mm')) + bfx(4, { top: '0.4 mm' }) + bfx(5, {}) + bfx(6, all('0.12 mm'), '<hc:fillBrush><hc:winBrush faceColor="#EDEDED" hatchColor="#999999" alpha="0"/></hc:fillBrush>');
-    h = h.replace(/<hh:borderFills itemCnt="(\d+)">([\s\S]*?)<\/hh:borderFills>/, (_, n, body) => `<hh:borderFills itemCnt="${+n + 4}">${body}${bf}</hh:borderFills>`);
+    const bf = bfx(3, all('0.12 mm')) + bfx(4, { top: '0.4 mm' }) + bfx(5, {}) + bfx(6, all('0.12 mm'), '<hc:fillBrush><hc:winBrush faceColor="#EDEDED" hatchColor="#999999" alpha="0"/></hc:fillBrush>') + bfx(7, { bottom: '0.12 mm' });
+    h = h.replace(/<hh:borderFills itemCnt="(\d+)">([\s\S]*?)<\/hh:borderFills>/, (_, n, body) => `<hh:borderFills itemCnt="${+n + 5}">${body}${bf}</hh:borderFills>`);
     // 25~30: 위 문단들의 '다음 문단과 함께'(keepWithNext)·'문단 보호'(keepLines) — 한 문제(번호·발문·그림·보기·선지)가 한 단에 같이 있게(정서진 12-13)
     const keep = (x, id) => x.replace(/id="\d+"/, `id="${id}"`).replace('keepWithNext="0"', 'keepWithNext="1"').replace('keepLines="0"', 'keepLines="1"');
     const ks = [pm, pc, pi, pr, pl, pn].map((x, i) => keep(x, 25 + i)).join('');
@@ -166,6 +167,7 @@ const Hwpx = (() => {
     paras.forEach((p, i) => {
       if (p.box) p = { ...p, runs: [{ box: { w: colW - 200, paras: p.box } }] };
       if (p.choiceGrid) p = { ...p, runs: [{ grid: choiceGrid(p.choiceGrid, colW - 200) }] };
+      if (p.choiceTab) p = { ...p, runs: [{ grid: choiceTabGrid(p.choiceTab, colW - 200) }] };
       if (p.full) p = { ...p, runs: p.full(bodyW, colW) };
       const runs = (p.runs || []).map(r => runXml(r, imgs)).join('') || '<hp:run charPrIDRef="0"><hp:t/></hp:run>';
       const pid = p.keep ? KEEP[PARA[p.align] || 0] : PARA[p.align] || 0;
@@ -239,6 +241,81 @@ const Hwpx = (() => {
     rows.forEach(r => { while (r.length < per) r.push({ paras: [{}], h: 1300 }); });
     return { widths: Array(per).fill(cw), rows, bf: 5, pad: [0, 120], mt: 150, mb: 150 };
   }
+  /* ---------- 표로 된 선지(정서진 12-26) ---------- */
+  // '|'로 칸 나누기. 수식($…$) 안의 '|'(절댓값)는 그대로 둬요
+  function splitCells(c) {
+    const out = ['']; String(c ?? '').split(/(\$[^$]*\$)/).forEach((p, i) => { if (i % 2) out[out.length - 1] += p; else p.split('|').forEach((x, k) => { if (k) out.push(x); else out[out.length - 1] += x; }); });
+    return out.map(x => x.trim());
+  }
+  const joinCells = cells => cells.map(x => String(x ?? '').replace(/\s*\n\s*/g, ' ').trim()).join(' | ');
+  // typed → { head, rows, line } (표 선지가 아니면 null). 칸 수가 안 맞으면 빈칸으로 맞춰요
+  function choiceTable(t) {
+    const ct = t && t.choice_table, ch = ((t && t.choices) || []).filter(c => String(c).trim() !== '');
+    if (!ct || typeof ct !== 'object' || !ch.length) return null;
+    const rows = ch.map(splitCells), head = (Array.isArray(ct.head) ? ct.head : []).map(x => String(x ?? '').trim());
+    const n = Math.max(head.length, ...rows.map(r => r.length)); if (n < 2) return null;
+    const pad = r => [...r, ...Array(n - r.length).fill('')];
+    return { head: pad(head), rows: rows.map(pad), line: ct.line !== false };
+  }
+  // 칸 너비(글자 수). 수식은 상자 크기로 재요
+  // 칸 너비용 글자 폭(함초롬바탕을 한글 뷰어에서 잰 값). textW 는 대문자를 좁게 봐서 NaOH·HCHO 가 칸 안에서 두 줄이 됐어요
+  const chW = ch => /[MWm%]/.test(ch) ? 0.92 : /[A-Zw]/.test(ch) ? (/[IJ]/.test(ch) ? 0.33 : 0.75) : /[.,:()·ijlft]/.test(ch) ? 0.37 : ch === ' ' ? 0.5 : ch < '\u0250' ? 0.62 : 1;
+  const cellW = c => { let w = 0; const s = String(c).replace(/\$([^$]*)\$/g, (_, e) => { try { w += EqM.measure(e.trim()).width / 1100 + 0.2; } catch { w += textW('$' + e + '$'); } return ''; }); for (const ch of s) w += chW(ch); return w; };
+  /* 표 선지 배치. chars = 한 줄 글자 수. → { per(한 줄에 몇 개), num(번호 칸), w[칸], gap(칸 사이), bgap(묶음 사이) } 모두 글자 수
+     테두리 있는 표는 한 줄에 하나, 없는 표는 좁으면 원본 시험지처럼 두 개씩(①② / ③④ / ⑤) */
+  function tabLayout(T, chars) {
+    const pad = T.line ? 1.6 : 0.3, num = T.line ? 2.4 : 1.8;
+    let w = T.head.map((h, j) => Math.max(T.line ? 3 : 2, ...[h, ...T.rows.map(r => r[j])].map(c => cellW(c) + pad)));
+    const n = w.length, sum = () => w.reduce((a, b) => a + b, 0);
+    let gap = T.line ? 0 : 1.2; const block = () => num + sum() + gap * n;
+    if (!T.line && T.rows.length > 3 && block() * 2 + 1 <= chars) return { per: 2, num, w, gap, bgap: Math.min(3, chars - block() * 2) };
+    const room = chars - num - gap * n;
+    if (sum() > room) {   // 넘치면 넓은 칸부터 줄여요(칸 안에서 줄이 바뀌어요)
+      let cap = Math.max(...w); const fit = c => w.reduce((a, b) => a + Math.min(b, c), 0);
+      while (cap > 2 && fit(cap) > room) cap -= 0.1;
+      w = w.map(x => Math.min(x, cap)); }
+    else if (!T.line) gap = Math.min(3.5, gap + (room - sum()) / n);
+    return { per: 1, num, w, gap, bgap: 0 };
+  }
+  function choiceTabGrid(ct, maxW) {
+    const T = ct.T, U = 1000 * SC, L = tabLayout(T, maxW / U), run = c => [{ align: 'CENTER', runs: ct.runs(c) }], u = x => Math.max(200, Math.round(x * U));
+    // 여러 줄이 되는 칸이 있어도 한글이 글에 맞춰 늘려요
+    if (T.line) return { widths: [u(L.num), ...L.w.map(u)], bf: 3, pad: [100, 90], mt: 200, mb: 200, rows: [
+      ...(T.head.some(Boolean) ? [[{ paras: [{}], bf: 6, h: 1500 }, ...T.head.map(h => ({ paras: run(h), bf: 6, h: 1500 }))]] : []),
+      ...T.rows.map((r, i) => [{ paras: [{ align: 'CENTER', runs: [{ t: CIRC[i] || String(i + 1) }] }], h: 1400 }, ...r.map(c => ({ paras: run(c), h: 1400 }))])] };
+    const n = T.head.length, one = [u(L.num), ...L.w.flatMap(w => [u(w), u(L.gap)])], widths = [], hasHead = T.head.some(Boolean);
+    for (let k = 0; k < L.per; k++) { widths.push(...one); if (k < L.per - 1) widths[widths.length - 1] += u(L.bgap); }
+    const E = { paras: [{}], h: 1300 }, blk = (num, cells, bf) => [{ paras: [{ align: 'PLAIN', runs: num ? [{ t: num }] : [] }], h: 1300 }, ...cells.flatMap(c => [{ paras: c === '' ? [{}] : run(c), bf: bf && c !== '' ? bf : 5, h: 1300 }, E])];
+    const rows = hasHead ? [Array.from({ length: L.per }, () => blk('', T.head, 7)).flat()] : [];
+    for (let i = 0; i < T.rows.length; i += L.per) rows.push(Array.from({ length: L.per }, (_, k) => T.rows[i + k] ? blk(CIRC[i + k] || String(i + k + 1), T.rows[i + k]) : Array(1 + n * 2).fill(E)).flat());
+    return { widths, rows, bf: 5, pad: [0, 90], mt: 150, mb: 150 };
+  }
+  /* 글 선지 → 표로 바꿔 보기(편집 화면 '표로 바꾸기', 예전 타이핑 고치기). 빗금·쉼표·'-'로 이어 쓴 것, '㉠ a, ㉡ b'처럼 제목이 칸마다 들어간 것을 알아봐요.
+     → { head, rows } 또는 null */
+  function guessTable(choices) {
+    const ch = (choices || []).map(c => String(c).trim()).filter(Boolean); if (ch.length < 2) return null;
+    const cut = (c, re) => { const out = ['']; c.split(/(\$[^$]*\$)/).forEach((p, i) => { if (i % 2) out[out.length - 1] += p; else p.split(re).forEach((x, k) => { if (k) out.push(x); else out[out.length - 1] += x; }); }); return out.map(x => x.trim().replace(/,$/, '').trim()); };
+    let rows = null;
+    // 1) '|' 2) ㉠·(가) 같은 제목이 칸마다 3) 빗금·쉼표·줄표
+    const LAB = /(?:^|[\s,]+)(?=(?:[㉠-㉭]|\([가-하]\))\s)/, ok = R => { const n = R[0].length; return n > 1 && R.every(r => r.length === n && r.every(Boolean)) ? R : null; };
+    rows = ok(ch.map(splitCells));
+    if (!rows) { const R = ch.map(c => cut(c, LAB).filter(Boolean)), h = R[0].map(x => x.split(/\s/)[0]); if (R.every(r => r.length === h.length && r.every((x, j) => x.split(/\s/)[0] === h[j]))) rows = ok(R); }
+    for (const re of [/\s\/\s/, /,\s+/, /\s[-–—]\s/]) if (!rows) rows = ok(ch.map(c => cut(c, re)));
+    if (!rows) return null;
+    const tok = c => c.match(/\$[^$]*\$|[^\s$]+|\s+/g) || [];
+    const head = rows[0].map((_, j) => { const T = rows.map(r => tok(r[j])); let k = 0;
+      while (T.every(a => a.length > k + 1 && a[k] === T[0][k])) k++;
+      const h = T[0].slice(0, k).join('').trim().replace(/[:=]$/, '').trim(); if (h) rows.forEach((r, i) => { r[j] = T[i].slice(k).join('').trim().replace(/^[:=]\s*/, ''); });
+      return h; });
+    return { head, rows };
+  }
+  /* 한글 파일을 읽을 때: 표 줄은 '| 중성 | 염기성'처럼 읽혀요 → 표 선지로 */
+  function readTable(q) {
+    const cells = c => splitCells(c.replace(/\n[\s\S]*$/, '')).filter(Boolean), ch = q.choices || []; if (ch.length < 3 || !ch.every(c => /^\|/.test(c))) return q;
+    const rows = ch.map(cells), n = rows[0].length; if (n < 2 || rows.some(r => r.length !== n)) return q;
+    const L = q.stem.split('\n'), h = splitCells(L[L.length - 1] || '').filter(Boolean), isHead = L.length > 1 && /\|/.test(L[L.length - 1]) && h.length >= n && h.length % n === 0;
+    return { ...q, stem: (isHead ? L.slice(0, -1) : L).join('\n').trim(), choices: rows.map(joinCells), choice_table: { head: isHead ? h.slice(0, n) : Array(n).fill(''), line: h.length <= n } };
+  }
   // 문제 하나 → 문단들. opts: {num, code, withAnswer, figKey:(n)=>run|null}
   function questionParas(q, opts = {}) {
     const fk = opts.figKey || (() => null), out = [];
@@ -252,8 +329,9 @@ const Hwpx = (() => {
       const onlyImg = runs.length && runs.every(r => r.img != null || (r.t != null && !r.t.trim()));
       out.push(onlyImg ? { align: 'CENTER', runs: runs.filter(r => r.img != null) } : { runs });
     });
-    const ch = (q.choices || []).filter(c => String(c).trim() !== '');
-    if (ch.length) {
+    const ch = (q.choices || []).filter(c => String(c).trim() !== ''), T = choiceTable(q);
+    if (T) out.push({ align: T.line ? 'CENTER' : undefined, choiceTab: { T, runs: c => lineRuns(c, fk) } });
+    else if (ch.length) {
       // 짧으면 ①②③ / ④⑤ 처럼 칸을 맞춰(표), 길면 한 줄에 하나씩 내어쓰기
       const per = choicePer(ch, opts.colChars || 40);
       if (per > 1) out.push({ choiceGrid: { per, items: ch.map((c, i) => [{ t: CIRC[i] + ' ' }, ...lineRuns(String(c), fk)]) } });
@@ -317,7 +395,7 @@ const Hwpx = (() => {
   function splitChoices(all) {
     const parts = all.split(/(?=[①②③④⑤])/), choices = [];
     for (const p of parts.slice(1)) choices.push(p.replace(/^[①②③④⑤]\s*/, '').trim());
-    return { stem: parts[0].trim(), choices };
+    return readTable({ stem: parts[0].trim(), choices });
   }
   const WM = /족보닷컴|zocbo\.com|무단\s*으로\s*(배포|복제)|재판매\s*시\s*법적|무단\s*(배포|복제|전재)\s*금지/i;
   const wm = { hit: false };
@@ -372,9 +450,9 @@ const Hwpx = (() => {
       const parts = all.split(/(?=[①②③④⑤])/);
       const stem = parts[0].trim();
       for (const p of parts.slice(1)) choices.push(p.replace(/^[①②③④⑤]\s*/, '').trim());
-      return { num: q.num, stem, choices };
+      return readTable({ num: q.num, stem, choices });
     });
   }
-  return { build, zip, unzip, questionParas, lineRuns, read, splitQuestions, bogiSplit, MM };
+  return { build, zip, unzip, questionParas, lineRuns, read, splitQuestions, bogiSplit, splitCells, joinCells, choiceTable, tabLayout, guessTable, MM };
 })();
 if (typeof module !== 'undefined') module.exports = Hwpx;

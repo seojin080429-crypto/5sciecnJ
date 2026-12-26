@@ -103,6 +103,8 @@ ${EQ_RULES}
 figures 에 각 그림의 위치(bbox: img1 기준 0~1000 비율 좌표 [왼쪽, 위, 오른쪽, 아래])와 짧은 설명을 넣어.
 [<보기>] <보기> 상자는 "<보기>" 한 줄 뒤에 ㄱ. ㄴ. ㄷ. 줄을 그대로 써.
 [보기 선택지] ①~⑤ 선택지는 choices 배열에 번호 없이 넣어. 서술형·단답형이면 choices 는 [] 이고 kind 는 "sa".
+[표로 된 선지] ①~⑤ 가 표이거나, 위에 열 제목(㉠ ㉡, (가) (나), A B C 등)이 있고 아래에 칸을 맞춰 늘어놓은 선지면 빗금·쉼표로 이어 쓰지 말고 표로 옮겨. 그림으로 두지도, 제목을 본문에 쓰지도 마.
+ choice_table 에 {"head":["열 제목", ...],"line":칸 테두리가 있으면 true, 제목 밑줄만 있으면 false} 를 넣고, choices 는 한 줄의 칸을 " | " 로 나눠 써. 예: 제목이 ㉠, ㉡ 이면 head ["㉠","㉡"], choices ["증가 | 감소", ...]. 제목은 choices 에 다시 쓰지 마. 표 선지가 아니면 choice_table 은 null.
 [○× 소문항] "(1) … ( ) (2) … ( )"처럼 ○/×로 표시하는 소문항 묶음은 한 문제야. 소문항은 본문에 한 줄씩 그대로 쓰고(괄호 ( ) 는 빈칸으로), choices 는 [], kind 는 "ox", ox 에 소문항 순서대로 "O" 또는 "X"를 넣어(정답을 알 때만).
 ${hint?.section ? `[문제집 소제목] 이 문제는 '${hint.section}' 부분에 있어. 단원을 고를 때 참고해.` : ''}
 
@@ -110,7 +112,7 @@ ${hint?.section ? `[문제집 소제목] 이 문제는 '${hint.section}' 부분�
 ${units && units.length ? `이 과목 단원 목록(이 중에서만 골라): ${units.join(' / ')}` : ''}
 
 아래 JSON 하나만 답해. 다른 말은 쓰지 마.
-{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"unit_reason":"그 단원을 고른 이유 한 줄","difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
+{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"choice_table":null,"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"unit_reason":"그 단원을 고른 이유 한 줄","difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
 difficulty 는 1(쉬움)~5(어려움).${wb ? ' 번호 옆에 하·중·상 표시가 있으면 하=2, 중=3, 상=4.' : ''}
 ${SCOPE}${rulesText('typing')}`;
 }
@@ -124,14 +126,16 @@ async function aiRulesLoad(force) {
   return AI_RULES || [];
 }
 const rulesText = scope => { const L = (AI_RULES || []).filter(r => r.scope === scope || r.scope === 'all').map(r => '- ' + String(r.rule).replace(/\s+/g, ' ').trim()); return L.length ? `\n[선생님이 알려 준 규칙 — 이전에 AI가 잘못 판단해서 사람이 고쳐 준 것이야. 꼭 지켜]\n${L.join('\n')}\n` : ''; };
+const choiceJson = t => ({ choices: t.choices, ...(t.choice_table ? { choice_table: t.choice_table } : {}) });   // 표 선지면 열 제목도 같이 보내요
 function reviewPrompt(typed) {
-  const t = { stem: typed.stem, choices: typed.choices, answer: typed.answer, explain: typed.explain };
+  const t = { stem: typed.stem, ...choiceJson(typed), answer: typed.answer, explain: typed.explain };
   return `너는 시험 문제 타이핑 검수 담당이야. img1.png 는 원본 문제${typed._hasSol ? ', img2.png 는 원본 해설' : ''}이고, 아래 JSON 은 다른 AI가 옮겨 친 결과야.
 원본과 한 글자씩 비교해서 '옮겨 칠 때 틀린 곳'만 찾아. (빠진 글자·바뀐 숫자·틀린 수식·첨자·단위·화학식, 선택지 순서, 정답)
 본문·선택지·해설은 원본에 적힌 대로면 내용이 맞는지 따지지 마(원본과 다르게 친 것만 지적).
 정답은 ${typed._hasSol ? '원본 해설(img2)에 있는 정답과 같은지 보고' : '직접 풀어 보고'}, 다를 때만 answer 로 지적해. 정답은 번호 숫자로 써(③ 대신 3, 복수 정답 2|4).
 ${SCOPE}
 수식은 $ $ 안 한글 수식 문법이야(분수 {a} over {b}, 첨자 ^{ } _{ }, rm 은 바로 선 글자). 문법 자체가 틀려도 알려 줘.
+choice_table 이 있으면 표로 된 선지야: head 는 열 제목, choices 의 " | " 는 칸 구분이야. 칸 구분 기호와 표 모양은 지적하지 말고 칸 안의 글과 순서만 비교해.
 [[그림N]] 자리는 그림이라 비교하지 마. 띄어쓰기·줄바꿈 차이는 무시해.
 문항 번호와 공통 지문 표시([036~037], [3~4] 같은 묶음 번호)는 타이핑에서 일부러 빼(공통 지문은 문항마다 따로 붙여). 이런 번호가 없거나 다르다고 지적하지 마.
 ${rulesText('review')}
@@ -148,6 +152,7 @@ function variantPrompt(q, { subject, units, how }) {
 - 같은 개념·같은 난이도·같은 형식(객관식이면 5지선다)으로, 숫자·물질·상황·보기 내용을 바꿔서 원본과 다른 문제로.
 - 정답이 하나로 딱 정해지게 하고, 풀이(해설)를 꼭 써.
 - 원본 그림([[그림N]])을 그대로 쓸 수 있으면 같은 표시를 쓰고, 그림 내용을 바꿔야 하면 그림 표시를 빼고 글이나 표 설명으로 바꿔.
+- 원본에 choice_table 이 있으면 선지가 표야(head = 열 제목, choices 의 " | " = 칸 구분). 변형도 같은 모양으로 choice_table 을 넣어.
 - 출판사·학교 이름은 쓰지 마.
 - ${SCOPE.replace(/^\[풀이 기준\] /, '')}
 ${how ? `- 선생님 요청: ${how}` : ''}
@@ -156,10 +161,10 @@ ${EQ_RULES}
 
 과목: ${subject || ''}${units && units.length ? `\n단원: ${units.join(', ')}` : ''}
 원본 문제(JSON):
-${JSON.stringify({ stem: t.stem, choices: t.choices, answer: t.answer || q.answer, explain: t.explain }, null, 1)}
+${JSON.stringify({ stem: t.stem, ...choiceJson(t), answer: t.answer || q.answer, explain: t.explain }, null, 1)}
 
 아래 JSON 하나만 답해.
-{"stem":"…","choices":["…","…","…","…","…"],"kind":"mc","answer":"3","explain":"풀이","feature":"무엇을 바꿨는지 한 줄","difficulty":3}`;
+{"stem":"…","choices":["…","…","…","…","…"],"choice_table":null,"kind":"mc","answer":"3","explain":"풀이","feature":"무엇을 바꿨는지 한 줄","difficulty":3}`;
 }
 
 /* 그림 다시 그리기: AI 프로그램(CLI)이 그림을 보고 SVG 코드로 다시 그려요 → 앱이 PNG로 바꿔 한글 파일에 넣어요. */
@@ -254,7 +259,7 @@ function solvePrompt(typed) {
   return `너는 한국 고등학교 과학 선생님이야. img1.png 는 시험 문제야(아래 JSON은 그 문제를 옮겨 친 글). 직접 풀어서 정답을 골라.
 ${SCOPE}
 문제(JSON):
-${JSON.stringify({ stem: typed.stem, choices: typed.choices }, null, 1)}
+${JSON.stringify({ stem: typed.stem, ...choiceJson(typed) }, null, 1)}
 아래 JSON 하나만 답해. 정답은 번호 숫자(복수 정답 2|4), 서술형이면 답 글.
 {"answer":"3","why":"풀이 핵심 2~3문장(교과서 개념으로)"}`;
 }
@@ -263,7 +268,7 @@ function debatePrompt(typed, me, others) {
   return `너는 한국 고등학교 과학 선생님이야. img1.png 는 시험 문제야(아래 JSON은 그 문제를 옮겨 친 글).
 ${SCOPE}
 문제(JSON):
-${JSON.stringify({ stem: typed.stem, choices: typed.choices }, null, 1)}
+${JSON.stringify({ stem: typed.stem, ...choiceJson(typed) }, null, 1)}
 네가 앞서 낸 답: ${me.answer} (풀이: ${me.why || '없음'})
 다른 선생님들의 답과 풀이:
 ${others.map(o => `- 답 ${o.answer}: ${o.why || '풀이 없음'}`).join('\n')}
@@ -385,6 +390,16 @@ function cleanTyped(j, extra = {}) {
     answer: normAns(j.answer), explain: String(j.explain || '').trim(), figs: [], ...extra,
   };
   if (t.choices.every(c => !c)) t.choices = [];
+  // 표로 된 선지: 칸이 둘 이상이고 줄마다 칸 수가 맞을 때만 표로 받아요
+  const ct = j.choice_table;
+  if (ct && typeof ct === 'object' && t.choices.length) {
+    const rows = t.choices.map(Hwpx.splitCells), n = rows[0].length;
+    if (n >= 2 && n <= 6 && rows.every(r => r.length === n)) {
+      const head = (Array.isArray(ct.head) ? ct.head : []).map(x => String(x ?? '').trim());
+      if (head.length === n + 1 && !head[0]) head.shift();   // 번호 칸까지 제목으로 넣은 답
+      t.choices = rows.map(Hwpx.joinCells); t.choice_table = { head: Array.from({ length: n }, (_, k) => head[k] || ''), line: ct.line !== false };
+    }
+  }
   return t;
 }
 
@@ -410,7 +425,7 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, wb = false, blue = f
   const t = cleanTyped(j, { typist, _hasSol: !!sCanvas });
   // ○× 소문항: 정답을 (1)× (2)○ … 로 모아요
   const ox = (Array.isArray(j.ox) ? j.ox : []).map(v => /^\s*(o|○|참|true)\s*$/i.test(String(v)) ? '○' : /^\s*(x|×|✕|거짓|false)\s*$/i.test(String(v)) ? '×' : '');
-  if (j.kind === 'ox' || ox.some(Boolean)) { t.choices = []; t.ox = ox; if (ox.some(Boolean)) t.answer = ox.map((v, i) => `(${i + 1})${v || '?'}`).join(' '); }
+  if (j.kind === 'ox' || ox.some(Boolean)) { t.choices = []; delete t.choice_table; t.ox = ox; if (ox.some(Boolean)) t.answer = ox.map((v, i) => `(${i + 1})${v || '?'}`).join(' '); }
   if (hint?.section) t.section = String(hint.section).slice(0, 80);
   t.unit_ai = (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)); t.unit_reason = String(j.unit_reason || '').slice(0, 200);
   const figs = Array.isArray(j.figures) ? j.figures.slice(0, 8) : [];

@@ -49,7 +49,7 @@ async function dupScanAll(onStep = () => {}) {
 const dupTag = q => q && q.dup?.length && !q.dup_ok ? `<span class="tag red" title="이미 있는 문제와 거의 같아요: ${esc(q.dup.map(d => `${d.code} ${d.sim}%`).join(', '))}">중복 의심</span>` : '';
 
 async function saveQuestion(row, { done = false, id = null } = {}) {
-  if (row.typed) row.body_text = [row.typed.stem, ...(row.typed.choices || [])].join(' ').replace(/\[\[그림\d+\]\]/g, ' ').replace(/\s+/g, ' ').slice(0, 4000);
+  if (row.typed) row.body_text = [row.typed.stem, ...(row.typed.choice_table?.head || []), ...(row.typed.choices || [])].join(' ').replace(/\[\[그림\d+\]\]/g, ' ').replace(/\s+/g, ' ').slice(0, 4000);
   if (hasDataImg(row)) {   // 그림은 Drive에만, DB엔 주소만
     const cur = id ? (await sb.from('bank_questions').select('code, subject').eq('id', id).single()).data : null;
     await offloadRow(row, { code: cur?.code, subject: cur?.subject });
@@ -653,7 +653,7 @@ VIEWS.q = async (main, [id]) => {
       <div><form class="card ed" id="ed" novalidate style="padding:16px">
         <h3>타이핑 <small class="dim cap">수식은 $ $ 사이 한글 수식 · 그림은 [[그림1]]</small></h3>
         <label class="f">본문<textarea name="stem" rows="9">${esc(t.stem)}</textarea></label>
-        <div id="chs"></div><div class="bar" style="margin-top:6px"><button type="button" class="btn sm" id="addch">보기 더하기</button><button type="button" class="btn sm" id="noch">서술형(보기 없음)</button></div>
+        <div id="chs"></div><div class="bar" style="margin-top:6px"><button type="button" class="btn sm" id="addch">보기 더하기</button><button type="button" class="btn sm" id="noch">서술형(보기 없음)</button><span id="ctbar" class="bar"></span></div>
         <div class="grid g2" style="gap:10px;margin-top:10px"><label class="f">정답 <small class="faint">복수 정답 2|4</small><input name="answer" value="${esc(t.answer || q.answer || '')}"></label>
           <label class="f">난이도<select name="difficulty"><option value="">안 정함</option>${[1, 2, 3, 4, 5].map(d => `<option value="${d}"${q.difficulty === d ? ' selected' : ''}>${DIFF[d]}</option>`).join('')}</select></label></div>
         <label class="f" style="margin-top:10px">해설<textarea name="explain" rows="5">${esc(t.explain || '')}</textarea></label>
@@ -675,12 +675,40 @@ VIEWS.q = async (main, [id]) => {
         <div class="bar" style="margin-top:16px"><button class="btn solid" id="done">${q.status === 'draft' ? '확인 끝 · 한글 파일 만들기' : '저장 · 한글 파일 다시 만들기'}</button><button type="button" class="btn" id="keep">고친 것만 저장</button><span class="sp"></span><span class="cap dim">${q.updated_at ? '마지막 저장 ' + fmtDate(q.updated_at) : ''}</span></div>
         <p class="msg" id="msg"></p></form></div></div></div>`;
   const ed = $('#ed'), msg = $('#msg');
-  const drawCh = () => { $('#chs').innerHTML = t.choices.map((c, i) => `<div class="row"><span>${CIRC[i] || i + 1}</span><div><input data-ch="${i}" value="${esc(c)}" style="width:100%"></div></div>`).join(''); $$('#chs input[data-ch]').forEach(rendWrap); };
+  /* 보기: 글(한 줄에 하나) 또는 표(열 제목 + 칸). 표일 때도 저장은 '칸 | 칸' 글이라 다른 화면은 그대로 읽어요 (정서진 12-26) */
+  const drawCh = () => {
+    const T = t.choice_table && t.choices.length ? { head: t.choice_table.head || [], rows: t.choices.map(Hwpx.splitCells) } : null;
+    if (T) {
+      const n = Math.max(2, T.head.length, ...T.rows.map(r => r.length)), cols = a => Array.from({ length: n }, (_, c) => a[c] || '');
+      const inp = (r, c, v) => `<div><input data-r="${r}" data-c="${c}" value="${esc(v)}" data-ph="${r < 0 ? '열 제목' : '빈칸'}" style="width:100%"></div>`;
+      $('#chs').innerHTML = `<div class="cht" style="grid-template-columns:28px repeat(${n}, minmax(0, 1fr))"><span></span>${cols(T.head).map((v, c) => inp(-1, c, v)).join('')}${T.rows.map((r, i) => `<span>${CIRC[i] || i + 1}</span>${cols(r).map((v, c) => inp(i, c, v)).join('')}`).join('')}</div>`;
+      $('#ctbar').innerHTML = `<button type="button" class="btn sm" data-ct="add"${n < 6 ? '' : ' disabled'}>열 더하기</button><button type="button" class="btn sm" data-ct="cut"${n > 2 ? '' : ' disabled'}>끝 열 빼기</button><button type="button" class="btn sm" data-ct="line">${t.choice_table.line === false ? '테두리 넣기' : '테두리 빼기'}</button><button type="button" class="btn sm" data-ct="off">글로 바꾸기</button>`;
+    } else {
+      $('#chs').innerHTML = t.choices.map((c, i) => `<div class="row"><span>${CIRC[i] || i + 1}</span><div><input data-ch="${i}" value="${esc(c)}" style="width:100%"></div></div>`).join('');
+      $('#ctbar').innerHTML = t.choices.length > 1 ? '<button type="button" class="btn sm" data-ct="on" title="원본의 보기가 표이면 눌러요">표로 바꾸기</button>' : '';
+    }
+    $$('#chs input').forEach(rendWrap); };
+  const ctRead = () => { const R = []; $$('#chs input[data-r]').forEach(x => { const r = +x.dataset.r + 1; (R[r] = R[r] || [])[+x.dataset.c] = x.value; }); t.choice_table.head = R[0].map(x => x.trim()); t.choices = R.slice(1).map(Hwpx.joinCells); };
+  $('#ctbar').addEventListener('click', e => { const b = e.target.closest('[data-ct]'); if (!b) return; const a = b.dataset.ct;
+    if (a === 'on') {
+      const g = Hwpx.guessTable(t.choices) || { head: ['', ''], rows: t.choices.map(c => [c, '']) };
+      t.choice_table = { head: g.head, line: true }; t.choices = g.rows.map(Hwpx.joinCells);
+      // 본문 끝줄에 열 제목을 이어 써 둔 것(예: 'HCl / NH3')이면 제목으로 옮겨요
+      const L = ed.stem.value.trimEnd().split('\n'), h = Hwpx.splitCells(L[L.length - 1].replace(/\s\/\s/g, ' | '));
+      if (!g.head.some(Boolean) && L.length > 1 && h.length === g.head.length && h.every(Boolean)) { t.choice_table.head = h; ed.stem.value = L.slice(0, -1).join('\n'); ed.stem._rend?.(); }
+    } else if (a === 'off') { const T = Hwpx.choiceTable(t); if (T) t.choices = T.rows.map(r => r.map((c, j) => [T.head[j], c].filter(Boolean).join(' ')).join(', ')); delete t.choice_table; }
+    else if (a === 'line') t.choice_table.line = t.choice_table.line === false;
+    else {
+      const T = Hwpx.choiceTable(t), n = (T ? T.head.length : 2) + (a === 'add' ? 1 : -1); if (n < 2 || n > 6) return;
+      const fit = r => Array.from({ length: n }, (_, j) => r[j] || '');
+      t.choice_table.head = fit(t.choice_table.head || []); t.choices = t.choices.map(c => Hwpx.joinCells(fit(Hwpx.splitCells(c))));
+    }
+    drawCh(); drawLeft(); });
   drawCh(); rendWrap(ed.stem); rendWrap(ed.explain);
   const rerend = () => { ed.stem._rend?.(); ed.explain._rend?.(); };
-  $('#chs').addEventListener('input', e => { if (e.target.dataset.ch != null) t.choices[+e.target.dataset.ch] = e.target.value; });
-  $('#addch').onclick = () => { if (t.choices.length < 7) { t.choices.push(''); drawCh(); } };
-  $('#noch').onclick = () => { t.choices = []; drawCh(); };
+  $('#chs').addEventListener('input', e => { if (e.target.dataset.ch != null) t.choices[+e.target.dataset.ch] = e.target.value; else if (e.target.dataset.r != null) ctRead(); });
+  $('#addch').onclick = () => { if (t.choices.length < 7) { t.choices.push(t.choice_table ? Hwpx.joinCells((t.choice_table.head || ['', '']).map(() => '')) : ''); drawCh(); } };
+  $('#noch').onclick = () => { t.choices = []; delete t.choice_table; drawCh(); };
   const drawUnits = () => { const ai = t.unit_ai || [], same = ai.length && ai.length === units.length && ai.every(u => units.includes(u));
     $('#units').innerHTML = units.map(u => `<span class="tag">${esc(unitLabel(ed.subject.value, u))}</span>`).join('') + (same ? ` <small class="dim">AI가 고른 단원${t.unit_reason ? ' · ' + esc(t.unit_reason) : ''}</small>` : '') + `<button type="button" class="btn sm" id="pu">단원 고르기</button>`; $('#pu').onclick = async () => { const l = await pickUnits(ed.subject.value, units); if (l) { units = l; drawUnits(); } }; };
   drawUnits();
@@ -805,7 +833,7 @@ async function readHwpFiles(files, say) {
         // 그림 번호를 문제마다 1부터 다시 매겨요
         const used = []; const stem = s.stem.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${used.length}]]`; });
         let k = used.length; const choices = s.choices.map(c => c.replace(/\[\[그림(\d+)\]\]/g, (_, n) => { used.push(+n); return `[[그림${++k}]]`; }));
-        found.push({ file: f.name, head: doc.lines.slice(0, 2).join(' ').slice(0, 200), num: s.num, wm: doc.watermark, typed: { stem, choices, answer: s.answer || '', explain: s.explain || '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
+        found.push({ file: f.name, head: doc.lines.slice(0, 2).join(' ').slice(0, 200), num: s.num, wm: doc.watermark, typed: { stem, choices, ...(s.choice_table ? { choice_table: s.choice_table } : {}), answer: s.answer || '', explain: s.explain || '', figs: used.map(n => figs[n - 1]).filter(Boolean) }, on: true });
       }
     } catch (e) { found.push({ file: f.name, error: e.message || String(e) }); }
   }

@@ -134,6 +134,16 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .qv .fig.miss { padding: 8px 12px; font-size: var(--qb-text-caption); color: var(--qb-color-ink-muted); }
 .qv ol.ch { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 2px 22px; }
 .qv ol.ch.col { flex-direction: column; }
+.qv table.chtab { margin: 8px 0 4px; border-collapse: separate; border-spacing: 0; line-height: 1.5; max-width: 100%; }
+.qv table.chtab th, .qv table.chtab td { padding: 2px 11px; text-align: center; font-weight: 400; vertical-align: middle; }
+.qv table.chtab th { padding-bottom: 5px; }
+.qv table.chtab th span { display: inline-block; border-bottom: 1px solid currentColor; padding: 0 3px; }
+.qv table.chtab td.n { padding: 2px 4px 2px 0; text-align: left; white-space: nowrap; }
+.qv table.chtab td + td.n, .qv table.chtab th + td.n { padding-left: 26px; }
+.qv table.chtab.line { margin-left: auto; margin-right: auto; border-collapse: collapse; }
+.qv table.chtab.line th, .qv table.chtab.line td, .qv table.chtab.line td.n { border: 1px solid var(--qb-color-ink-muted, #888); padding: 4px 14px; text-align: center; }
+.qv table.chtab.line tr.h th, .qv table.chtab.line tr.h td { background: var(--qb-color-hairline, #eee); }
+.qv table.chtab.line th span { border: 0; padding: 0; }
 .qv .box { border: 1px solid var(--qb-color-ink-faint); padding: 6px 10px; border-radius: var(--qb-radius-xs); margin: 4px 0; }
 
 /* 문제 확인 화면 (원본 | 타이핑) */
@@ -146,6 +156,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--q
 .flag b { font-weight: 600; }
 .ed textarea { width: 100%; font-family: var(--qb-font); }
 .ed .row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; align-items: center; margin-top: 6px; }
+.ed .cht { display: grid; gap: 6px; align-items: center; margin-top: 6px; }
+.ed .cht > span { text-align: center; color: var(--qb-color-ink-muted); }
+.ed .cht .rend { min-height: 36px; padding: 6px 10px; }
 .ed .row span { text-align: center; color: var(--qb-color-ink-muted); }
 .figs { display: flex; gap: var(--qb-space-sm); flex-wrap: wrap; }
 .figc { border: 1px solid var(--qb-color-hairline); border-radius: var(--qb-radius-md); padding: var(--qb-space-xs); width: 260px; }

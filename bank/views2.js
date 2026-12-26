@@ -177,9 +177,10 @@ function variantCheckPrompt(t) {
   return `너는 고등학교 과학 선생님이야. 아래는 AI가 만든 새 문제야. 직접 풀어 보고 문제·정답·해설이 맞는지 검사해.
 - 정답이 하나로 정해지는지, 숫자·단위·화학식이 맞는지, 보기 중 정답이 아닌 것이 정말 틀렸는지, 해설이 맞는지.
 - 수식은 $ $ 안 한글 수식 문법(분수 {a} over {b}, 첨자 ^{ } _{ }, rm 바로 선 글자)이야.
+- choice_table 이 있으면 선지가 표야(head = 열 제목, choices 의 " | " = 칸 구분).
 ${SCOPE}
 문제(JSON):
-${JSON.stringify({ stem: t.stem, choices: t.choices, answer: t.answer, explain: t.explain }, null, 1)}
+${JSON.stringify({ stem: t.stem, ...choiceJson(t), answer: t.answer, explain: t.explain }, null, 1)}
 아래 JSON 하나만 답해. 문제없으면 issues 는 [].
 {"my_answer":"내가 푼 정답","issues":[{"where":"stem|choice1~choice5|answer|explain","wrong":"문제 있는 부분","right":"고친 글","why":"이유"}]}`;
 }
@@ -465,7 +466,7 @@ VIEWS.book = async main => {
         ids = L.filter(q => q.code && q.code.startsWith(pre + '-') && q.code >= a && q.code <= b + '~').sort((x, y) => x.code.localeCompare(y.code)).map(q => q.id); } }
     if (!ids.length) { bm.className = 'msg bad'; return bm.textContent = '맞는 문제가 없어요.'; }
     const r = await sb.from('bank_questions').select('*').in('id', ids); const byId = new Map((r.data || []).map(q => [q.id, q])); const qs = ids.map(id => byId.get(id)).filter(Boolean);
-    const md = qs.map((q, i) => `## ${i + 1}. [${q.code}] ${CAT[q.category]} · ${q.subject || ''} · ${(q.units || []).join(', ')}${q.difficulty ? ` · 난이도 ${q.difficulty}` : ''}\n${q.typed ? q.typed.stem + (q.typed.choices?.length ? '\n' + q.typed.choices.map((c, k) => `${CIRC[k]} ${c}`).join('\n') : '') : '(타이핑 없음: 한글 파일의 그림 참고)'}\n정답: ${q.answer || ''}${q.typed?.explain ? `\n해설: ${q.typed.explain}` : ''}`).join('\n\n');
+    const md = qs.map((q, i) => `## ${i + 1}. [${q.code}] ${CAT[q.category]} · ${q.subject || ''} · ${(q.units || []).join(', ')}${q.difficulty ? ` · 난이도 ${q.difficulty}` : ''}\n${q.typed ? q.typed.stem + (q.typed.choices?.length ? '\n' + (q.typed.choice_table?.head?.some(Boolean) ? '| ' + q.typed.choice_table.head.join(' | ') + '\n' : '') + q.typed.choices.map((c, k) => `${CIRC[k]} ${c}`).join('\n') : '') : '(타이핑 없음: 한글 파일의 그림 참고)'}\n정답: ${q.answer || ''}${q.typed?.explain ? `\n해설: ${q.typed.explain}` : ''}`).join('\n\n');
     const intro = `# 5CIENCE 문제은행 · 교재 작업용 ${qs.length}문제\n수식은 $ $ 안 한글(HWP) 수식 문법, [[그림N]]은 함께 준 한글 파일의 그림이에요. 사설 문제는 학원 안 교재에만 쓰고, 밖으로 나가는 교재엔 변형·자체 문제만 써 주세요.\n\n`;
     $('#bo').innerHTML = `<div class="card"><div class="bar"><b>${qs.length}문제</b>${qs.some(q => q.category === 'private') ? '<span class="tag private">사설 포함</span>' : ''}<span class="sp"></span><button class="btn" id="cp">AI에게 줄 글 복사</button><button class="btn" id="smd">글 파일(.md) 저장</button><button class="btn solid" id="shw">한글 파일 저장</button></div><textarea rows="16" style="width:100%;margin-top:10px" class="code" readonly>${esc(intro + md)}</textarea></div>`;
     $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(intro + md); toast('복사했어요.'); } catch { toast('복사하지 못했어요. 글 상자에서 직접 복사해 주세요.'); } };
