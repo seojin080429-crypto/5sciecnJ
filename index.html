@@ -300,6 +300,7 @@ span.chip{cursor:default}
 .ppt-bar{position:relative;display:block;height:10px;border-radius:var(--pill);background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
 .ppt-bar i{position:absolute;top:0;bottom:0;background:var(--accent)}
 .ppt-bar.lib i{background:var(--ink-3)}
+.ppt-rv{display:flex;flex-wrap:wrap;gap:6px}
 .ppt-note{margin:0;font-size:13px;color:var(--ink-2)}
 .ppt-sum{display:grid;gap:6px;margin:0 0 18px;padding:14px 16px;border-radius:var(--r-md);background:var(--sunken);font-size:15px}
 .ppt-sum p{margin:0}
@@ -317,8 +318,32 @@ span.chip{cursor:default}
 .ppt-u .pill.wait{background:rgba(208,106,0,.1);color:#b85c00}
 :root[data-theme=dark] .ppt-u .pill.wait{background:rgba(255,170,80,.14);color:#ffb866}
 .ppt-u .pill.no{background:transparent;box-shadow:inset 0 0 0 1px var(--hair);font-weight:400}
+.ppt-u.w{grid-template-columns:52px minmax(0,1fr) 116px 272px 220px}
+@media (max-width:1180px){.ppt-u.w{grid-template-columns:52px minmax(0,1fr) 220px}.ppt-u.w .pg{grid-column:3;text-align:right}.ppt-u.w .st{grid-column:2}.ppt-u.w.hd{display:none}}
+.ppt-u .ac{flex-wrap:wrap}
 .ppt-u.hd{padding:0 0 8px;font-size:13px;color:var(--ink-3)}
-@media (max-width:760px){.ppt-tiles{grid-template-columns:1fr}.ppt-u.hd{display:none}.ppt-u{grid-template-columns:44px minmax(0,1fr)}.ppt-u .pg,.ppt-u .st,.ppt-u .ac{grid-column:2}.ppt-u .ac{justify-content:flex-start}}
+@media (max-width:760px){.ppt-tiles{grid-template-columns:1fr}.ppt-u.hd{display:none}.ppt-u,.ppt-u.w{grid-template-columns:44px minmax(0,1fr)}.ppt-u.w .pg{text-align:left}.ppt-u .pg,.ppt-u .st,.ppt-u .ac{grid-column:2}.ppt-u .ac{justify-content:flex-start}}
+
+/* ---------- 쌤 확인 표시 (material_reviews) ---------- */
+.pill.rv-need{background:var(--accent);color:var(--on-accent);font-weight:600;border-color:transparent}
+.pill.rv-again{color:var(--link);font-weight:600;border-color:var(--link)}
+.pill.rv-fix{background:rgba(208,106,0,.1);color:#b85c00;font-weight:600;border-color:transparent}
+:root[data-theme=dark] .pill.rv-fix{background:rgba(255,170,80,.14);color:#ffb866}
+.pill.rv-ok{background:rgba(31,122,58,.1);color:var(--ok);border-color:transparent}
+:root[data-theme=dark] .pill.rv-ok{background:rgba(95,211,138,.12)}
+.card.rv{border-color:var(--primary-focus)}
+.rv-l{list-style:none;margin:0;padding:0}
+.rv-u{display:grid;grid-template-columns:minmax(0,1fr) 116px 290px;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line);font-size:15px}
+.rv-u:first-child{border-top:0}
+.rv-u .nm{font-weight:600;overflow-wrap:anywhere}
+.rv-u .nm small{margin-right:8px;font-size:13px;font-weight:400;color:var(--ink-2)}
+.rv-n{margin:3px 0 0;font-size:14px;font-weight:400;color:var(--ink-2);white-space:pre-line;overflow-wrap:anywhere}
+.rv-u .ac{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.rv-more{display:flex;justify-content:center;padding-top:12px;border-top:1px solid var(--line)}
+.rv-home{display:flex;align-items:center;gap:12px 18px;flex-wrap:wrap;margin-bottom:18px}
+.rv-home>div{flex:1 1 240px;min-width:0}.rv-home h2{margin:0}.rv-home p{margin:4px 0 0}
+.rv-u .btn.sm.solid,.rv-home .btn.sm.solid{padding:6px 12px;font-size:12.5px}
+@media (max-width:900px){.rv-u{grid-template-columns:minmax(0,1fr)}.rv-u .ac{justify-content:flex-start}}
 
 /* ---------- 학생 명부 · 시험지 · 성적 ---------- */
 .dim{color:var(--ink-3)}
@@ -1429,16 +1454,17 @@ function dialog({ title, text = '', input = null, ok = '확인', danger = false 
   return new Promise(res => {
     const v = document.createElement('div'); v.className = 'modal-veil';
     v.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
-      ${input ? `<label class="f">${esc(input.label)}<input name="v" type="${input.type || 'text'}" value="${esc(input.value || '')}" autocomplete="off"></label>` : ''}
+      ${input?.type === 'textarea' ? `<label class="f">${esc(input.label)}<textarea name="v" rows="3" maxlength="${input.max || 500}" placeholder="${esc(input.placeholder || '')}"${input.required ? ' required' : ''}>${esc(input.value || '')}</textarea></label>`
+        : input ? `<label class="f">${esc(input.label)}<input name="v" type="${input.type || 'text'}" value="${esc(input.value || '')}" autocomplete="off"></label>` : ''}
       <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>취소</button><button class="btn ${danger ? 'danger' : 'solid'}">${esc(ok)}</button></div></form>`;
     const close = val => { v.remove(); document.removeEventListener('keydown', onKey); res(val); };
     const onKey = e => { if (e.key === 'Escape') close(null); };
     v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
-    v.querySelector('form').addEventListener('submit', e => { e.preventDefault(); close(input ? e.target.v.value : true); });
+    v.querySelector('form').addEventListener('submit', e => { e.preventDefault(); close(input ? e.target.elements.v.value : true); });
     document.addEventListener('keydown', onKey);
     window.addEventListener('hashchange', () => { if (v.isConnected) close(null); }, { once: true });
     document.body.appendChild(v);
-    const fi = v.querySelector('input'); if (fi) { fi.focus(); fi.select(); } else v.querySelector('button.solid,button.danger').focus();
+    const fi = v.querySelector('input,textarea'); if (fi) { fi.focus(); fi.select(); } else v.querySelector('button.solid,button.danger').focus();
   });
 }
 function chapHead(meta, en, title, lead, admin) {
@@ -1528,7 +1554,7 @@ function shell() {
   document.getElementById('memo-btn').onclick = () => memoToggle();
   document.getElementById('report-btn').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요. 앱을 다시 켜 주세요.');
   window.ProblemReport?.setup({ app: 'ops', sb, toast, version: async () => DESK ? await DESK.invoke('app_version') : 'web' });
-  issuesBadge();
+  issuesBadge(); rvLoad();
   Object.assign(MEMO, { open: false, list: null, cur: null, q: '', dirty: false, err: '' });
   document.getElementById('todo-btn').onclick = () => todoToggle();
   Object.assign(TODO, { open: false, list: null, err: '', tpls: null, st: null }); Object.assign(GT, { st: null, list: '', err: '', at: 0 });
@@ -1542,7 +1568,7 @@ function renderRail() {
   const groups = [];
   NAV.filter(n => n[4].includes(ME.role)).forEach(n => { let g = groups.find(x => x.name === n[1]); if (!g) groups.push(g = { name: n[1], items: [] }); g.items.push(n); });
   r.innerHTML = groups.map(g => `<div class="nav-g">${g.name ? `<p>${esc(g.name)}</p>` : ''}
-      ${g.items.map(n => `<a href="#${n[0]}"${n[0] === cur ? ' aria-current="page"' : ''}>${ico(n[3])}<span>${esc(n[2])}</span>${n[5] ? '' : '<span class="soon">준비 중</span>'}${n[0] === 'issues' && ISSUES_NEW ? `<span class="soon nav-new">${ISSUES_NEW}</span>` : ''}</a>`).join('')}</div>`).join('');
+      ${g.items.map(n => `<a href="#${n[0]}"${n[0] === cur ? ' aria-current="page"' : ''}>${ico(n[3])}<span>${esc(n[2])}</span>${n[5] ? '' : '<span class="soon">준비 중</span>'}${n[0] === 'issues' && ISSUES_NEW ? `<span class="soon nav-new">${ISSUES_NEW}</span>` : ''}${RV.n[n[0]] ? `<span class="soon nav-new" aria-label="${RV.lead ? '확인할 파일' : '쌤이 고칠 점을 남긴 파일'} ${RV.n[n[0]]}개">${RV.n[n[0]]}</span>` : ''}</a>`).join('')}</div>`).join('');
   r.querySelectorAll('a').forEach(a => a.addEventListener('click', () => toggleNav(false)));
 }
 function toggleNav(on) {
@@ -2148,9 +2174,10 @@ async function homeView(main) {
       ${mine.length ? `<div class="chips">${mine.map(m => `<span class="chip">${esc(m)}</span>`).join('')}</div>` : '<p class="empty">아직 배정된 반이 없어요. 선생님께 반 배정을 요청해 주세요.</p>'}</div>`;
   }
   const tiles = NAV.filter(n => n[0] !== 'home' && n[4].includes(ME.role)).map(n => `<a class="tile" href="#${n[0]}">${ico(n[3])}<b>${esc(n[2])}</b><span>${n[5] ? '바로 쓸 수 있어요' : '준비 중'}</span></a>`).join('');
-  body.innerHTML = '<div id="teacher-schedule"></div>' + kpi + '<div id="dash"></div>' + `<h2 class="sec-h" style="margin-top:28px">메뉴</h2><div class="tiles">${tiles}</div>`;
+  body.innerHTML = '<div id="rv-home"></div><div id="teacher-schedule"></div>' + kpi + '<div id="dash"></div>' + `<h2 class="sec-h" style="margin-top:28px">메뉴</h2><div class="tiles">${tiles}</div>`;
   teacherScheduleView(document.getElementById('teacher-schedule'));
   homeDashboard(document.getElementById('dash')).catch(() => {});
+  rvHome(document.getElementById('rv-home'));
 }
 
 
@@ -2284,11 +2311,12 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
   const linked = new Set(); if (ME.role === 'admin') { const lt = await sb.from('tests').select('material_id').not('material_id', 'is', null); if (!ok()) return; (lt.data || []).forEach(x => linked.add(x.material_id)); }
   const head = chapHead('수업 준비', '', '자료 목록', isT ? '등록한 자료를 종류·과목·단원·주차별로 보고 고치거나 지워요.' : '선생님이 등록한 자료를 종류·과목·단원·주차별로 찾아 내려받아요.');
   if (!keep) main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  let items; try { items = await matLoad(); } catch (e) { if (!ok()) return; if (keep) return toast('불러오지 못했어요: ' + e.message, 5000); main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
+  let items; try { [items] = await Promise.all([matLoad(), rvLoad()]); } catch (e) { if (!ok()) return; if (keep) return toast('불러오지 못했어요: ' + e.message, 5000); main.querySelector('.empty').textContent = '불러오지 못했어요: ' + e.message; return; }
   if (!ok()) return;
   const cats = [...new Set([...MAT_CATS, ...items.map(x => x.category)])].filter(c => items.some(x => x.category === c));
   main.innerHTML = head + `<div class="stack">
     ${isT ? `<div class="bar"><a class="btn solid" href="#files-new">${ico('up')}자료 등록</a><span class="help">${DESK ? 'Google Drive에서 여러 파일을 골라 한 번에 등록해요.' : '새 파일 등록은 데스크톱 앱에서 해요.'}</span></div>` : ''}
+    <div id="mat-rv" hidden></div>
     <section class="card"><h2 class="h2">자료 목록 <small id="mat-n"></small></h2>
       <div class="chips" id="mat-cat" role="radiogroup" aria-label="자료 종류">${['', ...cats].map(c => `<label class="chip"><input type="radio" name="mc" value="${esc(c)}"${c === '' ? ' checked' : ''}>${esc(c || '전체')} <small>${c ? items.filter(x => x.category === c).length : items.length}</small></label>`).join('')}</div>
       <div class="mat-tools" style="margin-top:12px"><input type="search" id="mat-q" placeholder="제목·메모 검색" aria-label="자료 검색"></div>
@@ -2341,9 +2369,18 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
       const d = driveInfo(x.url); if (!d) return '';
       const size = x.file_size == null ? '' : (Number(x.file_size) / 1048576).toFixed(2) + ' MB';
       const preview = d.kind === 'file' ? d.open.replace(/\/view(?=\?|$)/, '/preview') : d.open;
-      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? `<span class="pill">${esc(x.subject)}</span>` + (x.week ? `<span class="pill">${x.week}주차</span>` : '') : (x.category === MAT_ETC && x.subject === MAT_ETC ? '' : `<span class="pill">${esc(x.subject)}</span>`) + `${(x.category === MAT_ETC && x.subject === MAT_ETC ? [] : matUnits(x)).map(u => `<span class="pill">${esc(u)}</span>`).join('')}${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${akPill(x)}${bundleLine(x)}<div class="library-meta"><span></span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener"${pvEmbed(x.url) ? ' data-inapp' : ''}>미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${akBtns(x)}${isT ? '<button class="btn sm" data-a="bundle">묶기</button><a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
+      return `<article class="library-card" data-id="${esc(x.id)}"><div class="library-tags"><span class="pill">${esc(x.category)}</span>${x.category === MAT_WEEKLY ? `<span class="pill">${esc(x.subject)}</span>` + (x.week ? `<span class="pill">${x.week}주차</span>` : '') : (x.category === MAT_ETC && x.subject === MAT_ETC ? '' : `<span class="pill">${esc(x.subject)}</span>`) + `${(x.category === MAT_ETC && x.subject === MAT_ETC ? [] : matUnits(x)).map(u => `<span class="pill">${esc(u)}</span>`).join('')}${x.week ? `<span class="pill">${x.week}주차</span>` : ''}`}</div><h4>${esc(x.title)}</h4>${x.note ? `<p class="help">${esc(x.note)}</p>` : ''}${rvLine(x)}${akPill(x)}${bundleLine(x)}<div class="library-meta"><span></span><span>${esc(fmtDate(x.created_at))} ${esc(size)}</span></div><a class="btn solid library-preview" href="${esc(preview)}" target="_blank" rel="noopener"${pvEmbed(x.url) ? ' data-inapp' : ''}>미리보기 · Google Drive</a><div class="library-actions">${d.down ? `<a class="btn sm" href="${esc(d.down)}" target="_blank" rel="noopener">${ico('down')}다운로드</a>` : ''}<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">드라이브 열기</a><button class="btn sm" data-a="copy">링크 복사</button>${RV.on && !RV.lead && !rvById(x.id) ? '<button class="btn sm" data-a="rv-ask">쌤 확인 부탁하기</button>' : ''}${akBtns(x)}${isT ? '<button class="btn sm" data-a="bundle">묶기</button><a class="btn sm" data-a="edit" href="#files-new/' + esc(x.id) + '">수정</a><button class="btn sm danger" data-a="del">삭제</button>' : ''}</div></article>`;
     }).join('')}</div></section>`).join('');
   }
+  /* 쌤 확인 표시: 수업 PPT가 아닌 자료는 이 화면 맨 위에 모아요(수업 PPT는 '수업 PPT 진도'에) */
+  const rvById = id => RV.rows.find(r => r.material_id === id);
+  const rvLine = x => { const r = rvById(x.id); if (!r) return ''; const t = rvNote(r); return `<div data-rm="${esc(x.id)}"><div class="library-tags">${rvPill(r)}${rvBtns(r)}</div>${t ? `<p class="rv-n">${esc(t)}</p>` : ''}</div>`; };
+  const RB = main.querySelector('#mat-rv'); let rvAll = false;
+  const drawRv = () => { RB.innerHTML = rvCard(false, rvAll); RB.hidden = !RB.innerHTML; };
+  const onRv = async e => { const b = e.target.closest('[data-rv]'); if (!b) return false;
+    if (b.dataset.rv === 'more') { rvAll = true; drawRv(); return true; }
+    b.disabled = true; const ch = await rvAct(b.dataset.rv, b.closest('[data-rm]').dataset.rm); if (ch && ok()) { const r = await sb.from('materials').select('id, url'); (r.data || []).forEach(m => { const x = items.find(i => i.id === m.id); if (x) x.url = m.url; }); await rvLoad(); if (ok()) { drawRv(); draw(); } } else b.disabled = false; return true; };
+  RB.addEventListener('click', onRv);
   /* 묶음(045): 같은 bundle_id 자료끼리. 답지에서 찾은 정답은 묶음 안 어느 파일 것이든 써요 */
   const sibs = x => x.bundle_id ? items.filter(y => y.bundle_id === x.bundle_id && y.id !== x.id) : [];
   const akSrc = x => akCands(x).length ? x : sibs(x).find(y => akCands(y).length) || null;
@@ -2371,7 +2408,7 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
     const qi = main.querySelector('#mat-q'); qi.value = keep.qRaw || ''; q = qi.value.trim().toLowerCase();
     refreshSubs(); refreshUnits(); refreshWeeks();
   }
-  draw();
+  drawRv(); draw();
   if (keep) window.scrollTo(0, Math.min(keep.y, document.documentElement.scrollHeight));
   const state = () => ({ cat, subject, unit, mwk, qRaw: main.querySelector('#mat-q').value, y: window.scrollY });
   const reload = () => filesView(main, state());
@@ -2381,8 +2418,10 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
     if (pa) { const x = items.find(i => i.id === pa.closest('[data-id]').dataset.id); if (x) { e.preventDefault(); openPreview(x, sibs(x)); } return; }
     const pv = e.target.closest('[data-pv]');
     if (pv) { const y = items.find(i => i.id === pv.dataset.pv); if (y) { if (pvEmbed(y.url)) openPreview(y, sibs(y)); else if (driveInfo(y.url)) { const o = driveInfo(y.url).open; if (DESK) DESK.invoke('open_external', { url: o }).catch(err => toast(String(err?.message || err), 4000)); else window.open(o, '_blank', 'noopener'); } } return; }
+    if (await onRv(e)) return;
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const x = items.find(i => i.id === b.closest('[data-id]').dataset.id); if (!x) return;
+    if (b.dataset.a === 'rv-ask') { if (await rvAskMany([x.id], x.title) && ok()) { await rvLoad(); if (ok()) { drawRv(); draw(); } } return; }
     if (b.dataset.a === 'ak') {
       b.disabled = true; b.textContent = '찾는 중…';
       try { const k = await analyzeMaterial(x); const c = akCands(x);
@@ -2405,6 +2444,78 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
       toast('자료를 지웠어요'); reload();
     }
   });
+}
+
+/* ===== 쌤 확인 표시 (DB material_reviews) =====
+   정서진 2026-12-27 "여기다가 파일을 업로드하고, 쌤이 확인해주셔야하는 파일들에는 표시를 하는게 어때", 시안 2번(맨 위에 모으기).
+   관리자가 표시를 붙이고 떼요. '확인했어요'·'고칠 점'은 쌤 계정(is_lead_teacher)만 눌러요. 조교에게는 안 보여요(RLS).
+   확인한 뒤 파일이 새 판으로 바뀌면 DB가 '다시 확인 필요'로 돌려요. 문자·알림은 보내지 않아요. */
+const RV = { on: false, lead: false, rows: [], n: {} };
+const RV_L = { need: '쌤 확인 필요', again: '다시 확인 필요', fix: '고칠 점 있음', ok: '쌤 확인함' };
+const rvWait = r => r.state === 'need' || r.state === 'again';
+const rvPpt = m => /^Zero\. .+ _ \d-\d\d\. /.test(m?.title || '');   // 수업 PPT(HTML) 제목. 나머지는 '다른 자료'
+const rvName = m => { const t = (m.title || '').match(/^Zero\. .+? _ (\d-\d\d)\. (.+)$/); return t ? { sub: `${m.subject} ${t[1]}`, name: t[2] } : { sub: m.subject && m.subject !== '미분류' ? m.subject : m.category, name: m.title }; };
+const rvPill = r => `<span class="pill rv-${r.state}">${RV_L[r.state]}</span>`;
+const rvNote = r => r.state === 'fix' ? `고칠 점: ${r.note || ''}` : r.state === 'again' ? (r.note ? `지난번 고칠 점: ${r.note}` : (Date.parse(r.asked_at) > Date.parse(r.answered_at) ? '다시 부탁드린 파일이에요' : '지난번에 확인하신 뒤 새 판으로 바뀌었어요')) + (r.ask ? `\n보실 곳: ${r.ask}` : '') : r.state === 'need' && r.ask ? `보실 곳: ${r.ask}` : '';
+async function rvLoad() {
+  if (ME?.role !== 'admin') return RV;
+  const [a, l] = await Promise.all([sb.from('material_reviews').select('*, materials(id, title, url, subject, category)').order('material_id'), sb.rpc('is_lead_teacher')]);
+  RV.on = !a.error && !l.error; RV.lead = l.data === true;
+  if (!a.error) RV.rows = (a.data || []).filter(r => r.materials).sort((x, y) => { const p = r => [r.materials.subject, r.materials.title]; const [a1, a2] = p(x), [b1, b2] = p(y); return a1.localeCompare(b1, 'ko') || a2.localeCompare(b2, 'ko', { numeric: true }); });
+  if (!RV.on) RV.rows = [];
+  const mine = RV.rows.filter(r => RV.lead ? rvWait(r) : r.state === 'fix'), n = { ppt: mine.filter(r => rvPpt(r.materials)).length, files: mine.filter(r => !rvPpt(r.materials)).length };
+  if (n.ppt !== RV.n.ppt || n.files !== RV.n.files) { RV.n = n; renderRail(); }
+  return RV;
+}
+const rvOf = url => url ? RV.rows.find(r => r.materials.url === url) : null;
+/* 버튼: 쌤은 확인·고칠 점, 다른 관리자는 다시 부탁·표시 떼기 */
+const rvBtns = r => RV.lead
+  ? (rvWait(r) ? '<button type="button" class="btn sm" data-rv="fix">고칠 점</button><button type="button" class="btn sm solid" data-rv="ok">확인했어요</button>'
+    : r.state === 'fix' ? '<button type="button" class="btn sm" data-rv="fix">고칠 점 바꾸기</button><button type="button" class="btn sm" data-rv="ok">확인했어요</button>' : '<button type="button" class="btn sm" data-rv="undo">확인 취소</button>')
+  : (r.state === 'fix' || r.state === 'ok' ? '<button type="button" class="btn sm" data-rv="ask">다시 확인 부탁하기</button>' : '<button type="button" class="btn sm" data-rv="ask">보실 곳 적기</button>') + '<button type="button" class="btn sm" data-rv="clear">표시 떼기</button>';
+/* 맨 위 카드: 쌤에게는 확인할 것, 다른 관리자에게는 고칠 점이 온 것 먼저 + 기다리는 것 */
+function rvCard(ppt, all) {
+  if (!RV.on) return '';
+  const rs = RV.rows.filter(r => rvPpt(r.materials) === ppt), wait = rs.filter(rvWait), fix = rs.filter(r => r.state === 'fix');
+  const list = RV.lead ? wait : [...fix, ...wait]; if (!list.length) return '';
+  const show = all ? list : list.slice(0, 5);
+  return `<section class="card rv" aria-label="쌤 확인"><h2 class="h2">${RV.lead ? '확인하실 파일' : '쌤 확인'} <small>${RV.lead ? `${wait.length}개` : `고칠 점 ${fix.length}개 · 기다리는 것 ${wait.length}개`}</small></h2>
+    <p class="help" style="margin:0 0 6px">${RV.lead ? "보시고 괜찮으면 '확인했어요', 고칠 게 있으면 '고칠 점'을 눌러 주세요." : '쌤이 운영실에서 확인하시거나 고칠 점을 남기시면 여기에 보여요. 알림은 따로 안 가요.'}</p>
+    <ul class="rv-l">${show.map(r => { const n = rvName(r.materials), d = driveInfo(r.materials.url), t = rvNote(r);
+      return `<li class="rv-u" data-rm="${esc(r.material_id)}"><div><span class="nm"><small>${esc(n.sub)}</small>${esc(n.name)}</span>${t ? `<p class="rv-n">${esc(t)}</p>` : ''}</div><span>${rvPill(r)}</span><span class="ac">${d ? `<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener">열기</a>` : ''}${rvBtns(r)}</span></li>`; }).join('')}</ul>
+    ${list.length > show.length ? `<div class="rv-more"><button type="button" class="btn sm" data-rv="more">${list.length - show.length}개 더 보기</button></div>` : ''}</section>`;
+}
+async function rvAskMany(ids, title) {   // 표시 붙이기. 취소하면 false
+  const one = ids.length === 1 ? RV.rows.find(r => r.material_id === ids[0]) : null;
+  const v = await dialog({ title, text: '쌤 화면 맨 위에 떠요. 쌤이 꼭 보실 곳이 있으면 적어 주세요. 비워 둬도 돼요.', input: { label: '보실 곳', type: 'textarea', max: 300, placeholder: '예: 12장 답이 맞는지', value: one && rvWait(one) ? one.ask : '' }, ok: '표시하기' });
+  if (v == null) return false;
+  const { data, error } = await sb.rpc('review_ask', { p_ids: ids, p_ask: v });
+  if (error) { toast('표시하지 못했어요: ' + error.message, 5000); return false; }
+  toast(`${data}개에 쌤 확인 표시를 붙였어요`); return true;
+}
+/* 확인 버튼 하나를 처리해요. 바뀐 게 있으면 true */
+async function rvAct(act, id) {
+  const r = RV.rows.find(x => x.material_id === id); if (!r) return false;
+  const n = rvName(r.materials), title = `${n.sub} ${n.name}`;
+  if (act === 'ask') return rvAskMany([id], title);
+  if (act === 'clear') {
+    if (!await dialog({ title: '표시를 뗄까요?', text: `${title}\n쌤 화면에서 없어져요. 파일은 그대로 있어요.`, ok: '표시 떼기' })) return false;
+    const { error } = await sb.rpc('review_clear', { p_id: id }); if (error) { toast('떼지 못했어요: ' + error.message, 5000); return false; }
+    toast('표시를 뗐어요'); return true;
+  }
+  let note = null;
+  if (act === 'fix') { note = await dialog({ title, text: '고칠 점을 적어 주세요. 몇 장인지 같이 적어 주시면 좋아요.', input: { label: '고칠 점', type: 'textarea', max: 2000, required: true, placeholder: '예: 23장 그림을 더 크게', value: r.state === 'fix' ? r.note : '' }, ok: '남기기' }); if (note == null) return false; }
+  const { error } = await sb.rpc('review_answer', { p_id: id, p_url: r.materials.url, p_state: act === 'undo' ? 'need' : act, p_note: note });
+  if (error) { toast(error.message, 5000); return /새 판/.test(error.message); }   // 새 판으로 바뀌었으면 다시 그려요
+  toast(act === 'ok' ? '확인했어요로 남겼어요' : act === 'fix' ? '고칠 점을 남겼어요' : '확인을 취소했어요'); return true;
+}
+async function rvHome(el) {
+  if (!el || ME.role !== 'admin') return;
+  await rvLoad(); if (!el.isConnected || !RV.on) return;
+  const wait = RV.rows.filter(rvWait), fix = RV.rows.filter(r => r.state === 'fix'), main = RV.lead ? wait : fix.length ? fix : wait; if (!main.length) return;
+  const cnt = a => { const p = a.filter(r => rvPpt(r.materials)).length; return [[p, '수업 PPT', '#ppt'], [a.length - p, '다른 자료', '#files']].filter(x => x[0]); };
+  el.innerHTML = `<section class="card rv rv-home"><div><h2 class="h2">${RV.lead ? `확인하실 파일이 ${wait.length}개 있어요` : fix.length ? `쌤이 고칠 점을 남긴 파일 ${fix.length}개` : `쌤 확인을 기다리는 파일 ${wait.length}개`}</h2>
+    <p class="help">${cnt(main).map(([n, l]) => `${l} ${n}개`).join(' · ')}${!RV.lead && fix.length && wait.length ? ` · 쌤 확인을 기다리는 파일 ${wait.length}개` : ''}</p></div>${cnt(main).map(([, l, h], i) => `<a class="btn sm${i ? '' : ' solid'}" href="${h}">${l} 보기</a>`).join('')}</section>`;
 }
 
 /* ===== 수업 PPT 진도 (#ppt, DB 089) =====
@@ -2436,7 +2547,7 @@ async function lessonPptView(main, want) {
   const head = chapHead('수업 준비', '', '수업 PPT 진도', '교재 기준으로 수업 PPT를 몇 쪽까지, 어느 단원까지 만들었는지 보여요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   let rows;
-  const load = async () => { const { data, error } = await sb.rpc('lesson_progress'); if (error) throw error; rows = data || []; };
+  const load = async () => { const [{ data, error }] = await Promise.all([sb.rpc('lesson_progress'), rvLoad()]); if (error) throw error; rows = data || []; };
   try { await load(); } catch (e) { if (!ok()) return;
     main.innerHTML = head + (/lesson_progress|schema cache|PGRST202/i.test(`${e.code} ${e.message}`) ? `<div class="lock">${ico('lock')}<b>DB 반영을 기다리고 있어요</b><p>화면은 준비됐어요. 서버에 표(089)가 만들어지면 바로 보여요.</p></div>` : `<p class="empty">불러오지 못했어요: ${esc(e.message)}</p>`); return; }
   if (!ok()) return;
@@ -2444,33 +2555,53 @@ async function lessonPptView(main, want) {
   const sOrd = s => { const i = SUBJECTS_BASE.indexOf(s); return i < 0 ? 99 : i; };
   const subs = () => [...new Set(rows.map(r => r.subject))].sort((a, b) => sOrd(a) - sOrd(b) || a.localeCompare(b, 'ko'));
   let cur = subs().includes(want) ? want : subs()[0];
-  main.innerHTML = head + '<div class="stack"><div class="ppt-tiles" id="ppt-s"></div><section class="card" id="ppt-d"></section></div>';
-  const T = main.querySelector('#ppt-s'), D = main.querySelector('#ppt-d');
+  main.innerHTML = head + '<div class="stack"><div id="ppt-rv"></div><div class="ppt-tiles" id="ppt-s"></div><section class="card" id="ppt-d"></section></div>';
+  const T = main.querySelector('#ppt-s'), D = main.querySelector('#ppt-d'), R = main.querySelector('#ppt-rv'); let rvAll = false;
   const meter = (label, s, cls) => `<span class="ppt-m"><span class="l"><span>${label}</span><b>${pptUptoText(s)}</b><span>${s.units}/${s.n}단원</span></span>${pptBar(s, cls, label)}</span>`;
+  const rvTile = us => { const a = us.map(u => rvOf(u.url)).filter(Boolean), w = a.filter(rvWait).length, f = a.filter(r => r.state === 'fix').length;
+    return w || f ? `<span class="ppt-rv">${w ? `<span class="pill rv-need">${RV.lead ? '확인할 것' : '쌤 확인 기다림'} ${w}개</span>` : ''}${f ? `<span class="pill rv-fix">고칠 점 ${f}개</span>` : ''}</span>` : ''; };
   /* 단원 여러 개를 짧게: 이어진 단원은 '2-02~3-07' */
   const span = (us, all) => { if (us.length === 1) return `${us[0].code} ${us[0].name}`; const r = [];
     us.forEach(u => { const i = all.indexOf(u), l = r.at(-1); l && l[1] === i - 1 ? l[1] = i : r.push([i, i]); });
     return `${us.length}개 단원 (${r.map(([a, b]) => a === b ? all[a].code : `${all[a].code}~${all[b].code}`).join(', ')})`; };
   function draw() {
+    R.innerHTML = rvCard(true, rvAll); R.hidden = !R.innerHTML;
     T.innerHTML = subs().map(s => { const us = rows.filter(r => r.subject === s), mk = pptStat(us, pptMade), lb = pptStat(us, pptLib), old = us.filter(u => u.lib === 'old').length;
-      return `<button type="button" class="ppt-tile" data-s="${esc(s)}" aria-pressed="${s === cur}"><b>${esc(s)}</b>${meter('만든 것', mk, '')}${meter('자료실', lb, 'lib')}${old ? `<span class="ppt-note">자료실에 있는 것 중 ${old}개는 그 뒤에 고친 판이 있어요</span>` : ''}</button>`; }).join('');
+      return `<button type="button" class="ppt-tile" data-s="${esc(s)}" aria-pressed="${s === cur}"><b>${esc(s)}</b>${meter('만든 것', mk, '')}${meter('자료실', lb, 'lib')}${old ? `<span class="ppt-note">자료실에 있는 것 중 ${old}개는 새 판으로 바꿔야 해요</span>` : ''}${rvTile(us)}</button>`; }).join('');
     const us = rows.filter(r => r.subject === cur), mk = pptStat(us, pptMade);
     const todo = us.filter(u => u.state !== 'done'), noLib = us.filter(u => u.state === 'done' && u.lib === 'none'), old = us.filter(u => u.lib === 'old');
     let big = '';
     D.innerHTML = `<h2 class="h2">${esc(cur)} <small>교재 ${mk.first}~${mk.last}쪽 · 단원 ${us.length}개 · 슬라이드 ${us.reduce((a, u) => a + (u.state === 'none' ? 0 : u.slides || 0), 0)}장</small></h2>
       <div class="ppt-sum"><p><b>만들기</b> ${todo.length ? `다음은 ${esc(todo[0].code)} ${esc(todo[0].name)}, ${mk.next}쪽부터예요. 남은 단원 ${todo.length}개.` : '모든 단원을 다 만들었어요.'}</p>
-        <p><b>자료실</b> ${noLib.length ? `아직 안 올린 것 ${esc(span(noLib, us))}.` : us.every(pptLib) ? '모든 단원이 올라가 있어요.' : '만든 것은 다 올라가 있어요.'}${old.length ? ` 고친 판으로 바꿀 것 ${esc(span(old, us))}.` : ''}</p></div>
-      <div class="ppt-u hd" aria-hidden="true"><span></span><span>단원</span><span>교재 쪽</span><span>만들기 · 자료실</span><span></span></div>
+        <p><b>자료실</b> ${noLib.length ? `아직 안 올린 것 ${esc(span(noLib, us))}.` : us.every(pptLib) ? '모든 단원이 올라가 있어요.' : '만든 것은 다 올라가 있어요.'}${old.length ? ` 새 판으로 바꿀 것 ${esc(span(old, us))}.` : ''}</p></div>
+      <div class="ppt-u hd${RV.on ? ' w' : ''}" aria-hidden="true"><span></span><span>단원</span><span>교재 쪽</span><span>${RV.on ? '쌤 확인 · ' : ''}만들기 · 자료실</span><span></span></div>
       ${us.map((u, i) => { const h = u.big !== big; big = u.big; const end = i === us.length - 1 || us[i + 1].big !== u.big;
         const made = u.state === 'done' ? '<span class="pill admin">다 만듦</span>' : u.state === 'doing' ? `<span class="pill ta">만드는 중${u.upto ? ` · ${u.upto}쪽까지` : ''}</span>` : '<span class="pill no">아직</span>';
-        const lib = u.lib === 'new' ? '<span class="pill in">자료실에 있음</span>' : u.lib === 'old' ? '<span class="pill wait">고친 판 대기</span>' : '<span class="pill no">자료실에 없음</span>';
-        return `${h ? `<p class="ppt-big">${esc(u.big)}</p><ul class="ppt-l">` : ''}<li class="ppt-u" data-c="${esc(u.code)}"><b class="num">${esc(u.code)}</b><span class="nm">${esc(u.name)}${u.slides && u.state !== 'none' ? `<small>${u.slides}장</small>` : ''}</span><span class="pg">${pptPageText(u.pages)}</span><span class="st">${made}${lib}</span><span class="ac">${u.url && driveInfo(u.url) ? `<a class="btn sm" href="${esc(driveInfo(u.url).open)}" target="_blank" rel="noopener">열기</a>` : ''}${admin ? '<button type="button" class="btn sm" data-a="edit">고치기</button>' : ''}</span></li>${end ? '</ul>' : ''}`; }).join('')}
-      <p class="help" style="margin-top:16px">자료실에 올리면 여기도 저절로 바뀌어요.${admin ? " 만드는 중인 단원은 '고치기'에서 어디까지 했는지 적어요." : ''}</p>`;
+        const lib = u.lib === 'new' ? '<span class="pill in">자료실에 있음</span>' : u.lib === 'old' ? '<span class="pill wait">옛 판 올라가 있음</span>' : '<span class="pill no">자료실에 없음</span>';
+        const rv = rvOf(u.url), rt = rv && RV.lead && rv.state === 'fix' ? rvNote(rv) : '';   // 나머지는 맨 위 카드에 있어요
+        return `${h ? `<p class="ppt-big">${esc(u.big)}</p><ul class="ppt-l">` : ''}<li class="ppt-u${RV.on ? ' w' : ''}" data-c="${esc(u.code)}"><b class="num">${esc(u.code)}</b><span class="nm">${esc(u.name)}${u.slides && u.state !== 'none' ? `<small>${u.slides}장</small>` : ''}${rt ? `<p class="rv-n">${esc(rt)}</p>` : ''}</span><span class="pg">${pptPageText(u.pages)}</span><span class="st"${rv ? ` data-rm="${esc(rv.material_id)}"` : ''}>${rv ? rvPill(rv) : ''}${made}${lib}</span><span class="ac">${u.url && driveInfo(u.url) ? `<a class="btn sm" href="${esc(driveInfo(u.url).open)}" target="_blank" rel="noopener">열기</a>` : ''}${rv && (RV.lead ? !rvWait(rv) : rv.state === 'ok') ? `<span class="ac" data-rm="${esc(rv.material_id)}">${rvBtns(rv)}</span>` : ''}${RV.on && !RV.lead && !rv && u.url ? '<button type="button" class="btn sm" data-a="ask">쌤 확인 부탁</button>' : ''}${admin && !RV.lead ? '<button type="button" class="btn sm" data-a="edit">고치기</button>' : ''}</span></li>${end ? '</ul>' : ''}`; }).join('')}
+      ${RV.on && !RV.lead && us.some(u => u.url && !rvOf(u.url)) ? `<div class="bar" style="margin-top:16px"><button type="button" class="btn sm" data-a="ask-all">${esc(cur)} ${us.filter(u => u.url && !rvOf(u.url)).length}개 한 번에 쌤 확인 부탁하기</button></div>` : ''}
+      <p class="help" style="margin-top:16px">자료실에 올리면 여기도 저절로 바뀌어요.${admin && !RV.lead ? " 만드는 중인 단원은 '고치기'에서 어디까지 했는지 적어요." : ''}</p>`;
   }
   draw();
   T.addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; cur = b.dataset.s;
     history.replaceState(null, '', '#ppt/' + encodeURIComponent(cur)); draw(); T.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }); D.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+  const again = async () => { try { await load(); } catch { await rvLoad(); } if (ok()) draw(); };
+  const onRv = async e => { const b = e.target.closest('[data-rv]'); if (!b) return;
+    if (b.dataset.rv === 'more') { rvAll = true; draw(); return; }
+    b.disabled = true; const ch = await rvAct(b.dataset.rv, b.closest('[data-rm]').dataset.rm); if (ch && ok()) await again(); else b.disabled = false; };
+  if (admin) { R.addEventListener('click', onRv); D.addEventListener('click', onRv); }
   if (admin) D.addEventListener('click', async e => {
+    const a = e.target.closest('[data-a^=ask]');
+    if (a) {
+      const us = rows.filter(r => r.subject === cur && r.url && !rvOf(r.url) && (a.dataset.a === 'ask-all' || r.code === a.closest('[data-c]').dataset.c)); if (!us.length) return;
+      a.disabled = true;
+      const m = await sb.from('materials').select('id, url').in('url', us.map(u => u.url)); const ids = us.map(u => (m.data || []).find(x => x.url === u.url)?.id).filter(Boolean);
+      if (m.error || !ids.length) { a.disabled = false; return toast('자료를 찾지 못했어요' + (m.error ? ': ' + m.error.message : ''), 4000); }
+      if (!ok()) return;
+      if (await rvAskMany(ids, us.length === 1 ? `${us[0].code} ${us[0].name}` : `${cur} ${ids.length}개`) && ok()) await again(); else a.disabled = false;
+      return;
+    }
     const b = e.target.closest('[data-a=edit]'); if (!b) return;
     const u = rows.find(r => r.subject === cur && r.code === b.closest('[data-c]').dataset.c); if (!u) return;
     const v = await pptEdit(u); if (!v || !ok()) return;
@@ -8980,7 +9111,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '현재 명부 전체 · 인적사항 시트 포함', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['weekly', '주차별 리포트', '수업별 학부모 리포트 링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0], ['notes', '오답노트', '학생별 오답노트 링크·문제 수·열어 본 시각', 0], ['consult', '상담 기록', '상담 날짜·대상·주제·내용·후속 조치 (관리자)', 0], ['events', '학생 이력', '등록·휴원·퇴원·학교·반 변경·메모 (관리자)', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '현재 명부 전체 · 인적사항 시트 포함', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['weekly', '주차별 리포트', '수업별 학부모 리포트 링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0], ['notes', '오답노트', '학생별 오답노트 링크·문제 수·열어 본 시각', 0], ['consult', '상담 기록', '상담 날짜·대상·주제·내용·후속 조치 (관리자)', 0], ['events', '학생 이력', '등록·휴원·퇴원·학교·반 변경·메모 (관리자)', 0], ['review', '쌤 확인 기록', '파일마다 부탁·확인·고칠 점과 시각 · 반 필터와 무관', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>
     <section class="card stack narrow" id="bk" style="max-width:720px;margin-top:16px"><p class="empty">밤 백업 상태를 불러오는 중…</p></section>`;
   backupCard(document.getElementById('bk'), ok);
@@ -9088,6 +9219,9 @@ async function exportView(main, cid) {
       if (want('events')) { try { const a = await fetchAll(() => sb.from('student_events').select('*').gte('day', from).lte('day', to).order('day').order('created_at'));
           const inCls = cls ? new Set((await fetchAll(() => sb.from('enrollments').select('student_id').eq('class_id', cls).order('student_id'))).map(x => x.student_id)) : null;
           add('학생 이력', [['날짜', '이름', '학교', '종류', '내용', '남긴 사람'], ...a.filter(x => !inCls || inCls.has(x.student_id)).map(x => [x.day, stu[x.student_id]?.name || '', stu[x.student_id]?.school || '', EV_L[x.kind] || x.kind, x.content, x.by_name || ''])], [11, 10, 12, 10, 50, 10]); } catch (e) { skipped.push('학생 이력'); } }
+      if (want('review')) { try { const a = await fetchAll(() => sb.from('material_review_log').select('*').gte('created_at', new Date(from + 'T00:00:00+09:00').toISOString()).lt('created_at', new Date(Date.parse(to + 'T00:00:00+09:00') + 864e5).toISOString()).order('id'));
+          const K = { ask: '확인 부탁', clear: '표시 뗌', ok: '확인함', fix: '고칠 점', undo: '확인 취소', changed: '새 판으로 바뀜' };
+          add('쌤 확인 기록', [['시각', '자료', '한 일', '내용', '사람'], ...a.map(x => [new Date(x.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), x.title, K[x.kind] || x.kind, x.body || '', x.by_name || ''])], [22, 44, 14, 50, 10]); } catch (e) { skipped.push('쌤 확인 기록'); } }
       if (!wb.SheetNames.length) throw new Error(skipped.length ? `${skipped.join(', ')} 표가 아직 DB에 없어요(007 반영 필요).` : '내보낼 기록이 없어요.');
       const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -9434,7 +9568,7 @@ const TOURS = [
   ]},
   { id: 'ppt', icon: 'slides', title: '수업 PPT 진도', desc: '교재 몇 쪽까지, 어느 단원까지 만들었는지 봐요.', steps: [
     { go: 'ppt', el: ['#ppt-s'], t: '과목마다 진도', d: '"만든 것"은 PPT를 만든 데까지, "자료실"은 자료 목록에 올라간 데까지예요. 막대는 교재 쪽 순서예요. 과목을 누르면 아래에 단원이 나와요.' },
-    { go: 'ppt', el: ['#ppt-d'], t: '단원별 상태', d: '단원마다 교재 쪽과 상태가 있어요. "고친 판 대기"는 자료실에 있는 것보다 새로 고친 판이 있다는 뜻이에요. "열기"를 누르면 자료실의 PPT가 열려요.' },
+    { go: 'ppt', el: ['#ppt-d'], t: '단원별 상태', d: '단원마다 교재 쪽과 상태가 있어요. "옛 판 올라가 있음"은 새로 고친 판을 아직 자료실에 안 올렸다는 뜻이에요. "열기"를 누르면 자료실의 PPT가 열려요.' },
     { go: 'ppt', el: ['#ppt-d [data-a=edit]'], p: 'admin', t: '고치기', d: '만드는 중이면 몇 쪽까지 했는지 적어요. 자료실에 올리면 저절로 "다 만듦"으로 바뀌어요.', opt: true },
   ]},
   { id: 'units', icon: 'book', title: '과목·단원', desc: '과목별 단원 순서를 정해 시험지·자료·리포트에서 써요.', steps: [
