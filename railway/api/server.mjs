@@ -131,6 +131,7 @@ async function backupRoute(req, res, p) {
   }
   if (req.method !== 'POST') return json(res, 405, { error: 'POST만 돼요' });
   const r = await BACKUP.run('manual');
+  BACKUP.runBank('manual').catch(e => console.warn('문제은행 백업 실패:', e.message)); // 뒤에서 이어서(결과는 backup_runs 에)
   return json(res, r.ok ? 200 : 500, r.ok ? r : { error: r.error });
 }
 

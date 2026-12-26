@@ -6,8 +6,10 @@
 //   앱이 갱신 토큰을 이 서버로 한 번 보내요(POST /backup/drive-link). 토큰은 ops.backup_drive 에만 있고 화면·조교는 못 봐요.
 // - 언제: 매일 한국 시각 BACKUP_HOUR(기본 5)시 이후 첫 확인 때 하루 한 번. 서버가 다시 켜져도 그날 성공 기록이 있으면 건너뛰어요.
 // - 결과는 public.backup_runs 에 남고(관리자만 봄), 앱 카드에 마지막 백업이 보여요.
+// - 문제은행은 엑셀이 끝난 뒤 따로 저장해요(bank-backup.mjs, backup_runs.kind = 'bank'). 서로 실패해도 영향이 없어요.
 // 변수: DATABASE_URL(필수), BACKUP=0 이면 끔, BACKUP_HOUR(0~23)
 import { workbook } from './xlsx.mjs';
+import { dumpBank, uploadBank } from './bank-backup.mjs';
 
 const GOOGLE = { token: 'https://oauth2.googleapis.com/token', drive: 'https://www.googleapis.com/drive/v3', upload: 'https://www.googleapis.com/upload/drive/v3' };
 const ROOT = '5CIENCE 백업';
@@ -249,19 +251,49 @@ export function makeBackup({ db, google = googleApi(), log = console, now = () =
     return running;
   }
 
-  /** 오늘(한국 날짜) 밤 백업을 해야 하나: 정한 시각이 지났고, 오늘 성공한 밤 백업이 없으면. 실패했으면 1시간 뒤 다시. */
-  async function due(hour = 5) {
+  /* 문제은행 백업: 위 run 과 표·폴더만 같이 쓰고 따로 돌아요 */
+  let bankRunning = null;
+  async function runBank(trigger = 'nightly') {
+    if (bankRunning) return bankRunning;
+    bankRunning = (async () => {
+      const started = now();
+      const { rows: [r] } = await db.query(`insert into public.backup_runs(trigger, started_at, kind) values ($1, $2, 'bank') returning id`, [trigger, started]);
+      try {
+        const cred = await getLink();
+        if (!cred) throw new Error('Google Drive가 아직 연결되지 않았어요.');
+        const { buf, counts } = await dumpBank(db, { now: started });
+        const questions = counts['public.bank_questions'], rowsN = Object.values(counts).reduce((a, b) => a + b, 0);
+        const day = kst(started).slice(0, 10), name = `문제은행_전체_${day}.jsonl.gz`;
+        const tok = await google.accessToken(cred);
+        const root = cred.folder_id && await google.exists(tok, cred.folder_id) ? cred.folder_id : await google.folder(tok, ROOT, 'root');
+        const month = await google.folder(tok, day.slice(0, 7), root);
+        const up = await uploadBank({ google, tok, parent: month, name, buf });
+        await db.query(`update public.backup_runs set finished_at = now(), ok = true, file_name = $2, file_link = $3, sheets = $4, row_count = $5, bytes = $6, message = $7 where id = $1`,
+          [r.id, name, up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`, Object.keys(counts).length, rowsN, buf.length, `문제 ${questions}개`]);
+        log.log?.(`문제은행 백업 완료: ${name} · 문제 ${questions}개 · 전체 ${rowsN}줄 · ${Math.round(buf.length / 1024)}KB · Drive에서 다시 받아 확인함 · ${JSON.stringify(counts)}`);
+        return { ok: true, name, questions, rows: rowsN };
+      } catch (e) {
+        await db.query(`update public.backup_runs set finished_at = now(), ok = false, message = $2 where id = $1`, [r.id, `문제은행: ${String(e.message || e)}`.slice(0, 500)]).catch(() => {});
+        log.warn?.('문제은행 백업 실패:', e.message);
+        return { ok: false, error: e.message };
+      }
+    })().finally(() => { bankRunning = null; });
+    return bankRunning;
+  }
+
+  /** 오늘(한국 날짜) 밤 백업을 해야 하나: 정한 시각이 지났고, 오늘 성공한 밤 백업이 없으면. 실패했으면 1시간 뒤 다시. kind 마다 따로 세요. */
+  async function due(hour = 5, kind = 'records') {
     const n = now(), k = kst(n);
     if (Number(k.slice(11, 13)) < hour) return false;
     if (!(await getLink())) return false; // Drive 연결 전에는 조용히 기다려요
     const day = k.slice(0, 10);
-    const { rows } = await db.query(`select ok, started_at from public.backup_runs where trigger = 'nightly' and (started_at at time zone 'Asia/Seoul')::date = $1::date order by started_at desc limit 5`, [day]);
+    const { rows } = await db.query(`select ok, started_at from public.backup_runs where trigger = 'nightly' and kind = $2 and (started_at at time zone 'Asia/Seoul')::date = $1::date order by started_at desc limit 5`, [day, kind]);
     if (rows.some(x => x.ok)) return false;
     if (rows.length >= 3) return false; // 하루 세 번 실패하면 다음 날까지 쉬어요
     if (rows[0] && n - new Date(rows[0].started_at) < 3600e3) return false;
     return true;
   }
-  return { run, due, link, unlink, getLink };
+  return { run, runBank, due, link, unlink, getLink };
 }
 
 /** api 서버에서 켜요. 10분마다 '해야 하나' 확인. */
@@ -273,7 +305,10 @@ export async function startBackup(env) {
   pool.on('error', e => console.warn('밤 백업 DB 연결 오류:', e.message));
   const bk = makeBackup({ db: pool });
   const hour = Math.min(23, Math.max(0, Number(env('BACKUP_HOUR') || 5) || 0));
-  const check = async () => { try { if (await bk.due(hour)) await bk.run('nightly'); } catch (e) { console.warn('밤 백업 확인 실패:', e.message); } };
+  const check = async () => {
+    try { if (await bk.due(hour)) await bk.run('nightly'); } catch (e) { console.warn('밤 백업 확인 실패:', e.message); }
+    try { if (await bk.due(hour, 'bank')) await bk.runBank('nightly'); } catch (e) { console.warn('문제은행 백업 확인 실패:', e.message); }
+  };
   setTimeout(check, 60000).unref?.();
   setInterval(check, 600000).unref?.();
   console.log(`밤 백업: 켜짐 (매일 한국 시각 ${hour}시 이후)`);
