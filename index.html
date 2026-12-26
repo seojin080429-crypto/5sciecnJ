@@ -286,6 +286,40 @@ span.chip{cursor:default}
 .mat-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:none}
 @media (max-width:640px){.mat{flex-wrap:wrap}.mat-acts{width:100%;justify-content:flex-start;padding-left:56px}}
 
+/* ---------- 수업 PPT 진도 (#ppt) ---------- */
+.ppt-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.ppt-tile{display:grid;gap:14px;align-content:start;text-align:left;padding:20px 22px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);color:var(--ink);cursor:pointer;transition:transform .12s}
+.ppt-tile:active{transform:scale(.985)}
+.ppt-tile:hover{border-color:var(--ink-3)}
+.ppt-tile[aria-pressed=true]{border-color:var(--primary-focus);box-shadow:inset 0 0 0 1px var(--primary-focus)}
+.ppt-tile>b{font-size:19px;font-weight:600;letter-spacing:-.02em}
+.ppt-m{display:grid;gap:6px}
+.ppt-m .l{display:flex;align-items:baseline;gap:8px;white-space:nowrap;font-size:14px;color:var(--ink-2)}
+.ppt-m .l b{color:var(--ink);font-size:17px;font-weight:600;letter-spacing:-.02em}
+.ppt-m .l>span:last-child{margin-left:auto}
+.ppt-bar{position:relative;display:block;height:10px;border-radius:var(--pill);background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.ppt-bar i{position:absolute;top:0;bottom:0;background:var(--accent)}
+.ppt-bar.lib i{background:var(--ink-3)}
+.ppt-note{margin:0;font-size:13px;color:var(--ink-2)}
+.ppt-sum{display:grid;gap:6px;margin:0 0 18px;padding:14px 16px;border-radius:var(--r-md);background:var(--sunken);font-size:15px}
+.ppt-sum p{margin:0}
+.ppt-big{margin:18px 0 0;font-size:14px;font-weight:600;color:var(--ink-2)}
+.ppt-l{list-style:none;margin:0;padding:0}
+.ppt-u{display:grid;grid-template-columns:52px minmax(0,1fr) 168px 176px 124px;gap:6px 14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+.ppt-u>b{font-weight:600;color:var(--ink-2)}
+.ppt-u .nm{font-weight:600;overflow-wrap:anywhere}
+.ppt-u .nm small{margin-left:8px;font-size:13px;font-weight:400;color:var(--ink-3);white-space:nowrap}
+.ppt-u .pg{font-size:14px;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.ppt-u .st{display:flex;flex-wrap:wrap;gap:4px 6px}
+.ppt-u .ac{display:flex;gap:6px;justify-content:flex-end}
+.ppt-u .pill.in{background:rgba(31,122,58,.1);color:var(--ok)}
+:root[data-theme=dark] .ppt-u .pill.in{background:rgba(95,211,138,.12)}
+.ppt-u .pill.wait{background:rgba(208,106,0,.1);color:#b85c00}
+:root[data-theme=dark] .ppt-u .pill.wait{background:rgba(255,170,80,.14);color:#ffb866}
+.ppt-u .pill.no{background:transparent;box-shadow:inset 0 0 0 1px var(--hair);font-weight:400}
+.ppt-u.hd{padding:0 0 8px;font-size:13px;color:var(--ink-3)}
+@media (max-width:760px){.ppt-tiles{grid-template-columns:1fr}.ppt-u.hd{display:none}.ppt-u{grid-template-columns:44px minmax(0,1fr)}.ppt-u .pg,.ppt-u .st,.ppt-u .ac{grid-column:2}.ppt-u .ac{justify-content:flex-start}}
+
 /* ---------- 학생 명부 · 시험지 · 성적 ---------- */
 .dim{color:var(--ink-3)}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em}
@@ -1345,6 +1379,7 @@ ICON.todo = '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3
 ICON.star = '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8L3.5 9.7l5.9-.8z"/>';
 ICON.fwd = '<path d="M9 5l7 7-7 7"/>';
 ICON.edit = '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>';
+ICON.slides = '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/><path d="M7 12v-2M12 12V8M17 12v-3"/>';
 ICON.bank = '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/>';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -1363,6 +1398,7 @@ const NAV = [
   ['tutorial', '',          '튜토리얼',       'book',   ['admin','ta'], 1],
   ['files',    '수업 준비',  '자료 목록',       'folder', ['admin','ta'], 1],
   ['files-new','수업 준비',  '자료 등록',       'up',     ['admin'],      1],
+  ['ppt',      '수업 준비',  '수업 PPT 진도',   'slides', ['admin','ta'], 1],
   ['tests',    '수업 준비',  '시험지·정답',     'sheet',  ['admin'],      1],
   ['units',    '수업 준비',  '과목·단원',       'book',   ['admin','ta'], 1],
   ['bank',     '수업 준비',  '문제은행',       'bank',   ['admin','ta'], 1],
@@ -1542,6 +1578,7 @@ function route() {
   if (k === 'reports') return acadGuard(main,k,()=>monthlyReportView(main));
   if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0], sub[1]));
   if (k === 'units') return unitsView(main);
+  if (k === 'ppt') return lessonPptView(main, sub[0]);
   if (k === 'bank') return bankLaunchView(main);
   if (k === 'lessons') return acadGuard(main, k, () => lessonsView(main, sub[0], sub[1]));
   if (k === 'attend') return acadGuard(main, k, () => attGate(main, sub));
@@ -2367,6 +2404,100 @@ async function filesView(main, keep) {   // keep: 지우기·묶기 뒤 다시 �
       if (error) return toast('지우지 못했어요: ' + error.message, 4000);
       toast('자료를 지웠어요'); reload();
     }
+  });
+}
+
+/* ===== 수업 PPT 진도 (#ppt, DB 089) =====
+   정서진 2026-12-26 "운영실에 수업용 ppt 어디까지 만든건지 알려주는 척도 … 교재기준 몇p까지 작업이 된건지, 어디단원들이 작업이 된건지".
+   lesson_progress()가 교재 단원마다 쪽(pages)·만든 상태(state)·자료실 상태(lib)를 줘요. '만든 것'과 '자료실'은 다른 상태라 막대도 따로 그려요.
+   자료실에 올리면 DB가 알아서 바꾸고, 만드는 중인 단원은 관리자가 '고치기'에서 쪽수를 적어요. */
+const pptPages = s => String(s || '').split(',').flatMap(r => { const [a, b = a] = r.split('-').map(Number); return Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i); });
+const pptPageText = s => String(s || '').split(',').map(r => r.replace('-', '~')).join(', ') + '쪽';
+const pptMade = (u, p) => u.state === 'done' || (u.state === 'doing' && u.upto != null && p <= u.upto);
+const pptLib = u => u.lib !== 'none';
+/* 교재 쪽 기준 진도. 한 쪽을 두 단원이 나눠 쓰면(섞인 문제 쪽) 두 단원이 다 돼야 그 쪽을 된 것으로 봐요.
+   upto = 앞에서부터 빠짐없이 된 마지막 쪽(없으면 0), runs = 막대에 칠할 구간. 단원 사이 빈 쪽(Note·속표지)은 앞쪽 상태를 따라가요. */
+function pptStat(us, ok) {
+  const m = new Map(); us.forEach(u => pptPages(u.pages).forEach(p => m.set(p, (m.get(p) ?? true) && !!ok(u, p))));
+  const ps = [...m.keys()].sort((a, b) => a - b), first = ps[0] || 0, last = ps.at(-1) || 0, bad = ps.find(p => !m.get(p));
+  const upto = bad == null ? last : ps.filter(p => p < bad).at(-1) || 0, runs = [];
+  let on = false;
+  for (let p = first; p <= last && ps.length; p++) { if (m.has(p)) on = m.get(p); if (!on) continue; const r = runs.at(-1); r && r[1] === p - 1 ? r[1] = p : runs.push([p, p]); }
+  const units = us.filter(u => pptPages(u.pages).every(p => ok(u, p))).length;
+  return { first, last, upto, next: bad ?? null, runs, units, n: us.length, pages: ps.length, done: ps.filter(p => m.get(p)).length, all: bad == null && ps.length > 0 };
+}
+const pptUptoText = s => s.all ? `끝까지 (${s.last}쪽)` : s.upto ? `${s.upto}쪽까지` : '아직 없음';
+function pptBar(s, cls, label) {
+  const w = s.last - s.first + 1;
+  return `<span class="ppt-bar ${cls}" role="img" aria-label="${esc(label)} ${esc(pptUptoText(s))}, 교재 ${s.pages}쪽 중 ${s.done}쪽">${s.runs.map(([a, b]) => `<i style="left:${((a - s.first) / w * 100).toFixed(2)}%;width:${((b - a + 1) / w * 100).toFixed(2)}%"></i>`).join('')}</span>`;
+}
+async function lessonPptView(main, want) {
+  const ok = live(), admin = ME.role === 'admin';
+  const head = chapHead('수업 준비', '', '수업 PPT 진도', '교재 기준으로 수업 PPT를 몇 쪽까지, 어느 단원까지 만들었는지 보여요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  let rows;
+  const load = async () => { const { data, error } = await sb.rpc('lesson_progress'); if (error) throw error; rows = data || []; };
+  try { await load(); } catch (e) { if (!ok()) return;
+    main.innerHTML = head + (/lesson_progress|schema cache|PGRST202/i.test(`${e.code} ${e.message}`) ? `<div class="lock">${ico('lock')}<b>DB 반영을 기다리고 있어요</b><p>화면은 준비됐어요. 서버에 표(089)가 만들어지면 바로 보여요.</p></div>` : `<p class="empty">불러오지 못했어요: ${esc(e.message)}</p>`); return; }
+  if (!ok()) return;
+  if (!rows.length) { main.innerHTML = head + '<p class="empty">아직 등록된 교재 단원이 없어요.</p>'; return; }
+  const sOrd = s => { const i = SUBJECTS_BASE.indexOf(s); return i < 0 ? 99 : i; };
+  const subs = () => [...new Set(rows.map(r => r.subject))].sort((a, b) => sOrd(a) - sOrd(b) || a.localeCompare(b, 'ko'));
+  let cur = subs().includes(want) ? want : subs()[0];
+  main.innerHTML = head + '<div class="stack"><div class="ppt-tiles" id="ppt-s"></div><section class="card" id="ppt-d"></section></div>';
+  const T = main.querySelector('#ppt-s'), D = main.querySelector('#ppt-d');
+  const meter = (label, s, cls) => `<span class="ppt-m"><span class="l"><span>${label}</span><b>${pptUptoText(s)}</b><span>${s.units}/${s.n}단원</span></span>${pptBar(s, cls, label)}</span>`;
+  /* 단원 여러 개를 짧게: 이어진 단원은 '2-02~3-07' */
+  const span = (us, all) => { if (us.length === 1) return `${us[0].code} ${us[0].name}`; const r = [];
+    us.forEach(u => { const i = all.indexOf(u), l = r.at(-1); l && l[1] === i - 1 ? l[1] = i : r.push([i, i]); });
+    return `${us.length}개 단원 (${r.map(([a, b]) => a === b ? all[a].code : `${all[a].code}~${all[b].code}`).join(', ')})`; };
+  function draw() {
+    T.innerHTML = subs().map(s => { const us = rows.filter(r => r.subject === s), mk = pptStat(us, pptMade), lb = pptStat(us, pptLib), old = us.filter(u => u.lib === 'old').length;
+      return `<button type="button" class="ppt-tile" data-s="${esc(s)}" aria-pressed="${s === cur}"><b>${esc(s)}</b>${meter('만든 것', mk, '')}${meter('자료실', lb, 'lib')}${old ? `<span class="ppt-note">자료실에 있는 것 중 ${old}개는 그 뒤에 고친 판이 있어요</span>` : ''}</button>`; }).join('');
+    const us = rows.filter(r => r.subject === cur), mk = pptStat(us, pptMade);
+    const todo = us.filter(u => u.state !== 'done'), noLib = us.filter(u => u.state === 'done' && u.lib === 'none'), old = us.filter(u => u.lib === 'old');
+    let big = '';
+    D.innerHTML = `<h2 class="h2">${esc(cur)} <small>교재 ${mk.first}~${mk.last}쪽 · 단원 ${us.length}개 · 슬라이드 ${us.reduce((a, u) => a + (u.state === 'none' ? 0 : u.slides || 0), 0)}장</small></h2>
+      <div class="ppt-sum"><p><b>만들기</b> ${todo.length ? `다음은 ${esc(todo[0].code)} ${esc(todo[0].name)}, ${mk.next}쪽부터예요. 남은 단원 ${todo.length}개.` : '모든 단원을 다 만들었어요.'}</p>
+        <p><b>자료실</b> ${noLib.length ? `아직 안 올린 것 ${esc(span(noLib, us))}.` : us.every(pptLib) ? '모든 단원이 올라가 있어요.' : '만든 것은 다 올라가 있어요.'}${old.length ? ` 고친 판으로 바꿀 것 ${esc(span(old, us))}.` : ''}</p></div>
+      <div class="ppt-u hd" aria-hidden="true"><span></span><span>단원</span><span>교재 쪽</span><span>만들기 · 자료실</span><span></span></div>
+      ${us.map((u, i) => { const h = u.big !== big; big = u.big; const end = i === us.length - 1 || us[i + 1].big !== u.big;
+        const made = u.state === 'done' ? '<span class="pill admin">다 만듦</span>' : u.state === 'doing' ? `<span class="pill ta">만드는 중${u.upto ? ` · ${u.upto}쪽까지` : ''}</span>` : '<span class="pill no">아직</span>';
+        const lib = u.lib === 'new' ? '<span class="pill in">자료실에 있음</span>' : u.lib === 'old' ? '<span class="pill wait">고친 판 대기</span>' : '<span class="pill no">자료실에 없음</span>';
+        return `${h ? `<p class="ppt-big">${esc(u.big)}</p><ul class="ppt-l">` : ''}<li class="ppt-u" data-c="${esc(u.code)}"><b class="num">${esc(u.code)}</b><span class="nm">${esc(u.name)}${u.slides && u.state !== 'none' ? `<small>${u.slides}장</small>` : ''}</span><span class="pg">${pptPageText(u.pages)}</span><span class="st">${made}${lib}</span><span class="ac">${u.url && driveInfo(u.url) ? `<a class="btn sm" href="${esc(driveInfo(u.url).open)}" target="_blank" rel="noopener">열기</a>` : ''}${admin ? '<button type="button" class="btn sm" data-a="edit">고치기</button>' : ''}</span></li>${end ? '</ul>' : ''}`; }).join('')}
+      <p class="help" style="margin-top:16px">자료실에 올리면 여기도 저절로 바뀌어요.${admin ? " 만드는 중인 단원은 '고치기'에서 어디까지 했는지 적어요." : ''}</p>`;
+  }
+  draw();
+  T.addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; cur = b.dataset.s;
+    history.replaceState(null, '', '#ppt/' + encodeURIComponent(cur)); draw(); T.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }); D.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+  if (admin) D.addEventListener('click', async e => {
+    const b = e.target.closest('[data-a=edit]'); if (!b) return;
+    const u = rows.find(r => r.subject === cur && r.code === b.closest('[data-c]').dataset.c); if (!u) return;
+    const v = await pptEdit(u); if (!v || !ok()) return;
+    const { data, error } = await sb.from('lesson_units').update(v).eq('subject', u.subject).eq('code', u.code).select('code');
+    if (error || !data?.length) return toast('저장하지 못했어요' + (error ? ': ' + error.message : ''), 4000);
+    try { await load(); } catch { Object.assign(u, v); } if (!ok()) return;
+    draw(); toast('진도를 고쳤어요');
+  });
+}
+/* 단원 상태 고치기 창: 아직 / 만드는 중(몇 쪽까지) / 다 만듦 */
+function pptEdit(u) {
+  return new Promise(res => {
+    const ps = pptPages(u.pages), v = document.createElement('div'); v.className = 'modal-veil';
+    v.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-label="진도 고치기" novalidate><h3>${esc(u.code)} ${esc(u.name)}</h3><p>교재 ${pptPageText(u.pages)}</p>
+      <div class="seg" role="radiogroup" aria-label="만든 상태">${[['none', '아직'], ['doing', '만드는 중'], ['done', '다 만듦']].map(([k, t]) => `<label class="seg-opt"><input type="radio" name="st" value="${k}"${u.state === k ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>
+      <label class="f" data-up>몇 쪽까지 했나요?<input name="up" type="number" inputmode="numeric" min="${ps[0]}" max="${ps.at(-1)}" value="${u.upto ?? ''}" placeholder="${ps[0]}~${ps.at(-1)}"></label><p class="msg bad" role="alert"></p>
+      <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>취소</button><button class="btn solid">저장</button></div></form>`;
+    const f = v.querySelector('form'), sync = () => { v.querySelector('[data-up]').hidden = f.elements.st.value !== 'doing'; };
+    const close = r => { v.remove(); document.removeEventListener('keydown', key); window.removeEventListener('hashchange', bye); res(r); };
+    const key = e => { if (e.key === 'Escape') close(null); }, bye = () => close(null);
+    f.addEventListener('change', sync); sync();
+    v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
+    f.addEventListener('submit', e => { e.preventDefault(); const st = f.elements.st.value, n = f.elements.up.value === '' ? null : Number(f.elements.up.value);
+      if (st === 'doing' && n != null && !ps.includes(n)) { f.querySelector('.msg').textContent = `이 단원은 ${pptPageText(u.pages)}이에요. 그 안의 쪽수를 적어 주세요.`; f.elements.up.focus(); return; }
+      close({ state: st, upto: st === 'doing' ? n : null }); });
+    document.addEventListener('keydown', key); window.addEventListener('hashchange', bye);
+    document.body.appendChild(v); (f.querySelector('input:checked') || f.elements.st[0]).focus();
   });
 }
 
@@ -9299,6 +9430,11 @@ const TOURS = [
     { go: 'tests', el: ['[name=useunits]', '#unit-quick'], open: '#tadd', t: '문항별 단원', d: '켜면 "1-5 화학 반응식, 6-12 몰"처럼 단원을 한 번에 넣어요. 한 문항에 단원을 여러 개 붙일 수 있고(태그의 ×로 빼기), 미분류 문항은 빨간 점선으로 보여요. 성적표의 "자주 틀리는 단원"에 쓰여요.', opt: true },
     { go: 'tests', el: ['#tf-ai'], open: '#tadd', t: 'AI 분석 결과 가져오기', d: '외부 AI가 시험지를 보고 만든 문항별 단원 JSON을 붙여 넣으면, 검사하고 미리보기에서 고친 뒤 적용해요. 정답·배점·채점 결과는 바뀌지 않아요. 단원 번호는 과목·단원 메뉴의 "단원 JSON 받기"와 같아요.', opt: true },
     { go: 'tests', el: ['#tf-go'], open: '#tadd', t: '저장', d: '저장을 눌러야 등록돼요. 그만두려면 "닫기"를 누르면 아무것도 바뀌지 않아요.' },
+  ]},
+  { id: 'ppt', icon: 'slides', title: '수업 PPT 진도', desc: '교재 몇 쪽까지, 어느 단원까지 만들었는지 봐요.', steps: [
+    { go: 'ppt', el: ['#ppt-s'], t: '과목마다 진도', d: '"만든 것"은 PPT를 만든 데까지, "자료실"은 자료 목록에 올라간 데까지예요. 막대는 교재 쪽 순서예요. 과목을 누르면 아래에 단원이 나와요.' },
+    { go: 'ppt', el: ['#ppt-d'], t: '단원별 상태', d: '단원마다 교재 쪽과 상태가 있어요. "고친 판 대기"는 자료실에 있는 것보다 새로 고친 판이 있다는 뜻이에요. "열기"를 누르면 자료실의 PPT가 열려요.' },
+    { go: 'ppt', el: ['#ppt-d [data-a=edit]'], p: 'admin', t: '고치기', d: '만드는 중이면 몇 쪽까지 했는지 적어요. 자료실에 올리면 저절로 "다 만듦"으로 바뀌어요.', opt: true },
   ]},
   { id: 'units', icon: 'book', title: '과목·단원', desc: '과목별 단원 순서를 정해 시험지·자료·리포트에서 써요.', steps: [
     { go: 'units', el: [R('units')], t: '과목·단원', d: '선생님이 가르치는 과목과 단원 순서예요. 시험지 문항 단원, 자료 등록, 수업 리포트에서 여기 단원을 골라 써요.' },

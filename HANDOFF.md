@@ -12,6 +12,15 @@
 
 
 
+## 수업 PPT 진도 (#ppt, DB 089, 브랜치 claude/lesson-ppt-progress, Claude 2026-12-26, 아직 배포 안 함)
+- 정서진: "운영실에 수업용 ppt 어디까지 만든건지 알려주는 척도가 있으면 좋을거같아, 교재기준 몇p까지 작업이 된건지, 어디단원들이 작업이 된건지".
+- 메뉴 수업 준비 → 수업 PPT 진도(관리자·조교 보기, 고치기는 관리자). 과목마다 '만든 것'과 '자료실' 막대를 따로, 아래에 단원별 교재 쪽·상태·열기.
+- 089 lesson_units(교재 단원 = 한 줄, 파일 없음) + lesson_progress() RPC. 자료실 상태는 저장하지 않고 ops.lesson_import·materials에서 계산: new(지금 판)/old(그 뒤 고친 판 있음, SHA-256 다름)/none.
+- 저절로 바뀌는 것: 서버의 수업 HTML 가져오기가 끝나면(done_at 이 채워지는 순간) 트리거가 그 단원을 '다 만듦'·지금 판으로. 앱에서 'Zero. 과목 _ 코드. 이름' 제목으로 직접 등록해도 자료실에 있는 것으로 셈.
+- PPT를 새로 만들거나 고쳤는데 아직 안 올렸을 때: `python3 -I tools/lesson-ppt/progress.py <PPT 폴더>` 출력(SQL)을 다음 번호 마이그레이션으로. 새 교재는 tools/lesson-ppt/units.json에 단원·쪽을 먼저 넣기.
+- 처음 값: 교재 5권 71단원 모두 만듦. 자료실 43개(지금 판 19, 고친 판 대기 24), 없음 28개. 교재 PDF 쪽마다 글을 PPT와 맞춰 봐서 본문 쪽 빠짐 없음(빈 Note·속표지·정답 쪽 제외).
+- 검증: tools/sql-test/run-089.sh(로컬 PG16, 권한·트리거·두 번 실행), jsdom + 가짜 서버로 관리자·조교·DB 반영 전 화면. 실제 브라우저·운영 로그인 화면은 확인 안 함.
+
 ## 문제은행 그림·한글·화면 사진을 Drive에만 (브랜치 claude/bank-files-drive, DB 077, Claude 2026-12-18, 아직 배포 안 함)
 - 정서진 규칙: "그림같은거 다 구글드라이브에 저장만 하고, 서버에는 주소만". 학원 계정 Drive 'DB 파일' 폴더.
 - 서버 api `files.mjs`: 밤 백업과 같은 Drive 연결(ops.backup_drive)로 올리고 받아요. `POST /files`(직원, 그림·한글만) → `https://…/files/<Drive id>` 주소. `GET /files/<id>`는 문제 그림은 누구나(주소를 아는 사람), 화면 사진은 관리자만. 서버 메모리 64MB 캐시.
