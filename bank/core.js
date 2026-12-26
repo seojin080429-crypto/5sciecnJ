@@ -4,7 +4,22 @@ const SUPABASE_URL = 'https://api-production-79a62a1c.up.railway.app';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6IjVjaWVuY2UiLCJpYXQiOjE3NjUxNTIwMDAsImV4cCI6MjA4MDUxMjAwMH0.kSzqhfAuOSky2zkq-LWM0E_foXMVl8tKTefuWzaiVyA'; // 공개 키(운영실과 같음). 비밀 키는 절대 넣지 마세요.
 const LOGIN_DOMAIN = 'ta.example.com';
 const BANK_VERSION = '__BANK_VERSION__';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: '5cience-bank-auth' } });
+/* 방금 받은 로그인을 서버가 '미래에 만든 것'이라며 돌려보낼 때(PGRST303 JWT issued at future, 2026-12-27):
+   서버의 PostgREST 14.1은 한동안 요청이 없다가 온 첫 요청에서 옛 시각을 봐요(14.18에서 고쳐짐). 서버가 아무것도 하기 전에 돌려보낸 거라
+   저장 요청도 조금 뒤 그대로 다시 보내면 돼요. 개수만 묻는 요청(HEAD)은 이유가 안 적혀 오고 읽기만 해서, 두 번까지 다시 물어봐요. */
+const CLOCK_WAIT = [300, 700, 1500, 3000];
+async function sbFetch(input, init) {
+  for (let i = 0; ; i++) {
+    const r = await fetch(input, init);
+    if (r.status !== 401 || !String(input?.url || input).includes('/rest/v1/')) return r;
+    let again = false;
+    if (String(init?.method || 'GET').toUpperCase() === 'HEAD') again = i < 2;
+    else { const j = await r.clone().json().catch(() => null); again = i < CLOCK_WAIT.length && j?.code === 'PGRST303' && /issued at future|not yet valid/i.test(j.message || ''); }
+    if (!again) { sessionDoubt(); return r; }
+    await sleep(CLOCK_WAIT[i]);
+  }
+}
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: '5cience-bank-auth' }, global: { fetch: sbFetch } });
 const TAURI = window.__TAURI__ || null;
 const DESK = !!(TAURI && TAURI.core);
 const invoke = (cmd, args) => DESK ? TAURI.core.invoke(cmd, args) : Promise.reject(new Error('설치형 문제은행 프로그램에서만 할 수 있어요.'));
@@ -79,7 +94,8 @@ const CURRICULUM_BASE = [
 let CUR = null;
 async function curLoad(force) {
   if (CUR && !force) return CUR;
-  try { const { data } = await sb.from('app_settings').select('value').eq('key', 'curriculum').maybeSingle(); const l = data?.value?.list; CUR = Array.isArray(l) && l.length ? l : CURRICULUM_BASE; } catch { CUR = CUR || CURRICULUM_BASE; }
+  try { const { data, error } = await sb.from('app_settings').select('value').eq('key', 'curriculum').maybeSingle(); if (error) return CUR || CURRICULUM_BASE;   // 못 받았으면 다음에 다시 물어봐요
+    const l = data?.value?.list; CUR = Array.isArray(l) && l.length ? l : CURRICULUM_BASE; } catch { CUR = CUR || CURRICULUM_BASE; }
   return CUR;
 }
 const curNorm = v => String(v || '').replace(/[\s·.]/g, '').toLowerCase();
@@ -173,6 +189,8 @@ async function asDataUrl(u) {
   return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
 }
 function showGate(msg = '') {
+  if (!msg && $('#lf')) return;   // 이미 로그인 화면이면 넣던 번호를 지우지 않아요
+  ROUTE_SEQ++;   // 그리던 화면은 그만둬요
   document.body.innerHTML = `<div class="gate"><div class="card">
     <p class="eyebrow">5CIENCE</p><h1>문제은행</h1><p class="lead" style="font-size:var(--qb-text-body-sm)">운영실과 같은 휴대폰 번호·비밀번호로 로그인해요.</p>
     <form id="lf" novalidate>
@@ -188,24 +206,101 @@ function showGate(msg = '') {
     if (!/^01\d{8,9}$/.test(d)) { err.textContent = '010으로 시작하는 번호를 넣어 주세요.'; return ph.focus(); }
     if (!pw.value) { err.textContent = '비밀번호를 넣어 주세요.'; return pw.focus(); }
     $('#go').disabled = true; $('#go').textContent = '확인 중…';
-    const { error } = await sb.auth.signInWithPassword({ email: `${d}@${LOGIN_DOMAIN}`, password: pw.value });
-    if (error) { err.textContent = /ban/i.test(error.message) ? '꺼진 계정이에요.' : '번호나 비밀번호가 맞지 않아요.'; $('#go').disabled = false; $('#go').textContent = '로그인'; }
+    const { error } = await sb.auth.signInWithPassword({ email: `${d}@${LOGIN_DOMAIN}`, password: pw.value }).catch(e => ({ error: e }));
+    if (error) { err.textContent = /ban/i.test(error.message) ? '꺼진 계정이에요.' : netErr(error) ? '서버에 연결하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.' : '번호나 비밀번호가 맞지 않아요.'; $('#go').disabled = false; $('#go').textContent = '로그인'; }
   });
   ph.focus();
 }
-async function boot(session) {
-  if (!session) { ME = null; return showGate(); }
-  if (ME && ME.id === session.user.id) return;
-  const { data } = await sb.from('profiles').select('id, name, role, active, phone').eq('id', session.user.id).single();
-  if (!data || !data.active || !['admin', 'ta'].includes(data.role)) { await sb.auth.signOut({ scope: 'local' }); return showGate(data ? '쓸 수 없는 계정이에요.' : '계정 정보를 찾지 못했어요.'); }
-  const ch = await sb.rpc('must_change_initial_password');
-  if (!ch.error && ch.data === true) { await sb.auth.signOut({ scope: 'local' }); return showGate('처음 로그인이에요. 운영실 앱에서 비밀번호를 먼저 바꿔 주세요.'); }
-  ME = data;
-  { const mt = await sb.rpc('is_materials_teacher'); ME.teacher = !mt.error && mt.data === true; }
-  await curLoad();
-  shell();
+/* 계정 확인 (2026-12-27 다시 만듦, 정서진 "이거 왜 이렇게 나오냐고")
+   예전엔 켤 때 확인이 세 번 한꺼번에 돌았고, 하나만 실패해도 로그아웃하면서 다른 하나가 로그인된 것처럼 화면을 그렸어요. 이제는
+   - 한 번에 하나만 확인해요. 도는 동안 또 불리면 끝난 뒤 한 번 더 봐요.
+   - 잠깐 안 되는 것(인터넷·서버 오류·401)은 로그인을 그대로 두고 화면을 막은 채 다시 확인해요.
+   - 로그아웃은 진짜 없는 계정(PGRST116)·꺼진 계정·첫 비밀번호, 그리고 로그인 서버가 '끝난 로그인'이라고 할 때만 해요.
+   - ME는 모든 확인(선생님인지까지)이 끝난 뒤에만 채워요. 로그인이 없으면 언제나 로그인 화면이에요. */
+let AUTH_GEN = 0;   // 로그아웃될 때마다 +1. 그 전에 시작한 확인은 버려요
+let BOOT_RUN = -1, BOOT_SEQ = 0, BOOT_AGAIN = false, BOOT_FAILS = 0, BOOT_T = 0, GATE_MSG = '', LEAVING = false;
+const BOOT_WAIT = [500, 1000, 2000, 4000, 8000, 15000];
+const netErr = e => !!e && (e.name === 'AuthRetryableFetchError' || e.name === 'TypeError' || e.status === 0 || e.status >= 500);   // 로그인 서버에 못 닿음(로그인이 끝난 게 아님)
+const noFunc = e => ['PGRST202', '42883'].includes(e?.code);   // 서버에 아직 없는 함수
+async function boot() {
+  if (document.readyState === 'loading') return;   // 화면 파일을 다 읽은 뒤(DOMContentLoaded)에 시작해요
+  const gen = AUTH_GEN;
+  if (BOOT_RUN === gen) { BOOT_AGAIN = true; return; }
+  const seq = ++BOOT_SEQ; BOOT_RUN = gen; BOOT_AGAIN = false; clearTimeout(BOOT_T);
+  let next = 'retry', T = 0;
+  try {   // 답이 안 오고 매달려 있으면 10초(다음엔 20초·30초) 뒤 다시 물어봐요
+    next = await Promise.race([bootCheck(() => gen === AUTH_GEN && seq === BOOT_SEQ), new Promise(r => { T = setTimeout(() => r('slow'), Math.min(30e3, 10e3 * (BOOT_FAILS + 1))); })]);
+  } catch (e) { if (gen === AUTH_GEN) ME = null; console.warn('계정 확인 실패', e); }
+  clearTimeout(T);
+  if (gen !== AUTH_GEN) return;   // 그사이 로그아웃됨: 새 확인이 이미 돌아요
+  BOOT_RUN = -1;
+  if (next === 'retry' || next === 'slow') {
+    BOOT_FAILS++; showHold(BOOT_FAILS, next === 'slow' || navigator.onLine === false);
+    BOOT_T = setTimeout(boot, BOOT_WAIT[Math.min(BOOT_FAILS, BOOT_WAIT.length) - 1]); return;
+  }
+  BOOT_FAILS = 0;
+  if (BOOT_AGAIN) boot();
 }
-sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_OUT') { ME = null; showGate(); } else if (s) boot(s); });
+/* still(): 이 확인이 아직 쓸모 있는지(그사이 로그아웃되거나 새 확인이 시작되면 false) */
+async function bootCheck(still) {
+  const { data, error } = await sb.auth.getSession(); if (!still()) return;
+  const s = data?.session;
+  if (!s) {
+    if (netErr(error)) return ME ? 'ok' : 'retry';   // 로그인은 남아 있는데 지금 서버에 못 닿아요
+    ME = null; showGate(GATE_MSG); GATE_MSG = ''; return 'gate';
+  }
+  if (ME && ME.id === s.user.id) return 'ok';
+  ME = null;
+  const pr = await sb.from('profiles').select('id, name, role, active, phone').eq('id', s.user.id).single(); if (!still()) return;
+  if (pr.error && pr.error.code !== 'PGRST116') return (pr.status === 401 && BOOT_FAILS >= 2 && await sessionDead(still)) ? leave('로그인이 풀렸어요. 다시 로그인해 주세요.') : 'retry';
+  const me = pr.data;
+  if (!me) return leave('계정 정보를 찾지 못했어요.');
+  if (!me.active || !['admin', 'ta'].includes(me.role)) return leave('쓸 수 없는 계정이에요.');
+  const ch = await sb.rpc('must_change_initial_password'); if (!still()) return;
+  if (ch.error && !noFunc(ch.error)) return 'retry';
+  if (ch.data === true) return leave('처음 로그인이에요. 운영실 앱에서 비밀번호를 먼저 바꿔 주세요.');
+  const mt = await sb.rpc('is_materials_teacher'); if (!still()) return;
+  if (mt.error && !noFunc(mt.error)) return 'retry';   // 모르는 채로 들어가면 Drive 칸이 말없이 사라져요
+  await curLoad(); if (!still()) return;
+  ME = { ...me, teacher: mt.data === true };
+  shell(); return 'ok';
+}
+/* 로그아웃하고 로그인 화면으로. 로그인 화면은 SIGNED_OUT 이 그리고, 혹시 안 오면 여기서 그려요 */
+async function leave(msg = '') {
+  GATE_MSG = msg; LEAVING = true; const gen = AUTH_GEN;
+  try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { console.warn('로그아웃 실패', e); }
+  LEAVING = false; if (gen === AUTH_GEN) signedOut(true);
+}
+function signedOut(leaving = LEAVING) {
+  AUTH_GEN++; ME = null; BOOT_FAILS = 0; clearTimeout(BOOT_T);
+  if (!leaving && !GATE_MSG) GATE_MSG = '로그인이 풀렸어요. 다시 로그인해 주세요.';
+  boot();
+}
+/* 로그인 서버에 직접 물어봐요: 정말 끝난 로그인이면 true, 살아 있거나 지금 알 수 없으면 false */
+async function sessionDead(still) {
+  const { data, error } = await sb.auth.getUser().catch(e => ({ error: e }));
+  return still() && !data?.user && !!error && !netErr(error) && error.status !== 429;
+}
+/* 쓰는 중에 서버가 로그인을 안 받아 주면(401) 정말 끝났는지 확인하고, 끝났을 때만 로그인 화면으로 가요. 30초에 한 번까지 */
+let DOUBT_AT = 0;
+async function sessionDoubt() {
+  if (!ME || Date.now() - DOUBT_AT < 30e3) return; DOUBT_AT = Date.now();
+  const gen = AUTH_GEN, still = () => gen === AUTH_GEN && !!ME;
+  const { data, error } = await sb.auth.getSession(); if (!still()) return;
+  if (!data?.session ? !netErr(error) : await sessionDead(still)) leave('로그인이 풀렸어요. 다시 로그인해 주세요.');
+}
+/* 확인이 안 될 때 화면을 막고 보여 줘요. 첫 번째 실패는 거의 바로 풀려서 '불러오는 중'만 보여요 */
+function showHold(n, slow) {
+  ROUTE_SEQ++;
+  document.body.innerHTML = `<div class="gate"><div class="card">
+    <p class="eyebrow">5CIENCE</p><h1>문제은행</h1><p class="lead" id="hold" role="status" style="font-size:var(--qb-text-body-sm)">${n < 2 && !slow ? '불러오는 중…' : '서버에 연결하고 있어요. 로그인은 그대로예요. 연결되면 저절로 열려요.'}</p>
+    ${n < 4 ? '' : `<p class="msg">오래 걸리면 인터넷 연결을 확인해 주세요.</p><div class="bar" style="margin-top:12px"><button class="btn solid" id="hretry">지금 다시 확인</button><button class="btn" id="hout">다시 로그인하기</button></div>`}
+  </div></div>`;
+  $('#hretry')?.addEventListener('click', e => { e.target.disabled = true; boot(); });
+  $('#hout')?.addEventListener('click', e => { e.target.disabled = true; leave(); });
+}
+sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') signedOut(); else boot(); });
+window.addEventListener('online', () => { if (!ME && BOOT_FAILS) boot(); });
 
 /* ---------- 화면 틀·메뉴 ---------- */
 const NAV = [
@@ -231,7 +326,7 @@ function shell() {
       <div class="row"><button class="btn sm" id="theme">${PREF.theme === 'dark' ? '밝게' : '어둡게'}</button><button class="btn sm" id="logout">로그아웃</button></div>
       <button class="btn sm" id="report" title="지금 화면 사진과 오류 기록을 관리자에게 보내요">⚑ 문제 보내기</button></div>
   </nav><main class="main" id="main"></main></div>`;
-  $('#logout').onclick = () => sb.auth.signOut({ scope: 'local' });
+  $('#logout').onclick = () => leave();
   // 문제 보내기(shared/problem-report.js, DB 052): 받은 문제는 운영실 '받은 문제'에서 관리자만 봐요
   window.ProblemReport?.setup({ app: 'bank', sb, toast, version: () => BANK_VERSION });
   $('#report').onclick = () => window.ProblemReport ? ProblemReport.open() : toast('문제 보내기를 불러오지 못했어요.');
@@ -245,7 +340,7 @@ function drawNav(k) {
     const badge = key === 'review' && (NAV_BADGE.review || NAV_BADGE.shared) ? `${NAV_BADGE.shared ? `<span class="n sh" title="공통 검수">공통 ${NAV_BADGE.shared}</span>` : ''}${NAV_BADGE.review ? `<span class="n"${NAV_BADGE.shared ? ' style="margin-left:6px"' : ''}>${NAV_BADGE.review}</span>` : ''}` : key === 'paper' && PAPER.items.length ? `<span class="n">${PAPER.items.length}</span>` : '';
     h += `<a href="#${key}" class="${key === k ? 'on' : ''}">${esc(name)}${badge}</a>`;
   }
-  $('#navl').innerHTML = h;
+  const nl = $('#navl'); if (nl) nl.innerHTML = h;
 }
 const NAV_BADGE = { review: 0, shared: 0 };
 async function refreshBadge() { const [r, sh] = await Promise.all([sb.from('bank_questions').select('id', { count: 'exact', head: true }).eq('status', 'draft'), sb.from('bank_questions').select('id', { count: 'exact', head: true }).not('shared', 'is', null)]); if (!sh.error) NAV_BADGE.shared = sh.count || 0; if (!r.error) { NAV_BADGE.review = r.count || 0; drawNav(curKey()); } }
@@ -300,4 +395,4 @@ async function saveFile(name, bytes) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return true;
 }
 
-document.addEventListener('DOMContentLoaded', async () => { const { data } = await sb.auth.getSession(); boot(data.session); });
+document.addEventListener('DOMContentLoaded', () => boot());

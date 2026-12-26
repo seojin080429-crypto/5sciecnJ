@@ -480,6 +480,14 @@
 - 시험: `node tools/test-choice-table.mjs` (jsdom 이 있으면 `JSDOM_DIR=` 로 편집 화면까지).
 - 이미 들어간 표 선지 329개는 저장소 밖 도구(fix_tables.py)로 서진님이 직접 바꿔요. 사람이 고친 문제는 건너뛰고 `undo` 로 되돌려요. 출시 때는 아직 안 돌렸어요.
 
+## 문제은행 로그인 풀림 (문제은행 0.2.50, Claude 2026-12-27, 정서진 "올리기"로 출시)
+- 정서진: "이거 왜 이렇게 나오냐고"(설정에 Google Drive 칸이 없음). 12-26 22:29, 12-27 00:47 두 번.
+- 서버 원인: PostgREST 14.1의 알려진 오류. 한동안 요청이 없다가 온 첫 요청에서 옛 시각을 봐서, 방금 갱신한 토큰을 'JWT issued at future'(PGRST303, 401)로 돌려보냄. 14.17(#5159)·14.18(#5196)에서 고쳐짐. 운영 로그의 401 본문 79바이트가 이 오류와 같음. 서버는 안 바꿈(올리려면 Railway rest 이미지와 railway/README.md·rehearsal/compose.yml).
+- 앱 원인: boot()가 켤 때 세 번 한꺼번에 돌고, 하나만 실패해도 signOut, 늦게 끝난 boot가 빈 shell()을 그림.
+- 고침(bank/core.js): 확인은 한 번에 하나(boot/bootCheck), 잠깐 실패는 showHold로 막고 다시, 로그아웃은 PGRST116·꺼진 계정·첫 비밀번호·로그인 서버가 끝났다고 할 때만(sessionDead). sbFetch가 '미래 로그인' 401을 조금 뒤 다시 보냄(저장 포함). 쓰는 중 401은 sessionDoubt가 확인.
+- 운영실(index.html)은 안 고침: 프로필 401은 bootRetry로 버티지만, must_change_initial_password가 401이면 아직 로그아웃하고 is_materials_teacher 실패는 말없이 false. 저장도 다시 안 보냄.
+- 시험: `node tools/test-login-hold.mjs`(jsdom, 가짜 서버 27가지. 옛 판은 BANK_DIR로 돌리면 사고가 재현됨). 진짜 supabase-js·맥 앱·운영 로그인으로는 확인 안 함.
+
 ## 난이도 1~9 (2026-12-26, 문제은행 0.2.49 · DB 092·093, 정서진 "넣기"로 출시)
 - 준석쌤: 1~9가 낫다고 하심, 6 = 중상, 7부터 상, 상은 50문제에 3문제쯤. 기준 글은 `bank/ai.js` LEVEL_RULE.
 - DB 092: 새 칸 `bank_questions.level`(1~9). 옛 칸 `difficulty`(1~5)는 옛 앱·PC 저장 도구용으로 남기고 트리거 `bank_questions_level`이 두 칸을 맞춤. 그래서 옛 앱과 새 앱을 섞어 써도 하·중·상이 같음. 앱은 level만 읽고 씀.
