@@ -20,6 +20,7 @@ const ROOT = 'DB 파일';
 // 누구나 열 수 있는 주소로 나가니 그림·한글만 받아요(html·svg 같은 건 안 받아요)
 const OK_MIME = /^(image\/(png|jpeg|webp|gif)|application\/(hwp\+zip|x-hwp|haansofthwp|vnd\.hancom\.hwpx?|octet-stream))$/;
 const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_LESSON_BYTES = 40 * 1024 * 1024; // 수업 HTML(kind=lesson)은 서버만 올려요. 그림이 많은 강의는 27MB
 const ID_RE = /^[\w-]{10,120}$/;
 const sha = buf => createHash('sha256').update(buf).digest('hex');
 const clean = s => String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -49,7 +50,8 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
   async function put({ kind, name, mime, buf, folder, user = null, src = null }) {
     if (!['bank', 'report', 'lesson'].includes(kind)) throw Object.assign(new Error('파일 종류가 올바르지 않아요'), { status: 400 });
     if (!buf?.length) throw Object.assign(new Error('빈 파일이에요'), { status: 400 });
-    if (buf.length > MAX_BYTES) throw Object.assign(new Error('파일이 너무 커요(20MB까지)'), { status: 413 });
+    const max = kind === 'lesson' ? MAX_LESSON_BYTES : MAX_BYTES;
+    if (buf.length > max) throw Object.assign(new Error(`파일이 너무 커요(${max / 1024 / 1024}MB까지)`), { status: 413 });
     mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(mime || '')) ? mime : 'application/octet-stream';
     const tok = await token();
     const parent = await google.folderPath(tok, [ROOT, ...folder.map(clean).filter(Boolean)].slice(0, 6), folders);
@@ -66,7 +68,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
   /* 같은 그림을 여러 번 받지 않게 서버 메모리에 잠깐 담아 둬요(최근 것부터, 합쳐 64MB까지) */
   const cache = new Map(); let cached = 0;
   const remember = (id, v) => {
-    if (v.buf.length > cacheBytes / 3) return; // 수업 HTML(한 강 8~17MB)도 담기게
+    if (v.buf.length > cacheBytes / 2) return; // 수업 HTML(한 강 8~27MB)도 담기게
     cache.set(id, v); cached += v.buf.length;
     for (const [k, x] of cache) { if (cached <= cacheBytes) break; cache.delete(k); cached -= x.buf.length; }
   };
