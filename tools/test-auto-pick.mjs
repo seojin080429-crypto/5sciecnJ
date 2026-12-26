@@ -11,15 +11,15 @@ let failed = 0;
 const PART = process.env.PART;   // calc = 계산만, ui = 화면만
 const test = async (name, f) => { if (PART === 'ui' && name.startsWith('계산')) return; const t = Date.now(); try { await f(); console.log(`통과  ${name} (${Date.now() - t}ms)`); } catch (e) { failed++; console.log(`실패  ${name}\n      ${String(e.stack).split('\n').slice(0, 14).join('\n      ')}`); } };
 
-/* 가짜 문제: 화학·지구과학, 난이도 하(2) 20% · 중(3) 40% · 상(4) 10% · 안 정함 30% (1·5도 조금), 스무 문제마다 하나는 앞 문제와 글이 같음 */
+/* 가짜 문제: 화학·지구과학, 난이도 하(2) 20% · 중(5) 40% · 상(8) 10% · 안 정함 30% (1·9도 조금), 스무 문제마다 하나는 앞 문제와 글이 같음 */
 const MAKE = `(N, DRAFT) => {
   const U = { '화학': ['화학과 우리 생활', '물질 양의 단위, 몰', '화학 반응의 양적 관계', '몰 농도'], '지구과학': ['지구의 역사', '한반도의 암석', '태양계 천체'] };
   let seed = 7; const r = () => (seed = seed * 1103515245 + 12345 & 0x7fffffff) / 0x7fffffff, W = '물질 용액 기체 압력 온도 부피 질량 입자 이온 전자 원자 분자 결합 반응 평형 농도 산성 염기 금속 산소 수소 탄소 질소 염소 비율 그래프 자료 실험 결과 그림'.split(' ');
   const text = i => '[가짜 ' + i + '번] ' + Array.from({ length: 14 }, () => W[r() * W.length | 0] + (r() * 900 + 100 | 0)).join(' ') + '. 이에 대한 설명으로 옳은 것은?';
   const Q = [];
-  for (let i = 1; i <= N + DRAFT; i++) { const s = i % 3 ? '화학' : '지구과학', x = r(), d = x < .02 ? 1 : x < .2 ? 2 : x < .6 ? 3 : x < .68 ? 4 : x < .7 ? 5 : null, twin = i % 20 === 0 && Q[i - 4];
+  for (let i = 1; i <= N + DRAFT; i++) { const s = i % 3 ? '화학' : '지구과학', x = r(), d = x < .02 ? 1 : x < .2 ? 2 : x < .6 ? 5 : x < .68 ? 8 : x < .7 ? 9 : null, twin = i % 20 === 0 && Q[i - 4];
     const body = twin ? twin.body_text : text(i);
-    Q.push({ id: 'q' + i, code: (s === '화학' ? 'CH' : 'ES') + '-T-26-' + String(i).padStart(4, '0'), category: i % 5 ? 'own' : 'private', status: i > N ? 'draft' : 'done', subject: s, units: i % 11 ? [U[s][r() * U[s].length | 0]] : [], difficulty: twin ? twin.difficulty : d,
+    Q.push({ id: 'q' + i, code: (s === '화학' ? 'CH' : 'ES') + '-T-26-' + String(i).padStart(4, '0'), category: i % 5 ? 'own' : 'private', status: i > N ? 'draft' : 'done', subject: s, units: i % 11 ? [U[s][r() * U[s].length | 0]] : [], level: twin ? twin.level : d,
       kind: i % 9 ? 'mc' : 'sa', answer: i % 9 ? String(1 + i % 5) : '답', source: '가짜 문제집 ' + (i % 4 + 1), source_q: i, year: 2020 + i % 7, dup: null, dup_ok: false, origin_id: null, body_text: body, explain: '가짜 해설', review: { level: 'none' }, created_at: '2026-12-19T00:00:00Z', shared: null,
       typed: { stem: body, choices: i % 9 ? ['ㄱ', 'ㄴ', 'ㄱ, ㄴ', 'ㄴ, ㄷ', 'ㄱ, ㄴ, ㄷ'] : [], answer: '1', explain: '가짜 해설', figs: [] } }); }
   return Q; }`;
@@ -33,17 +33,17 @@ const clean = P => { assert.equal(new Set(P.map(q => q.id)).size, P.length, '같
 await test('계산: 6,000문제에서 하 5 · 중 10 · 상 5, 200번', () => { const seen = new Set();
   for (let i = 0; i < 200; i++) { const r = autoPick(big, { e: 5, m: 10, h: 5, any: 0 }); assert.deepEqual(n(lvCount(r.picked)), { e: 5, m: 10, h: 5, none: 0 }); clean(r.picked); r.picked.forEach(q => seen.add(q.id)); assert.equal(Object.keys(r.short).length, 0); }
   assert.ok(seen.size > 2000, '늘 같은 문제만 나오면 안 돼요: ' + seen.size); });
-await test('계산: 하 → 중 → 상 순서로 담김, 1·2=하, 4·5=상, 안 정한 문제는 중이 아님', () => {
-  assert.deepEqual([1, 2, 3, 4, 5, null].map(d => lvOf({ difficulty: d })), ['e', 'e', 'm', 'h', 'h', '']);
+await test('계산: 하 → 중 → 상 순서로 담김, 1~3=하, 4~6=중, 7~9=상, 안 정한 문제는 중이 아님', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, null].map(d => lvOf({ level: d })), ['e', 'e', 'e', 'm', 'm', 'm', 'h', 'h', 'h', '']);
   assert.equal(autoPick(big, { e: 2, m: 2, h: 2, any: 0 }).picked.map(lvOf).join(''), 'eemmhh'); });
-await test('계산: 모자라면 있는 만큼만, 몇 개 모자란지 알려 줌', () => { const P = big.filter(q => lvOf(q) !== 'h').concat(big.filter(q => q.difficulty === 5).slice(0, 2));
+await test('계산: 모자라면 있는 만큼만, 몇 개 모자란지 알려 줌', () => { const P = big.filter(q => lvOf(q) !== 'h').concat(big.filter(q => q.level === 9).slice(0, 2));
   const r = autoPick(P, { e: 3, m: 3, h: 5, any: 0 }); assert.deepEqual({ ...r.short }, { h: 3 }); assert.equal(r.picked.length, 8); });
 await test('계산: 난이도와 단원을 같이 맞춤(하나씩 뽑으면 막히는 경우)', () => {
-  const q = (id, d, u) => ({ id, difficulty: d, units: [u], body_text: '' }), P = [q('a', 2, '가'), q('b', 2, '나'), q('c', 3, '가')];
+  const q = (id, d, u) => ({ id, level: d, units: [u], body_text: '' }), P = [q('a', 2, '가'), q('b', 2, '나'), q('c', 5, '가')];
   for (let i = 0; i < 50; i++) { const r = autoPick(P, { e: 1, m: 1, h: 0, any: 0 }, { '가': 1, '나': 1 }); assert.equal(r.picked.map(x => x.id).sort().join(), 'b,c'); } });
 await test('계산: 6,000문제, 단원 4개 + 난이도 + 상관없이', () => { const P = big.filter(q => q.subject === '화학'), un = { '화학과 우리 생활': 20, '물질 양의 단위, 몰': 20, '화학 반응의 양적 관계': 20, '몰 농도': 20 };
   const r = autoPick(P, { e: 20, m: 40, h: 20, any: 10 }, un); assert.equal(r.picked.length, 90); clean(r.picked); for (const u in un) assert.ok(r.picked.filter(q => q.units.includes(u)).length >= 20, u); const c = lvCount(r.picked); assert.ok(c.e >= 20 && c.m >= 40 && c.h >= 20); });
-await test('계산: 글이 모두 같은 2,000문제면 하나만, 이미 담은 문제와 같은 글이면 안 고름', () => { const P = big.slice(0, 2000).map(q => ({ ...q, body_text: '똑같은 글이 들어 있는 가짜 문제예요. 옳은 것을 고르세요.', difficulty: 3 }));
+await test('계산: 글이 모두 같은 2,000문제면 하나만, 이미 담은 문제와 같은 글이면 안 고름', () => { const P = big.slice(0, 2000).map(q => ({ ...q, body_text: '똑같은 글이 들어 있는 가짜 문제예요. 옳은 것을 고르세요.', level: 5 }));
   assert.equal(autoPick(P, { e: 0, m: 5, h: 0, any: 0 }).picked.length, 1); assert.equal(autoPick(P.slice(1), { e: 0, m: 5, h: 0, any: 0 }, {}, { have: [P[0]] }).picked.length, 0); });
 
 /* ---------- ② 화면 ---------- */

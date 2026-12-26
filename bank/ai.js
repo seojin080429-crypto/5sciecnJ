@@ -91,6 +91,13 @@ const EQ_RULES = `[한글 수식 규칙] 수식·화학식·단위의 위/아래
 /* 모든 AI는 한국 고등학교 교육과정(교과서) 범위 안에서 풀고 설명해요 (정서진 12-11) */
 const SCOPE = `[풀이 기준] 한국 고등학교 교육과정(2022 개정 교과서) 범위 안에서만 풀고 판단해. 교과서에서 배우는 개념·모형·근삿값(예: 전자쌍 반발 이론으로 PCl₃ 결합각 약 107°)을 기준으로 하고, 대학 과정 지식·실험 측정값·최신 연구로 교과서 내용을 고치거나 지적하지 마.`;
 
+/* 난이도 1~9 기준 (준석쌤 12-26 확인: 6 = 중상, 7부터 상, 상은 50문제에 3문제쯤). 사람이 정한 값이 있으면 그 값이 먼저예요 */
+const LEVEL_RULE = `difficulty 는 1~9 숫자(하 1~3, 중 4~6, 상 7~9). 그 단원을 막 배운 보통 고등학생이 시험에서 푼다고 보고, <보기> 문제는 가장 어려운 보기로 정해. 글이 길다고 올리지 마.
+ 1 외운 사실 하나로 바로 고름 / 2 책에 나오는 사실 여러 개 확인 / 3 설명이나 실험 결과를 보고 무엇인지 알아보면 끝
+ 4 개념·공식을 한 번 써먹음 / 5 개념 두세 개를 잇거나 계산을 두 번쯤 이어서 함 / 6 없는 값을 하나 구하면 끝나거나, 늘 하는 순서로 계산을 세 번 이상 이어서 함
+ 7 어디서 시작할지 스스로 찾아 없는 값을 알아낸 뒤 그 값으로 한 번 더 계산 / 8 모르는 것이 두 개 이상 얽혀 있거나 경우를 나눠 찾음 / 9 8처럼 풀면서 조건과 계산까지 긺
+ 7 이상은 드물어. 6과 7 사이에서 헷갈리면 6.`;
+
 function typingPrompt({ subject, units, hasSol, wb, blue, hint }) {
   const solTxt = blue ? ' img2.png 는 같은 문제의 해설판이야: 파란색 글씨가 정답 표시(✓, ○/×, 고친 말)와 해설이야. 파란 글씨는 본문·선택지에 넣지 말고 answer·explain 에만 써.' : hasSol ? ' img2.png 는 그 문제의 해설(정답 포함)이야.' : '';
   return `너는 한국 고등학교 과학 ${wb ? '내신 문제집' : '시험'} 문제를 한글(HWP) 파일로 옮겨 치는 타이핑 담당이야.
@@ -112,8 +119,8 @@ ${hint?.section ? `[문제집 소제목] 이 문제는 '${hint.section}' 부분�
 ${units && units.length ? `이 과목 단원 목록(이 중에서만 골라): ${units.join(' / ')}` : ''}
 
 아래 JSON 하나만 답해. 다른 말은 쓰지 마.
-{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"choice_table":null,"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"unit_reason":"그 단원을 고른 이유 한 줄","difficulty":3,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
-difficulty 는 1(쉬움)~5(어려움).${wb ? ' 번호 옆에 하·중·상 표시가 있으면 하=2, 중=3, 상=4.' : ''}
+{"stem":"본문(줄바꿈은 \\n)","choices":["①번 내용","②번 내용","③","④","⑤"],"choice_table":null,"kind":"mc","ox":[],"answer":"${hasSol ? '해설에 있는 정답(객관식은 번호 숫자, 복수 정답은 2|4)' : '모르면 빈 글'}","explain":"${hasSol ? '해설을 그대로 옮긴 글' : ''}","figures":[{"bbox":[0,0,1000,1000],"desc":"그림 설명"}],"units":["단원 이름"],"unit_reason":"그 단원을 고른 이유 한 줄","difficulty":5,"feature":"문제 특징 한 줄(무엇을 묻는지, 자료 해석·계산 등)"}
+${LEVEL_RULE}${wb ? ' 번호 옆에 하·중·상 표시가 있으면 하=2, 중=5, 상=8.' : ''}
 ${SCOPE}${rulesText('typing')}`;
 }
 
@@ -164,7 +171,8 @@ ${EQ_RULES}
 ${JSON.stringify({ stem: t.stem, ...choiceJson(t), answer: t.answer || q.answer, explain: t.explain }, null, 1)}
 
 아래 JSON 하나만 답해.
-{"stem":"…","choices":["…","…","…","…","…"],"choice_table":null,"kind":"mc","answer":"3","explain":"풀이","feature":"무엇을 바꿨는지 한 줄","difficulty":3}`;
+{"stem":"…","choices":["…","…","…","…","…"],"choice_table":null,"kind":"mc","answer":"3","explain":"풀이","feature":"무엇을 바꿨는지 한 줄","difficulty":5}
+${LEVEL_RULE}${q.level ? ` 원본의 난이도는 ${q.level}이야.` : ''}`;
 }
 
 /* 그림 다시 그리기: AI 프로그램(CLI)이 그림을 보고 SVG 코드로 다시 그려요 → 앱이 PNG로 바꿔 한글 파일에 넣어요. */
@@ -432,7 +440,7 @@ async function aiTypeOne({ qCanvas, sCanvas, pxmm, subject, wb = false, blue = f
   for (let i = 0; i < figs.length; i++) { const f = cropFig(qCanvas, figs[i].bbox, pxmm); t.figs.push({ orig: f.url, gen: null, use: 'orig', w_mm: f.w_mm, h_mm: f.h_mm, desc: String(figs[i].desc || '') }); }
   // 본문에 없는 그림 표시는 끝에 붙여요
   t.figs.forEach((_, i) => { if (!t.stem.includes(`[[그림${i + 1}]]`)) t.stem += `\n[[그림${i + 1}]]`; });
-  const meta = { units: (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)), difficulty: hint?.level || Math.min(5, Math.max(1, Math.round(+j.difficulty) || 3)), feature: String(j.feature || '').slice(0, 200), kind: j.kind === 'sa' || !t.choices.length ? 'sa' : 'mc' };
+  const meta = { units: (Array.isArray(j.units) ? j.units : []).filter(u => unitNames.includes(u)), level: hint?.level || toLevel(j.difficulty), feature: String(j.feature || '').slice(0, 200), kind: j.kind === 'sa' || !t.choices.length ? 'sa' : 'mc' };
   if (PREF.redraw && t.figs.length && drawerTool()) {
     for (let i = 0; i < t.figs.length; i++) { onStep(`그림 ${i + 1} 다시 그리는 중 (${AI_NAME[drawerTool()]})`); try { t.figs[i].gen = await redraw(t.figs[i].orig); t.figs[i].use = 'gen'; } catch (e) { t.figs[i].genError = String(e.message || e).slice(0, 200); } }
   }

@@ -88,9 +88,13 @@ const unitsOf = subject => { const k = curNorm(subject); const e = (CUR || CURRI
 const SUBJ_CODE = s => ({ '통합과학1': 'IS1', '통합과학2': 'IS2', '화학': 'CH', '물질과에너지': 'ME', '화학반응의세계': 'CR', '지구과학': 'ES' })[String(s || '').replace(/\s/g, '')] || 'GN';
 const CAT = { own: '선생님 자체', private: '사설', variant: '사설 변형' };
 const CAT_DIR = { own: '자체', private: '사설', variant: '변형' };
-const DIFF = ['', '1 쉬움', '2 조금 쉬움', '3 보통', '4 조금 어려움', '5 어려움'];
+/* 난이도 1~9 (DB 092 level, 준석쌤 12-26): 하 1~3 · 중 4~6(6 = 중상) · 상 7~9.
+   옛 칸 difficulty(1~5)는 옛 버전 앱이 써서 남겨 뒀어요. DB가 두 칸을 저절로 맞춰 줘서 앱은 level만 읽고 써요. */
+const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const DIFF = ['', '1 하', '2 하', '3 하', '4 중', '5 중', '6 중상', '7 상', '8 상', '9 상'];
+const toLevel = (v, blank = 5) => Math.min(9, Math.max(1, Math.round(+v) || blank));
 /* 개념·유형 태그 (DB 046 tags, 기준: 문제은행_등록준비/태그기준.md, 정서진 12-18 "틀린 문제가 있어도 유사 문제를 알 수 없지 않나?")
-   tags = ['개념:몰 농도 계산', '유형:그래프 해석'] 꼴. 단원(units)·난이도(difficulty)는 따로 있는 칸을 써요. */
+   tags = ['개념:몰 농도 계산', '유형:그래프 해석'] 꼴. 단원(units)·난이도(level)는 따로 있는 칸을 써요. */
 const TAG_KINDS = ['개념', '유형'];
 const normTag = s => String(s ?? '').replace(/[,\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 const tagKey = s => normTag(s).replace(/\s/g, '').toLowerCase();   // 비교용: 띄어쓰기·대소문자 무시
@@ -99,13 +103,13 @@ const withTags = (q, kind, list) => { const keep = (q?.tags || []).filter(t => !
   for (const t of list.map(normTag).filter(Boolean)) if (!seen.has(tagKey(t))) { seen.add(tagKey(t)); out.push(kind + ':' + t); }
   return [...keep, ...out]; };
 /* 비슷한 문제 점수: 같은 과목이어야 하고, 같은 단원이나 같은 개념 태그가 하나는 있어야 해요.
-   같은 단원 +3, 같은 개념 태그마다 +2, 같은 유형 태그마다 +2, 난이도 차이만큼 −1. 태그가 없으면 단원만으로 골라요. */
+   같은 단원 +3, 같은 개념 태그마다 +2, 같은 유형 태그마다 +2, 난이도 2칸 차이마다 −1. 태그가 없으면 단원만으로 골라요. */
 function simScore(q, x) {
   if (!q || !x || x.id === q.id || x.subject !== q.subject) return null;
   const share = (a, b) => { const k = new Set(b.map(tagKey)); return a.filter(v => k.has(tagKey(v))).length; };
   const u = (x.units || []).filter(v => (q.units || []).includes(v)).length, c = share(tagsOf(x, '개념'), tagsOf(q, '개념')), t = share(tagsOf(x, '유형'), tagsOf(q, '유형'));
   if (!u && !c) return null;
-  return (u ? 3 : 0) + 2 * c + 2 * t - Math.abs((x.difficulty || 3) - (q.difficulty || 3));
+  return (u ? 3 : 0) + 2 * c + 2 * t - Math.abs((x.level || 5) - (q.level || 5)) / 2;
 }
 const subjOptions = (sel, blank = '과목 고르기') => `<option value="">${esc(blank)}</option>` + SUBJECTS().map(s => `<option${s === sel ? ' selected' : ''}>${esc(s)}</option>`).join('');
 /* 단원 번호: 과목·단원 메뉴 순서로 'Ⅰ-2 물질 양의 단위, 몰'처럼 (대단원 번호-그 안 순번) */

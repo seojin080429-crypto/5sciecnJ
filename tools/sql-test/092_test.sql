@@ -1,0 +1,18 @@
+create function pg_temp.ok(b boolean, t text) returns void language plpgsql as $f$ begin raise notice '% %', case when b then 'PASS' else 'FAIL' end, t; end $f$;
+select pg_temp.ok((select array_agg(level order by memo) from public.bank_questions where memo like '옛%') = array[1,2,5,8,9]::smallint[], '옛 난이도 1~5 → 1·2·5·8·9');
+select pg_temp.ok((select array_agg(difficulty order by memo) from public.bank_questions where memo like '옛%') = array[1,2,3,4,5]::smallint[], '옛 칸은 그대로');
+select pg_temp.ok((select (level, difficulty) = (7, 4) from public.bank_questions where memo = '묶음:WK-CH-01_30'), '주간지 상 7 → 옛 칸 4');
+select pg_temp.ok((select (level, difficulty) = (6, 3) from public.bank_questions where memo = '묶음:WK-CH-01_38'), '주간지 6 → 옛 칸 3');
+select pg_temp.ok((select (level, difficulty) = (2, 2) from public.bank_questions where memo = '묶음:WK-CH-01_18'), '이미 정한 난이도는 그대로');
+select pg_temp.ok((select level is null and difficulty is null from public.bank_questions where memo is null), '모르는 문제는 빈 칸 그대로');
+select pg_temp.ok(not exists (select 1 from public.bank_questions q join public.snap s using (id) where q.updated_at <> s.updated_at or q.updated_by is distinct from s.updated_by or q.code <> s.code), '고친 시각·사람·코드 그대로');
+set role authenticated;
+update public.bank_questions set level = 3 where memo = '옛5'; select pg_temp.ok((select (level, difficulty) = (3, 2) from public.bank_questions where memo = '옛5'), '새 앱이 level 3 저장 → 2');
+update public.bank_questions set difficulty = 4 where memo = '옛5'; select pg_temp.ok((select (level, difficulty) = (8, 4) from public.bank_questions where memo = '옛5'), '옛 앱이 4 저장 → 8');
+update public.bank_questions set difficulty = 3, answer = '2' where memo = '묶음:WK-CH-01_38'; select pg_temp.ok((select level = 6 from public.bank_questions where memo = '묶음:WK-CH-01_38'), '옛 앱이 난이도를 안 바꾸고 저장하면 6 그대로');
+update public.bank_questions set level = null where memo = '옛1'; select pg_temp.ok((select difficulty is null from public.bank_questions where memo = '옛1'), '난이도 지우기');
+insert into public.bank_questions (subject, category, img, memo, level) values ('화학','own','data:image/x','새1',9); select pg_temp.ok((select difficulty = 5 from public.bank_questions where memo = '새1'), '새 앱으로 새 문제');
+insert into public.bank_questions (subject, category, img, memo, difficulty) values ('화학','own','data:image/x','새2',3); select pg_temp.ok((select level = 5 from public.bank_questions where memo = '새2'), '옛 앱으로 새 문제');
+do $$ begin update public.bank_questions set level = 10 where memo = '새1'; raise notice 'FAIL 10은 막혀야 함'; exception when check_violation then raise notice 'PASS 10은 막힘'; end $$;
+reset role; set role anon;
+do $$ begin perform level from public.bank_questions; raise notice 'FAIL 로그인 없이 보이면 안 됨'; exception when insufficient_privilege then raise notice 'PASS 로그인 없이는 못 봄'; end $$;

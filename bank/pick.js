@@ -1,11 +1,11 @@
 // 시험지 자동 고르기 계산 (정서진 12-24: "하 몇문제 중 몇문제 상 몇문제 이렇게 나눠서 고를 수 있게")
 // 화면은 views3.js. 여기는 '어떤 문제를 고를지'만 정해요.
 'use strict';
-/* 난이도 칸(1~5)을 하·중·상으로 묶어요: 하 = 1·2, 중 = 3, 상 = 4·5.
-   문제집의 하·중·상은 2·3·4로 저장돼 있어서(BANK_LEVEL) 1·3·5로만 보면 하·상이 하나도 안 나와요.
+/* 난이도 칸(1~9)을 하·중·상으로 묶어요: 하 = 1~3, 중 = 4~6, 상 = 7~9 (준석쌤 12-26).
+   문제집의 하·중·상은 2·5·8로 저장해요(BANK_LEVEL).
    난이도를 안 정한 문제는 '중'으로 치지 않고 따로 둬요('난이도 상관없이'로만 골라져요). */
-const PICK_LV = [['e', '하', '쉬움·조금 쉬움'], ['m', '중', '보통'], ['h', '상', '조금 어려움·어려움']];
-const lvOf = q => { const d = +q?.difficulty || 0; return !d ? '' : d <= 2 ? 'e' : d === 3 ? 'm' : 'h'; };
+const PICK_LV = [['e', '하', '난이도 1~3'], ['m', '중', '난이도 4~6'], ['h', '상', '난이도 7~9']];
+const lvOf = q => { const d = +q?.level || 0; return !d ? '' : d <= 3 ? 'e' : d <= 6 ? 'm' : 'h'; };
 const lvName = k => PICK_LV.find(x => x[0] === k)?.[1] || '';
 const lvCount = L => { const c = { e: 0, m: 0, h: 0, none: 0 }; L.forEach(q => { c[lvOf(q) || 'none']++; }); return c; };
 const lvText = L => { const c = lvCount(L); return [...PICK_LV.map(([k, v]) => c[k] ? `${v} ${c[k]}` : ''), c.none ? `난이도 없음 ${c.none}` : ''].filter(Boolean).join(' · '); };

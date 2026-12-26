@@ -1,6 +1,6 @@
 // 화면 1: 홈 · PDF로 문제 올리기 · 확인 기다리는 문제 · 문제 확인/고치기 · 기존 한글 문제 옮기기
 'use strict';
-const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, difficulty, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by, dup, dup_ok, shared, tags';
+const Q_COLS = 'id, code, category, origin_id, variant_no, subject, units, level, kind, answer, w_mm, h_mm, source, source_q, source_kind, book_page, year, school, feature, status, review, created_at, updated_at, created_by, dup, dup_ok, shared, tags';
 const catTag = c => `<span class="tag ${esc(c)}">${esc(CAT[c] || c)}</span>`;
 const revTag = r => r?.pending ? `<span class="tag" title="${esc(r.pending.error || '')}">${(r.pending.tries || 0) >= 3 ? '타이핑 실패 · 다시 타이핑' : '타이핑 기다림'}</span>` : !r || r.level === 'none' ? '' : r.level === 'red' ? '<span class="tag red">검수 빨강</span>' : r.level === 'yellow' ? '<span class="tag yellow">검수 노랑</span>' : '<span class="tag ok">검수 통과</span>';
 
@@ -365,7 +365,7 @@ function makeWork(wid) {
     let k = 0;
     for (const it of m.list) { msg.textContent = `저장 중… ${++k}/${m.list.length}`;
       const { im, sim } = await itemImages(m, it), hint = boxHint(it);
-      await saveQuestion({ ...(hint.level ? { difficulty: hint.level } : {}), subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null, body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' '), status: 'draft', kind: 'mc' }); }
+      await saveQuestion({ ...(hint.level ? { level: hint.level } : {}), subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null, body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' '), status: 'draft', kind: 'mc' }); }
     msg.className = 'msg good'; msg.textContent = `${m.list.length}문제를 저장했어요(확인 전). AI 타이핑은 문제 화면에서 다시 할 수 있어요.`; refreshBadge();
   };
   $('#go').onclick = async () => {
@@ -482,7 +482,7 @@ async function runTyping(m) {
       row.msg = '저장 중(이어하기 준비)'; drawJob();
       try { const { im, sim, blue } = await itemImages(m, it), hint = boxHint(it);
         const q = await saveQuestion({ subject: m.subject, category: m.cat, year: m.year, school: m.school, source: m.source, source_kind: m.sk, book_page: m.page, source_q: it.n, img: im.url, w_mm: im.w, h_mm: im.h, sol_img: sim?.url || null, sol_w_mm: sim?.w || null, sol_h_mm: sim?.h || null,
-          body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', kind: 'mc', ...(hint.level ? { difficulty: hint.level } : {}),
+          body_text: it.q.map(b => bankTextIn(m.pages[b.p], b)).join(' ').slice(0, 4000), status: 'draft', kind: 'mc', ...(hint.level ? { level: hint.level } : {}),
           review: { level: 'none', pending: { pc: PC_ID, wb: m.sk === 'workbook', blue, hint, tries: 0, at: new Date().toISOString() } } });
         row.id = q.id; row.code = q.code; row.msg = '기다리는 중';
       } catch (e) { row.st = 'err'; row.msg = '저장 실패: ' + (e.message || e); }
@@ -516,7 +516,7 @@ async function typeQueue(job) {
         const qc = await urlToCanvas(q.img), sc = q.sol_img ? await urlToCanvas(q.sol_img) : null;
         const r = await aiTypeOne({ qCanvas: qc, sCanvas: sc, pxmm: qc.width / (q.w_mm || 100), subject: q.subject, wb: !!pend.wb, blue: !!pend.blue, hint: pend.hint || null, onStep: t => { row.msg = t; drawJob(); } });
         row.msg = '저장 중'; drawJob();
-        const nq = await saveQuestion({ typed: r.typed, review: r.review, units: r.meta.units, difficulty: r.meta.difficulty, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' }, { id: q.id });
+        const nq = await saveQuestion({ typed: r.typed, review: r.review, units: r.meta.units, level: r.meta.level, feature: r.meta.feature, kind: r.meta.kind, answer: r.typed.answer || '' }, { id: q.id });
         row.st = 'done'; row.msg = doneMsg(nq, r);
       } catch (e) { row.st = 'err'; let more = ''; try { more = await pendFail(row.id, pend, e); } catch {} row.msg = '실패: ' + (e.message || e) + more; }
       finally { slotGive(); }
@@ -655,7 +655,7 @@ VIEWS.q = async (main, [id]) => {
         <label class="f">본문<textarea name="stem" rows="9">${esc(t.stem)}</textarea></label>
         <div id="chs"></div><div class="bar" style="margin-top:6px"><button type="button" class="btn sm" id="addch">보기 더하기</button><button type="button" class="btn sm" id="noch">서술형(보기 없음)</button><span id="ctbar" class="bar"></span></div>
         <div class="grid g2" style="gap:10px;margin-top:10px"><label class="f">정답 <small class="faint">복수 정답 2|4</small><input name="answer" value="${esc(t.answer || q.answer || '')}"></label>
-          <label class="f">난이도<select name="difficulty"><option value="">안 정함</option>${[1, 2, 3, 4, 5].map(d => `<option value="${d}"${q.difficulty === d ? ' selected' : ''}>${DIFF[d]}</option>`).join('')}</select></label></div>
+          <label class="f">난이도<select name="level"><option value="">안 정함</option>${LEVELS.map(d => `<option value="${d}"${q.level === d ? ' selected' : ''}>${DIFF[d]}</option>`).join('')}</select></label></div>
         <label class="f" style="margin-top:10px">해설<textarea name="explain" rows="5">${esc(t.explain || '')}</textarea></label>
         <h3 style="margin-top:16px">그림 <small class="dim cap">원본 또는 다시 그린 그림 중 골라요</small></h3><div class="figs" id="figs"></div>
         <h3 style="margin-top:16px">문제 정보</h3>
@@ -779,10 +779,10 @@ VIEWS.q = async (main, [id]) => {
     try { const qc = await urlToCanvas(q.img), sc = q.sol_img ? await urlToCanvas(q.sol_img) : null;
       const res = await aiTypeOne({ qCanvas: qc, sCanvas: sc, pxmm: qc.width / (q.w_mm || 100), subject: ed.subject.value, onStep: s => { b.textContent = s; } });
       await offloadRow(res, { code: q.code, subject: q.subject });   // 새로 자른 그림도 Drive로
-      await sb.from('bank_questions').update({ typed: res.typed, review: res.review, answer: res.typed.answer || q.answer || '', units: units.length ? units : res.meta.units, difficulty: q.difficulty || res.meta.difficulty, feature: q.feature || res.meta.feature, kind: res.meta.kind }).eq('id', q.id);
+      await sb.from('bank_questions').update({ typed: res.typed, review: res.review, answer: res.typed.answer || q.answer || '', units: units.length ? units : res.meta.units, level: q.level || res.meta.level, feature: q.feature || res.meta.feature, kind: res.meta.kind }).eq('id', q.id);
       route();
     } catch (err) { toast(String(err.message || err), 6000); b.disabled = false; b.textContent = '다시 타이핑'; } };
-  const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', difficulty: +ed.difficulty.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_kind: ed.source_kind.value, book_page: ed.book_page.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null, tags: withTags({ tags: withTags(q, '개념', ed.t_concept.value.split(',')) }, '유형', ed.t_type.value.split(',')) }; };
+  const rowOf = () => { readForm(); return { typed: t, answer: t.answer, kind: t.choices.length ? 'mc' : 'sa', level: +ed.level.value || null, category: q.category === 'variant' ? 'variant' : ed.category.value, subject: ed.subject.value || null, units, year: +ed.year.value || null, school: ed.school.value.trim() || null, source: ed.source.value.trim() || null, source_kind: ed.source_kind.value, book_page: ed.book_page.value.trim() || null, source_q: +ed.source_q.value || null, feature: ed.feature.value.trim() || null, memo: ed.memo.value.trim() || null, tags: withTags({ tags: withTags(q, '개념', ed.t_concept.value.split(',')) }, '유형', ed.t_type.value.split(',')) }; };
   // 구분·과목이 바뀌면 코드가 새로 붙어요: 변형·한글 파일도 맞추고 화면을 새 코드로 다시 열어요
   const recoded = async nq => { if (!nq || nq.code === q.code) return false; await rewriteAfterRecode([q.id]); toast(`문제 코드가 ${q.code} → ${nq.code}로 바뀌었어요.`, 5000); return true; };
   $('#keep').onclick = async () => { msg.className = 'msg'; msg.textContent = '저장 중…'; try { const nq = await saveQuestion(rowOf(), { id: q.id }); msg.className = 'msg good'; msg.textContent = '저장했어요.'; if (await recoded(nq)) route(); } catch (e) { msg.className = 'msg bad'; msg.textContent = e.message; } };

@@ -41,7 +41,7 @@ const IMG_CACHE = new Map();
 async function loadImgs(ids) { const need = ids.filter(id => !IMG_CACHE.has(id)); for (let i = 0; i < need.length; i += 20) { const r = await sb.from('bank_questions').select('id, img').in('id', need.slice(i, i + 20)); (r.data || []).forEach(x => IMG_CACHE.set(x.id, x.img)); } }
 function filterQs(L) {
   const words = SF.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return L.filter(q => (!SF.dup || (q.dup?.length && !q.dup_ok)) && (!SF.cat || q.category === SF.cat) && (!SF.subject || q.subject === SF.subject) && (!SF.unit || (q.units || []).includes(SF.unit)) && (!SF.diff || String(q.difficulty) === SF.diff)
+  return L.filter(q => (!SF.dup || (q.dup?.length && !q.dup_ok)) && (!SF.cat || q.category === SF.cat) && (!SF.subject || q.subject === SF.subject) && (!SF.unit || (q.units || []).includes(SF.unit)) && (!SF.diff || (LEVELS.includes(+SF.diff) ? String(q.level) === SF.diff : lvOf(q) === SF.diff))
     && (!SF.sk || (q.source_kind || 'exam') === SF.sk) && (!SF.kind || q.kind === SF.kind) && (!SF.status || q.status === SF.status) && (!SF.year || String(q.year) === SF.year) && (!SF.school || (q.school || '').includes(SF.school))
     && words.every(w => [q.code, q.body_text, q.feature, q.source, q.book_page, q.school, q.memo, ...(q.units || []), ...(q.tags || [])].join(' ').toLowerCase().includes(w)));
 }
@@ -57,7 +57,7 @@ VIEWS.search = async main => {
       <label class="f">상태<select name="status"><option value="">모두</option><option value="done"${SF.status === 'done' ? ' selected' : ''}>확인 끝</option><option value="draft"${SF.status === 'draft' ? ' selected' : ''}>확인 전</option></select></label>
       <label class="f">과목<select name="subject">${subjOptions(SF.subject, '모두')}</select></label>
       <label class="f">단원<select name="unit"><option value="">모두</option>${unitOptions(SF.subject, [SF.unit])}</select></label>
-      <label class="f">난이도<select name="diff"><option value="">모두</option>${[1, 2, 3, 4, 5].map(d => `<option value="${d}"${SF.diff === String(d) ? ' selected' : ''}>${DIFF[d]}</option>`).join('')}</select></label>
+      <label class="f">난이도<select name="diff"><option value="">모두</option>${PICK_LV.map(([k, v]) => `<option value="${k}"${SF.diff === k ? ' selected' : ''}>${v} 전체</option>`).join('')}${LEVELS.map(d => `<option value="${d}"${SF.diff === String(d) ? ' selected' : ''}>${DIFF[d]}</option>`).join('')}</select></label>
       <label class="f">형식<select name="kind"><option value="">모두</option><option value="mc"${SF.kind === 'mc' ? ' selected' : ''}>객관식</option><option value="sa"${SF.kind === 'sa' ? ' selected' : ''}>서술형</option></select></label>
       <label class="f">연도<select name="year"><option value="">모두</option>${years.map(y => `<option${SF.year === String(y) ? ' selected' : ''}>${y}</option>`).join('')}</select></label>
       <label class="f">학교<input name="school" value="${esc(SF.school)}"></label>
@@ -77,7 +77,7 @@ VIEWS.search = async main => {
     await loadImgs(cur.map(q => q.id)); if (!ok()) return;
     $('#ql').innerHTML = cur.map(q => `<div class="qc${inPaper(q.id) ? ' on' : ''}" data-id="${q.id}"><div class="top"><label class="chk" title="출처 한꺼번에 바꾸기용으로 고르기"><input type="checkbox" data-sel${QSEL.has(q.id) ? ' checked' : ''} aria-label="${esc(q.code)} 고르기"></label><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}${dupTag(q)}${q.status === 'draft' ? '<span class="tag">확인 전</span>' : ''}${q.kind === 'sa' ? '<span class="tag">서술형</span>' : ''}${q.source_kind === 'workbook' ? '<span class="tag">문제집</span>' : ''}</div>
       <div class="body">${IMG_CACHE.get(q.id) ? `<img class="orig" src="${IMG_CACHE.get(q.id)}" alt="${esc(q.code)}" loading="lazy">` : `<p>${esc((q.body_text || '').slice(0, 200))}</p>`}</div>
-      <div class="meta"><span>${esc(q.subject || '')}</span><span>${esc(unitsText(q))}</span>${q.difficulty ? `<span>난이도 ${DIFF[q.difficulty]}</span>` : ''}${rateTxt(q.id) ? `<span>${rateTxt(q.id)}</span>` : ''}${q.year ? `<span>${q.year}</span>` : ''}${q.school ? `<span>${esc(q.school)}</span>` : ''}${q.source_kind === 'workbook' && q.source ? `<span>${esc(q.source)}${q.book_page ? ' ' + esc(q.book_page) + '쪽' : ''}</span>` : ''}${q.feature ? `<span>${esc(q.feature)}</span>` : ''}</div>
+      <div class="meta"><span>${esc(q.subject || '')}</span><span>${esc(unitsText(q))}</span>${q.level ? `<span>난이도 ${DIFF[q.level]}</span>` : ''}${rateTxt(q.id) ? `<span>${rateTxt(q.id)}</span>` : ''}${q.year ? `<span>${q.year}</span>` : ''}${q.school ? `<span>${esc(q.school)}</span>` : ''}${q.source_kind === 'workbook' && q.source ? `<span>${esc(q.source)}${q.book_page ? ' ' + esc(q.book_page) + '쪽' : ''}</span>` : ''}${q.feature ? `<span>${esc(q.feature)}</span>` : ''}</div>
       <div class="acts"><button class="btn sm ${inPaper(q.id) ? '' : 'solid'}" data-a="pick">${inPaper(q.id) ? '빼기' : '담기'}</button><a class="btn sm" href="#q/${q.id}">열기</a></div></div>`).join('') || '<p class="empty">찾는 문제가 없어요.</p>';
     $('#pager').innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<button class="btn sm ${i === SF.page ? 'solid' : ''}" data-p="${i}">${i + 1}</button>`).join('') : '';
     selCount();
@@ -212,7 +212,7 @@ async function makeVariant(q) {
       const checkers = tools.filter(x => x !== tool).slice(0, 2);
       const res = await Promise.all(checkers.map(async tool2 => { try { const r = aiJson(await aiRun(tool2, variantCheckPrompt(t), [])); const issues = Array.isArray(r.issues) ? r.issues : []; if (r.my_answer && t.answer && !sameAns(r.my_answer, t.answer)) issues.push({ where: 'answer', wrong: t.answer, right: String(r.my_answer), why: `${AI_NAME[tool2]}가 푼 답이 달라요` }); return { tool: tool2, ok: true, issues }; } catch (e) { return { tool: tool2, ok: false, error: String(e.message || e) }; } }));
       const review = mergeReview(res);
-      const row = await saveQuestion({ category: 'variant', origin_id: q.id, subject: q.subject, units: q.units || [], difficulty: Math.min(5, Math.max(1, +j.difficulty || q.difficulty || 3)), kind: t.choices.length ? 'mc' : 'sa', answer: t.answer, typed: t, review, feature: String(j.feature || '').slice(0, 200), year: new Date().getFullYear(), source: `${q.code} 변형`, status: 'draft', body_text: t.stem.slice(0, 4000) });
+      const row = await saveQuestion({ category: 'variant', origin_id: q.id, subject: q.subject, units: q.units || [], level: toLevel(j.difficulty, q.level || 5), kind: t.choices.length ? 'mc' : 'sa', answer: t.answer, typed: t, review, feature: String(j.feature || '').slice(0, 200), year: new Date().getFullYear(), source: `${q.code} 변형`, status: 'draft', body_text: t.stem.slice(0, 4000) });
       lastId = row.id;
     }
     veil.remove(); refreshBadge();
@@ -293,7 +293,7 @@ VIEWS.wrong = async (main, [roundId, studId]) => {
   // 다 맞은 학생용 심화 문제 후보: 이 시험 단원의 확인 끝 자체·변형 문제 중 어려운 것 (반에서 많이 틀린 문항 변형 먼저)
   const testQs = items.map(id => byId.get(id)).filter(Boolean), testUnits = new Set(testQs.flatMap(q => q.units || [])), testSubj = new Set(testQs.map(q => q.subject));
   const hard = L.filter(x => outward(x) && !inTest.has(x.id) && testSubj.has(x.subject) && (x.units || []).some(u => testUnits.has(u)))
-    .sort((a, b) => (b.difficulty || 3) - (a.difficulty || 3) || rateOf(b.id) - rateOf(a.id));
+    .sort((a, b) => (b.level || 5) - (a.level || 5) || rateOf(b.id) - rateOf(a.id));
   // 비슷한 문제 후보: 공개할 수 있는 문제 중 이번 시험 문제·그 변형은 빼고, 점수(simScore: 단원·개념·유형 태그·난이도) 높은 순, 같으면 오답률 높은 순
   const simFor = (q, skip) => L.filter(x => outward(x) && !skip(x) && !inTest.has(x.id) && !inTest.has(x.origin_id)).map(x => [x, simScore(q, x)]).filter(([, v]) => v != null)
     .sort((a, b) => b[1] - a[1] || rateOf(b[0].id) - rateOf(a[0].id)).map(([x]) => x);
@@ -404,7 +404,7 @@ async function wrongNoteMake(main, ok, C) {
         return `<div style="padding:12px 0;border-top:1px solid var(--qb-color-hairline)"><p style="margin:0 0 8px"><b>시험 ${w.i + 1}번</b> · 정답 <b>${ansTxt(t.answers?.[w.i] || q.answer)}</b></p>${f?.sol_img ? `<div style="max-width:640px">${img(f.sol_img, `${w.i + 1}번 해설`)}</div>` : ''}${ex}${!f?.sol_img && !ex ? '<p class="dim">해설 그림·글이 없어요. 문제 화면에서 해설을 넣으면 여기와 학생 링크에 나와요.</p>' : ''}</div>`; }).join('')}</div>`
     : '<div class="card"><p class="dim">다 맞았어요. 틀린 문제가 없어서 \'관련 문제 더 풀어보기\'의 심화 문제만 넣어요.</p></div>';
   const card = c => { const q = byId.get(c.q), f = FULL.get(c.q);
-    return `<label class="card" style="display:block;padding:12px;cursor:pointer;margin:0"><div class="bar" style="margin-bottom:6px"><input type="checkbox" data-q="${c.q}"${picked.has(c.q) ? ' checked' : ''}><span class="tag ${q.category}">${WHY[c.why] || ''}</span><small class="dim code">${esc(q.code || '')}</small><span class="sp"></span><small class="dim">${DIFF[q.difficulty] || ''} ${rateTxt(q.id)}</small></div>${img(f?.img, q.code || '')}</label>`; };
+    return `<label class="card" style="display:block;padding:12px;cursor:pointer;margin:0"><div class="bar" style="margin-bottom:6px"><input type="checkbox" data-q="${c.q}"${picked.has(c.q) ? ' checked' : ''}><span class="tag ${q.category}">${WHY[c.why] || ''}</span><small class="dim code">${esc(q.code || '')}</small><span class="sp"></span><small class="dim">${DIFF[q.level] || ''} ${rateTxt(q.id)}</small></div>${img(f?.img, q.code || '')}</label>`; };
   const group = (title, list) => list.length ? `<h3 style="margin:18px 0 8px">${title}</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">${list.map(card).join('')}</div>` : '';
   const shown = new Set(), take = f => cand.filter(c => !shown.has(c.q) && f(c)).map(c => (shown.add(c.q), c));
   const relHtml = (wrong.map(w => group(`시험 ${w.i + 1}번 관련`, take(c => c.of === w.qid && c.why !== 'hot'))).join('')
@@ -466,7 +466,7 @@ VIEWS.book = async main => {
         ids = L.filter(q => q.code && q.code.startsWith(pre + '-') && q.code >= a && q.code <= b + '~').sort((x, y) => x.code.localeCompare(y.code)).map(q => q.id); } }
     if (!ids.length) { bm.className = 'msg bad'; return bm.textContent = '맞는 문제가 없어요.'; }
     const r = await sb.from('bank_questions').select('*').in('id', ids); const byId = new Map((r.data || []).map(q => [q.id, q])); const qs = ids.map(id => byId.get(id)).filter(Boolean);
-    const md = qs.map((q, i) => `## ${i + 1}. [${q.code}] ${CAT[q.category]} · ${q.subject || ''} · ${(q.units || []).join(', ')}${q.difficulty ? ` · 난이도 ${q.difficulty}` : ''}\n${q.typed ? q.typed.stem + (q.typed.choices?.length ? '\n' + (q.typed.choice_table?.head?.some(Boolean) ? '| ' + q.typed.choice_table.head.join(' | ') + '\n' : '') + q.typed.choices.map((c, k) => `${CIRC[k]} ${c}`).join('\n') : '') : '(타이핑 없음: 한글 파일의 그림 참고)'}\n정답: ${q.answer || ''}${q.typed?.explain ? `\n해설: ${q.typed.explain}` : ''}`).join('\n\n');
+    const md = qs.map((q, i) => `## ${i + 1}. [${q.code}] ${CAT[q.category]} · ${q.subject || ''} · ${(q.units || []).join(', ')}${q.level ? ` · 난이도 ${DIFF[q.level]}` : ''}\n${q.typed ? q.typed.stem + (q.typed.choices?.length ? '\n' + (q.typed.choice_table?.head?.some(Boolean) ? '| ' + q.typed.choice_table.head.join(' | ') + '\n' : '') + q.typed.choices.map((c, k) => `${CIRC[k]} ${c}`).join('\n') : '') : '(타이핑 없음: 한글 파일의 그림 참고)'}\n정답: ${q.answer || ''}${q.typed?.explain ? `\n해설: ${q.typed.explain}` : ''}`).join('\n\n');
     const intro = `# 5CIENCE 문제은행 · 교재 작업용 ${qs.length}문제\n수식은 $ $ 안 한글(HWP) 수식 문법, [[그림N]]은 함께 준 한글 파일의 그림이에요. 사설 문제는 학원 안 교재에만 쓰고, 밖으로 나가는 교재엔 변형·자체 문제만 써 주세요.\n\n`;
     $('#bo').innerHTML = `<div class="card"><div class="bar"><b>${qs.length}문제</b>${qs.some(q => q.category === 'private') ? '<span class="tag private">사설 포함</span>' : ''}<span class="sp"></span><button class="btn" id="cp">AI에게 줄 글 복사</button><button class="btn" id="smd">글 파일(.md) 저장</button><button class="btn solid" id="shw">한글 파일 저장</button></div><textarea rows="16" style="width:100%;margin-top:10px" class="code" readonly>${esc(intro + md)}</textarea></div>`;
     $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(intro + md); toast('복사했어요.'); } catch { toast('복사하지 못했어요. 글 상자에서 직접 복사해 주세요.'); } };

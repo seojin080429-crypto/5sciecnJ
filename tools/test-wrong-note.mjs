@@ -23,12 +23,12 @@ assert.deepEqual(tagsOf({ tags: ['개념:몰 농도', '유형:그래프 해석']
 assert.equal(tagKey('몰 농도'), tagKey('몰농도'));
 
 // 3) 비슷한 문제 점수
-const Q = { id: 'q', subject: '화학', units: ['몰 농도'], difficulty: 3, tags: ['개념:용액 희석', '유형:그래프 해석'] };
-const same = { id: 'a', subject: '화학', units: ['몰 농도'], difficulty: 3, tags: ['개념:용액희석', '유형:그래프 해석'] };
-const unitOnly = { id: 'b', subject: '화학', units: ['몰 농도'], difficulty: 5, tags: [] };
-const conceptOther = { id: 'c', subject: '화학', units: ['중화 반응과 중화 적정'], difficulty: 3, tags: ['개념:용액 희석'] };
-const typeOnly = { id: 'd', subject: '화학', units: ['화학 평형'], difficulty: 3, tags: ['유형:그래프 해석'] };
-const otherSubj = { id: 'e', subject: '지구과학', units: ['몰 농도'], difficulty: 3, tags: ['개념:용액 희석'] };
+const Q = { id: 'q', subject: '화학', units: ['몰 농도'], level: 5, tags: ['개념:용액 희석', '유형:그래프 해석'] };
+const same = { id: 'a', subject: '화학', units: ['몰 농도'], level: 5, tags: ['개념:용액희석', '유형:그래프 해석'] };
+const unitOnly = { id: 'b', subject: '화학', units: ['몰 농도'], level: 9, tags: [] };
+const conceptOther = { id: 'c', subject: '화학', units: ['중화 반응과 중화 적정'], level: 5, tags: ['개념:용액 희석'] };
+const typeOnly = { id: 'd', subject: '화학', units: ['화학 평형'], level: 5, tags: ['유형:그래프 해석'] };
+const otherSubj = { id: 'e', subject: '지구과학', units: ['몰 농도'], level: 5, tags: ['개념:용액 희석'] };
 assert.equal(simScore(Q, same), 3 + 2 + 2);
 assert.equal(simScore(Q, unitOnly), 3 - 2);
 assert.equal(simScore(Q, conceptOther), 2);
@@ -36,7 +36,7 @@ assert.equal(simScore(Q, typeOnly), null, '유형만 같으면 비슷한 문제�
 assert.equal(simScore(Q, otherSubj), null);
 assert.equal(simScore(Q, Q), null);
 // 태그 없는 옛 문제: 단원만으로 골라요
-assert.equal(simScore({ id: 'x', subject: '화학', units: ['몰 농도'] }, { id: 'y', subject: '화학', units: ['몰 농도'], difficulty: 2 }), 3 - 1);
+assert.equal(simScore({ id: 'x', subject: '화학', units: ['몰 농도'] }, { id: 'y', subject: '화학', units: ['몰 농도'], level: 3 }), 3 - 1);
 // 단원도 태그도 없으면 못 골라요
 assert.equal(simScore({ id: 'x', subject: '화학', units: [] }, unitOnly), null);
 console.log('오답노트 도우미 시험 모두 통과');

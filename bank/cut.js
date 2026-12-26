@@ -37,7 +37,7 @@ async function bankPagesFrom(file) {
 }
 const BANK_NUM = /^\s*0?(\d{1,2})\s*(?:[.)．]|번(?![가-힣]))/;
 /* 글자가 있는 PDF에서 문항 번호를 찾아 문제 칸 잡기. 번호가 1씩 이어지는 가장 긴 줄을 써요 (보기·본문 속 숫자는 빠져요). */
-const BANK_LEVEL = { '하': 2, '중': 3, '상': 4 };
+const BANK_LEVEL = { '하': 2, '중': 5, '상': 8 };   // 난이도 1~9에서 하·중·상의 가운데
 /* opts.wb = 내신 문제집: 001·002처럼 세 자리 큰 번호를 기준으로 잡아요(번호 뒤 점 없음). 번호 옆 하·중·상은 난이도로. */
 function bankDetect(pages, kind, opts = {}) {
   const cands = [];

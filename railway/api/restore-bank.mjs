@@ -56,6 +56,9 @@ export async function restoreBank(client, buf, { apply = false, overwrite = fals
         where c.contype = 'f' and c.confdeltype = 'n' and cardinality(c.conkey) = 1 and c.conrelid = any($1::regclass[])`, [Object.keys(rows).map(tbl)])).rows;
       for (const f of fks) await client.query(`update ${f.t} x set ${ident(f.col)} = null where x.${ident(f.col)} is not null and not exists (select 1 from ${f.rt} y where y.${ident(f.rcol)} = x.${ident(f.col)})`);
     }
+    // 092 전 백업에는 난이도 1~9(level) 칸이 없어요. 되살린 문제는 옛 난이도(1~5)로 채워요
+    if (apply && rows['public.bank_questions'] && (await client.query(`select 1 from pg_attribute where attrelid = 'public.bank_questions'::regclass and attname = 'level' and not attisdropped`)).rowCount)
+      await client.query(`update public.bank_questions set level = (array[1, 2, 5, 8, 9])[difficulty] where level is null and difficulty is not null`);
     await client.query(apply ? 'commit' : 'rollback');
   } catch (e) { await client.query('rollback').catch(() => {}); throw e; }
   return result;

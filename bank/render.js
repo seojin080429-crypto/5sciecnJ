@@ -67,12 +67,12 @@ function miroHead(o, nMc, nSa) {
   return { head, body };
 }
 /* 문제 아래 작은 줄: 문제 코드 · 출처 · 난이도 (시험지 만들기 '포함할 항목') */
-const DIFF_TXT = ['', '쉬움', '조금 쉬움', '보통', '조금 어려움', '어려움'];
+const DIFF_TXT = ['', '1(하)', '2(하)', '3(하)', '4(중)', '5(중)', '6(중상)', '7(상)', '8(상)', '9(상)'];
 function qMeta(q, o) {
   const L = [];
   if (o.codes !== false && q.code) L.push(q.code);
   if (o.showSrc) { const s = [q.year, q.school, q.source, q.book_page ? q.book_page + '쪽' : '', q.source_q ? q.source_q + '번' : ''].filter(Boolean).join(' '); if (s) L.push(s); }
-  if (o.showDiff && q.difficulty) L.push('난이도 ' + (DIFF_TXT[q.difficulty] || q.difficulty));
+  if (o.showDiff && q.level) L.push('난이도 ' + (DIFF_TXT[q.level] || q.level));
   return L.length ? L.join(' · ') : null;
 }
 const todayTxt = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };

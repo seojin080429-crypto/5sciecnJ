@@ -4,9 +4,11 @@
 // ③ 출제: 양식 고르기(미리보기) + 포함할 항목 → 한글 파일 만들기 + 서버에 문제지 저장(bank_papers, DB 065)
 // 한 문제는 반드시 한 단에(render.js fitColumns), 선생님 양식·배점·자동 고르기는 그대로 써요.
 'use strict';
-const PF_DEF = { subject: '', units: [], cats: ['own', 'private', 'variant'], sources: [], y1: '', y2: '', kinds: ['mc', 'sa'], diffs: [], q: '',
+const PF_DEF = { subject: '', units: [], cats: ['own', 'private', 'variant'], sources: [], y1: '', y2: '', kinds: ['mc', 'sa'], lv: [], q: '',
   ex: { nounit: false, noexp: false, noans: true, variant: false, passage: false, dup: true } };
-PAPER.f = Object.assign({}, PF_DEF, PAPER.f || {}); PAPER.f.ex = Object.assign({}, PF_DEF.ex, PAPER.f.ex || {});
+/* 예전 문제지의 난이도 거르기(diffs, 1~5)는 1~9 숫자(lv)로 바꿔 읽어요 */
+const pfLoad = f => { const { diffs, ...r } = f || {}; if (diffs?.length && !r.lv?.length) r.lv = [...new Set(diffs.flatMap(d => ({ 1: [1], 2: [2, 3], 3: [4, 5, 6], 4: [7, 8], 5: [9] })[d] || []))].map(String); return Object.assign({}, PF_DEF, r); };
+PAPER.f = pfLoad(PAPER.f); PAPER.f.ex = Object.assign({}, PF_DEF.ex, PAPER.f.ex || {});
 PAPER.step = PAPER.step || 1;
 PAPER.inc = Object.assign({ quick: true, explain: false, src: false, codes: false, pts: false, diff: false, date: false, reg: true }, PAPER.inc || {});
 let PW_ALL = null;          // 확인 끝난 문제 목록(검색용, 가벼운 칸만)
@@ -35,7 +37,7 @@ function pwFilter(L, { noDiff = false, free = false } = {}) {
     && (!f.sources.length || f.sources.includes(q.source || ''))
     && (!f.y1 || (q.year && q.year >= +f.y1)) && (!f.y2 || (q.year && q.year <= +f.y2))
     && f.kinds.includes(pwKind(q) === 'mc' ? 'mc' : 'sa')
-    && (noDiff || !f.diffs.length || f.diffs.includes(String(q.difficulty || '')))
+    && (noDiff || !f.lv.length || f.lv.includes(String(q.level || '')))
     && !(f.ex.nounit && !(q.units || []).length)
     && !(f.ex.noexp && !String(q.explain || '').trim())
     && !(f.ex.noans && !String(q.answer || '').trim())
@@ -48,7 +50,7 @@ const pwSrcText = q => [q.year, q.school, q.source, q.book_page ? q.book_page + 
 function pwCard(q, i, { sel, edit, auto } = {}) {
   const full = PW_FULL.get(q.id), t = full?.typed, kind = pwKind(q) === 'mc' ? '객관식' : '서술형';
   const body = t ? typedHtml(t) : full?.img ? `<img class="orig" src="${full.img}" alt="${esc(q.code)}" loading="lazy">` : `<p>${esc((q.body_text || '').slice(0, 220))}</p>`;
-  const badges = `${String(q.answer || '').trim() ? '<span class="tag ok">정답</span>' : '<span class="tag">정답 없음</span>'}${String(q.explain ?? full?.typed?.explain ?? '').trim() ? '<span class="tag ok">해설</span>' : ''}<span class="tag">${q.difficulty ? `난이도 ${lvName(lvOf(q))} · ${esc(DIFF[q.difficulty])}` : '난이도 없음'}</span>${dupTag(q)}`;
+  const badges = `${String(q.answer || '').trim() ? '<span class="tag ok">정답</span>' : '<span class="tag">정답 없음</span>'}${String(q.explain ?? full?.typed?.explain ?? '').trim() ? '<span class="tag ok">해설</span>' : ''}<span class="tag">${q.level ? `난이도 ${esc(DIFF[q.level])}` : '난이도 없음'}</span>${dupTag(q)}`;
   return `<div class="qc pwc${sel ? ' on' : ''}" data-id="${q.id}">
     <div class="top"><label class="chk"><input type="checkbox" data-pick${sel ? ' checked' : ''} aria-label="${esc(q.code)} 고르기"></label><b>${String(i + 1).padStart(2, '0')} ${kind}</b><span class="qcode">${esc(q.code)}</span>${catTag(q.category)}<span class="sp"></span>
       ${edit ? `<label class="chk" title="배점">배점 <input type="number" data-pts min="0" max="100" step="0.1" value="${PAPER.points?.[q.id] ?? ''}" placeholder="자동" style="width:64px"></label><button type="button" class="btn sm" data-mv="-1" title="앞으로">↑</button><button type="button" class="btn sm" data-mv="1" title="뒤로">↓</button>` : ''}${edit || auto ? `<button type="button" class="btn sm" data-mv="sw" title="난이도가 같은 다른 문제로 바꿔요">다른 문제로</button><button type="button" class="btn sm danger" data-mv="x">빼기</button>` : ''}</div>
@@ -110,7 +112,7 @@ async function pwStep1(main, ok, top, go) {
         <h4>정답 종류</h4>
         <div class="bar"><label class="chk"><input type="checkbox" name="kind" value="mc"${f.kinds.includes('mc') ? ' checked' : ''}> 객관식</label><label class="chk"><input type="checkbox" name="kind" value="sa"${f.kinds.includes('sa') ? ' checked' : ''}> 주관식(서술형)</label></div>
         <div${auto ? ' hidden' : ''}><h4>난이도</h4>
-        <div class="bar">${[1, 2, 3, 4, 5].map(d => `<label class="chk"><input type="checkbox" name="diff" value="${d}"${f.diffs.includes(String(d)) ? ' checked' : ''}> ${DIFF[d]}</label>`).join('')}</div></div>
+        <div class="bar">${LEVELS.map(d => `<label class="chk"><input type="checkbox" name="diff" value="${d}"${f.lv.includes(String(d)) ? ' checked' : ''}> ${DIFF[d]}</label>`).join('')}</div></div>
         <h4>제외 조건</h4>
         <div class="grid g2" style="gap:4px 10px">${EX.map(([k, v, tip]) => `<label class="chk"${tip ? ` title="${esc(tip)}"` : ''}><input type="checkbox" name="ex" value="${k}"${f.ex[k] ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</div>
         <label class="f" style="margin-top:10px">글자로 찾기<input type="search" name="q" value="${esc(f.q)}" placeholder="코드, 본문 글자, 태그"></label>
@@ -125,7 +127,7 @@ async function pwStep1(main, ok, top, go) {
   const pf = $('#pf');
   const sync = () => { PAPER.f.cats = $$('#pf [name=cat]').filter(c => c.checked).map(c => c.value); PAPER.f.units = $$('#pf [name=unit]').filter(c => c.checked).map(c => c.value);
     PAPER.f.sources = $$('#pf [name=src]').filter(c => c.checked).map(c => c.value); PAPER.f.kinds = $$('#pf [name=kind]').filter(c => c.checked).map(c => c.value);
-    PAPER.f.diffs = $$('#pf [name=diff]').filter(c => c.checked).map(c => c.value); PAPER.f.y1 = pf.y1.value; PAPER.f.y2 = pf.y2.value; PAPER.f.q = pf.q.value;
+    PAPER.f.lv = $$('#pf [name=diff]').filter(c => c.checked).map(c => c.value); PAPER.f.y1 = pf.y1.value; PAPER.f.y2 = pf.y2.value; PAPER.f.q = pf.q.value;
     $$('#pf [name=ex]').forEach(c => { PAPER.f.ex[c.value] = c.checked; }); paperSave(); };
   pf.addEventListener('change', async e => {
     if (e.target.name === 'paper') return pwOpenPaper(e.target.value);
@@ -248,7 +250,7 @@ async function pwOpenPaper(id) {
   if (!id) { if (PAPER.items.length && !await dialog({ title: '새 문제지', text: '지금 고른 문제를 비우고 새로 시작할까요?', ok: '새로 시작' })) return route(); Object.assign(PAPER, { paperId: null, items: [], points: {}, title: '', autoIds: [] }); paperSave(); return route(); }
   const r = await sb.from('bank_papers').select('*').eq('id', id).single(); if (r.error) return toast(r.error.message, 5000);
   const p = r.data; Object.assign(PAPER, p.opts || {}, { paperId: p.id, title: p.title, items: p.items || [], points: p.points || {}, autoIds: [] });
-  if (p.filters && Object.keys(p.filters).length) { PAPER.f = Object.assign({}, PF_DEF, p.filters); PAPER.f.ex = Object.assign({}, PF_DEF.ex, p.filters.ex || {}); }
+  if (p.filters && Object.keys(p.filters).length) { PAPER.f = pfLoad(p.filters); PAPER.f.ex = Object.assign({}, PF_DEF.ex, p.filters.ex || {}); }
   paperSave(); toast(`'${p.title}' 문제지를 열었어요(${PAPER.items.length}문제).`); PAPER.step = 2; paperSave(); location.hash = '#paper/2';
 }
 
@@ -295,8 +297,8 @@ async function pwStep2(main, ok, top, go) {
     const uo = unitsOf(S).map(u => u.name), ui = q => Math.min(...(q.units || []).map(u => uo.indexOf(u)).filter(i => i >= 0), 999), num = q => parseInt(q.source_q, 10) || 9999;
     if (v === 'kind') L.sort((a, b) => (pwKind(a) === 'mc' ? 0 : 1) - (pwKind(b) === 'mc' ? 0 : 1));
     if (v === 'no') L.sort((a, b) => String(a.source || '').localeCompare(String(b.source || '')) || num(a) - num(b));
-    if (v === 'unit') L.sort((a, b) => ui(a) - ui(b) || (a.difficulty || 3) - (b.difficulty || 3));
-    if (v === 'diff') L.sort((a, b) => (a.difficulty || 3) - (b.difficulty || 3) || ui(a) - ui(b));
+    if (v === 'unit') L.sort((a, b) => ui(a) - ui(b) || (a.level || 5) - (b.level || 5));
+    if (v === 'diff') L.sort((a, b) => (a.level || 5) - (b.level || 5) || ui(a) - ui(b));
     if (v === 'rand') for (let i = L.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [L[i], L[j]] = [L[j], L[i]]; }
     PAPER.items = L.map(q => q.id); paperSave(); draw(); e.target.value = ''; toast('정렬했어요.'); };
   $('#back').onclick = () => go(1);
