@@ -1436,7 +1436,7 @@ const NAV = [
   ['scan',     '수업 진행',  'OMR 채점',       'scan',   ['admin','ta'], 1],
   ['students', '학생 관리',  '학생 명부',       'users',  ['admin','ta'], 1],
   ['consults', '학생 관리',  '상담일지',        'note',   ['admin'],      1],
-  ['sms',      '학생 관리',  '공지사항 발송',   'chat',   ['admin'],      1],
+  ['sms',      '학생 관리',  '공지사항 발송',   'chat',   ['admin','ta'], 1],
   ['reports',  '학생 관리',  '리포트',     'chart',  ['admin','ta'], 1],
   ['export',   '학생 관리',  '기록 내보내기',   'down',   ['admin'],      1],
   ['worklog',  '조교',      '내 급여 기록',    'clock',  ['ta'],         1],
@@ -4764,7 +4764,7 @@ async function roundView(main, rid) {
           <td><input type="checkbox" data-abs${st[s.id].absent ? ' checked' : ''} aria-label="${esc(s.name)} 결시"></td>
           <td class="num" data-c></td><td class="num" data-s></td></tr>`).join('')}</tbody></table></div>
         <div class="bar" style="margin-top:16px"><button class="btn solid" id="rsave">저장</button><p class="msg" id="rmsg" role="status"></p><a class="btn sm" href="#scan/r/${rid}">OMR로 채점</a>
-          ${ME.role === 'admin' ? `<span style="flex:1"></span><a class="btn sm" href="#sms/${rid}">시험 결과 보내기</a><button class="btn sm danger" id="rdel">회차 삭제</button>` : ''}</div>`
+          <span style="flex:1"></span><a class="btn sm" href="#sms/${rid}">시험 결과 보내기</a>${ME.role === 'admin' ? '<button class="btn sm danger" id="rdel">회차 삭제</button>' : ''}</div>`
         : '<p class="empty">이 반에 학생이 없어요.</p>'}</div>
     <div class="card"><h2 class="h2">문항별 정답률 <small>막대는 선지별로 고른 비율, 파란 칸이 정답이에요</small></h2><div id="rstat"></div></div></div>`;
   const tb = main.querySelector('.ent tbody');
@@ -5576,7 +5576,7 @@ async function homeDashboard(el) {
 /* =========================================================
    학부모 성적표 (DB: 006_parent_reports.sql)
    - 학부모: 주소 ?r=<링크 번호> 로 로그인 없이 성적표 한 장
-   - 관리자: #sms → 회차 고르기 → 학생별 문자 보내기·복사
+   - 직원: #sms → 회차 고르기 → 보내기 (관리자는 학생별 문자·복사도)
    ========================================================= */
 const REPORT_TOKEN = (new URLSearchParams(location.search).get('r') || '').match(/^[0-9a-f-]{36}$/i)?.[0] || '';
 /* 학부모에게 보내는 링크 주소: Railway 리포트 서버 (깃허브 주소가 보이지 않게) */
@@ -6651,7 +6651,9 @@ async function loadReportSettings() {
   /* 선생님 번호는 학부모·학생에게 보이지 않게 해요 (선생님 요청 2026-12-09): 저장돼 있어도 쓰지 않아요 */
   return { ...REPORT_DEFAULT, ...(data?.value || {}), contact: '' };
 }
-/* ---------- 관리자: 공지사항 발송 (템플릿 → 내용 → 받는 사람) ---------- */
+/* ---------- 공지사항 발송 (템플릿 → 내용 → 받는 사람) ----------
+   관리자: 앱이 번호를 읽어 /send 로 보내고 message_log 에 적어요.
+   조교(2026-12-28): 담당 반만. 번호는 화면에 오지 않고(있는지만), 서버(/class/send)가 담당 반을 확인해 번호를 찾아 보내고 기록까지 남겨요. */
 const NOTICE_TPL = [
   { id: 'combo', icon: 'book', name: '수업 종합 리포트', desc: '주차별 공지·출결·복습 테스트·숙제·개별 특이사항을 한 번에 보내요',
     fields: [['day', '수업 날짜', 'date'], ['cround', '복습 테스트 (선택)', 'round0'], ['level', '복습 테스트 난이도', 'level'], ['course', '과정명', 'text', '예: 통합과학 개념 완성'], ['content', '오늘 배운 내용', 'area', '예: 산화·환원 반응, 산화수 구하는 법'], ['notice', '주차별 공지', 'area', '예: 이번 주 배운 내용, 다음 주 숙제·준비물, 일정 안내']],
@@ -6933,13 +6935,15 @@ function msgSettingsDialog(mcfg, startTpl) {
 }
 
 async function smsView(main, rid) {
-  const ok = live();
-  const head = chapHead('학생 관리', '', '공지사항 발송', '무엇을 · 누구에게 보낼지 고르고 내용을 채운 뒤, 학부모가 받을 화면을 미리 보고 보내요.');
+  const ok = live(), TA = ME.role !== 'admin';
+  const head = chapHead('학생 관리', '', '공지사항 발송', '무엇을 · 누구에게 보낼지 고르고 내용을 채운 뒤, 학부모가 받을 화면을 미리 보고 보내요.' + (TA ? ' 담당 반 학생과 학부모에게만 보낼 수 있고, 전화번호는 보이지 않아요.' : ''));
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   const [cfg, , mcfg0] = await Promise.all([loadReportSettings(), loadClasses(), loadMsgSettings().catch(() => ({ server: '', tpl: {} })), curLoad()]);
   let mcfg = mcfg0, preRound = null;
   if (rid) { const { data } = await sb.from('rounds').select('id, class_id').eq('id', rid).maybeSingle(); preRound = data; }
+  const mine = await myClasses();
   if (!ok()) return;
+  if (!mine.length) { main.innerHTML = head + '<p class="empty">담당 반이 없어요. 관리자에게 반 배정을 요청해 주세요.</p>'; return; }
   const t0 = today(), defMonth = +t0.slice(8) >= 20 ? t0.slice(0, 7) : prevMonth(t0.slice(0, 7));
   const st = { tpl: preRound ? 'test' : 'combo', cls: preRound?.class_id || '', target: 'parent', v: { round: preRound?.id || '', cround: '', day: t0, month: defMonth }, studs: [], contact: {}, rounds: [], res: {}, test: null, pick: new Set(), sent: new Set(),
     day: { att: {}, hw: {} }, mr: {}, mon: {}, monErr: '', croundSet: false, cmr: {}, cwr: {}, memo: {}, chan: 'ata', out: {}, groups: [], health: { state: 'check' }, busy: false, link: (() => { try { return JSON.parse(localStorage.getItem('5c-sms-link') || '{}') || {}; } catch { return {}; } })(), adv: false };
@@ -6957,13 +6961,13 @@ async function smsView(main, rid) {
           <div class="sb-row"><div class="seg sb-seg" id="nchan" role="radiogroup" aria-label="보내는 방법"><label class="seg-opt"><input type="radio" name="nchan" value="ata" checked><span>알림톡 <small>안 되면 문자</small></span></label><label class="seg-opt"><input type="radio" name="nchan" value="sms"><span>문자만</span></label></div>
             <button type="button" class="btn solid" id="nsend" disabled>한 번에 보내기</button><button type="button" class="btn sm" id="nchk" hidden>결과 확인</button></div>
           <p class="help" id="sbhelp"></p></div>
-        <details class="nt-one"><summary class="help">한 명씩 따로 보내기·복사하기</summary>
+        ${TA ? '' : `<details class="nt-one"><summary class="help">한 명씩 따로 보내기·복사하기</summary>
           <p class="help" style="margin:10px 0 12px">${mobileUA ? "학생 줄의 '문자'를 누르면 번호와 내용이 채워진 채 문자 앱이 열려요." : "학생 줄의 '복사'로 문구를 복사해 문자 프로그램에 붙여 넣으세요."}</p>
-          <div class="bar" style="margin:0 0 10px;justify-content:flex-end"><button class="btn sm" id="ncopy">전체 문구 복사</button></div></details>
+          <div class="bar" style="margin:0 0 10px;justify-content:flex-end"><button class="btn sm" id="ncopy">전체 문구 복사</button></div></details>`}
         <div id="nlist" class="nlist"></div></section>
-      <details class="card"><summary class="h2" style="margin:0;cursor:pointer">학원 정보 <small>문자 맨 위·아래와 성적표에 나와요</small></summary>
+      ${TA ? '' : `<details class="card"><summary class="h2" style="margin:0;cursor:pointer">학원 정보 <small>문자 맨 위·아래와 성적표에 나와요</small></summary>
         <form id="cf" novalidate style="margin-top:16px"><div class="row"><label class="f">학원 이름<input name="academy" value="${esc(cfg.academy)}"></label><label class="f">담당 선생님<input name="teacher" value="${esc(cfg.teacher)}"></label></div>
-          <div class="bar"><button class="btn solid">저장</button><p class="msg" id="cf-msg"></p></div></form></details>
+          <div class="bar"><button class="btn solid">저장</button><p class="msg" id="cf-msg"></p></div></form></details>`}
     </div>
     <aside class="nt-side"><div class="phone" id="pvphone"><div class="phone-top">미리보기 <span id="pv-who"></span></div><pre class="phone-msg" id="pv"></pre><div id="pvbtn"></div></div>
       <p class="help nt-count" id="pvn"></p>
@@ -6993,7 +6997,9 @@ async function smsView(main, rid) {
     ...(s ? scoreOf(s.id) : { 점수: st.test ? '85' : '' }), 링크: st.tpl === 'test' ? (st.test ? linkFor(s)?.url || '' : '') : s && st.res[s.id] ? reportUrl(st.res[s.id].report_token) : (st.test ? reportUrl('…') : ''),
     오답노트: s ? (st.notes?.[s.id] ? noteUrl(st.notes[s.id]) : '') : (Object.keys(st.notes || {}).length ? noteUrl('…') : ''), ...extraVals(s) });
   const targets = () => st.target === 'both' ? ['student','parent'] : [st.target];
-  const phoneOf = (s,target) => digits(target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone);
+  /* 조교는 번호 대신 '있음'만 받아요 (st.contact 값 true) */
+  const phoneOf = (s,target) => { const p = target === 'parent' ? st.contact[s.id]?.parent_phone : st.contact[s.id]?.phone; return TA ? (p === true ? '있음' : '') : digits(p); };
+  const phoneTxt = ph => TA ? '번호 있음' : fmtPhone(ph);
   const recipientRows = () => st.studs.filter(eligible).flatMap(s => targets().map(target => ({s,target,ph:phoneOf(s,target)})));
   const targetLabel = target => target === 'parent' ? '학부모' : '학생';
   const sentKey = (id,target) => [st.tpl,st.tpl==='test'||st.tpl==='combo'?curRound()+'|'+st.v.day:st.tpl==='monthly'?st.v.month:'',id,target].join('|');
@@ -7076,9 +7082,9 @@ async function smsView(main, rid) {
     const recipients=recipientRows();
     $('nlist').innerHTML = recipients.map(({s,target,ph}) => { const body = buildNotice(tpl(), valsFor(s), cfg), sent = st.sent.has(sentKey(s.id,target));
       return `<div class="nrow" data-id="${s.id}" data-target="${target}"><b class="nm">${esc(s.name)} <small>${targetLabel(target)}</small></b>
-        <span class="num dim">${ph ? esc(fmtPhone(ph)) : '<span class="pill off">번호 없음</span>'}</span>${st.tpl === 'test' || (st.tpl === 'combo' && st.test) ? `<span class="num">${esc(scoreOf(s.id).점수)}${scoreOf(s.id).점수 && scoreOf(s.id).점수 !== '결시' ? '점' : ''}</span>` : ''}${st.tpl === 'monthly' ? (st.mr[s.id]?.comment ? '<span class="pill admin">코멘트 있음</span>' : '<span class="pill off">코멘트 없음</span>') : ''}
+        <span class="num dim">${ph ? esc(phoneTxt(ph)) : `<span class="pill off">${st.conErr ? '번호 확인 못 함' : '번호 없음'}</span>`}</span>${st.tpl === 'test' || (st.tpl === 'combo' && st.test) ? `<span class="num">${esc(scoreOf(s.id).점수)}${scoreOf(s.id).점수 && scoreOf(s.id).점수 !== '결시' ? '점' : ''}</span>` : ''}${st.tpl === 'monthly' ? (st.mr[s.id]?.comment ? '<span class="pill admin">코멘트 있음</span>' : '<span class="pill off">코멘트 없음</span>') : ''}
         <span class="sent">${outPill(st.out[s.id + '|' + target]) || (sent ? '<span class="pill admin">보냄</span>' : '')}</span>
-        <span class="acts">${ph && mobile ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}<button class="btn sm" data-a="copy">복사</button><button class="btn sm" data-a="view">미리보기</button>${st.tpl === 'monthly' ? '<button class="btn sm" data-a="cmt">코멘트</button><button class="btn sm" data-a="open">리포트 열기</button>' : ''}${st.tpl === 'combo' ? `<button class="btn sm${st.memo[s.id] ? ' on' : ''}" data-a="memo">${st.memo[s.id] ? '특이사항 ✓' : '특이사항'}</button>` : ''}</span></div>`; }).join('');
+        <span class="acts">${ph && mobile && !TA ? `<a class="btn sm solid" data-a="sms" href="sms:${ph}?&body=${encodeURIComponent(body)}">문자</a>` : ''}${TA ? '' : '<button class="btn sm" data-a="copy">복사</button>'}<button class="btn sm" data-a="view">미리보기</button>${st.tpl === 'monthly' ? `${TA ? '' : '<button class="btn sm" data-a="cmt">코멘트</button>'}<button class="btn sm" data-a="open">리포트 열기</button>` : ''}${st.tpl === 'combo' ? `<button class="btn sm${st.memo[s.id] ? ' on' : ''}" data-a="memo">${st.memo[s.id] ? '특이사항 ✓' : '특이사항'}</button>` : ''}</span></div>`; }).join('');
     $('nsum').textContent = `학생 ${rows.length}명 · 수신 대상 ${recipients.length}건 · 번호 없음 ${recipients.filter(x=>!x.ph).length}건`;
   }
   let pvSid = null;
@@ -7114,7 +7120,7 @@ async function smsView(main, rid) {
     async function go(k) {
       i = (k + rows.length) % rows.length; q('#pp-sel').value = i;
       const r = rows[i], m = msgOf(r.s), my = ++seq;
-      q('#pp-top').textContent = `${m.alim ? '카카오 알림톡' : '문자'} · ${r.s.name} ${targetLabel(r.target)}${r.ph ? ' · ' + fmtPhone(r.ph) : ' · 번호 없음 (보낼 때 빠져요)'}`;
+      q('#pp-top').textContent = `${m.alim ? '카카오 알림톡' : '문자'} · ${r.s.name} ${targetLabel(r.target)}${r.ph ? ' · ' + phoneTxt(r.ph) : ' · 번호 없음 (보낼 때 빠져요)'}`;
       q('#pp-phone').classList.toggle('kakao', m.alim); q('#pp-text').textContent = m.body; q('#pp-btn').innerHTML = msgBtn(m); q('#pp-n').textContent = m.count;
       const fr = q('#pp-frame');
       if (!m.L) { q('#pp-rcap').textContent = '성적표 링크 없음'; fr.innerHTML = '<p class="empty">이 안내에는 성적표 링크가 들어가지 않아요. 왼쪽 메시지만 가요.</p>'; return; }
@@ -7146,8 +7152,9 @@ async function smsView(main, rid) {
     st.rounds = rds.data || [];
     if (!st.rounds.some(r => r.id === st.v.round)) st.v.round = st.rounds[0]?.id || '';
     const sids = st.studs.map(s => s.id);
-    const { data: cts } = sids.length ? await sb.from('student_contacts').select('*').in('student_id', sids) : { data: [] };
-    st.contact = {}; (cts || []).forEach(c => st.contact[c.student_id] = c);
+    st.contact = {}; st.conErr = '';
+    if (TA) { try { (await msgFetch(mcfg, '/class/contacts?class_id=' + encodeURIComponent(st.cls))).contacts.forEach(c => st.contact[c.student_id] = { phone: c.student, parent_phone: c.parent }); } catch (e) { st.conErr = e.message; toast('번호가 있는지 확인하지 못했어요: ' + e.message, 5000); } }
+    else { const { data: cts } = sids.length ? await sb.from('student_contacts').select('*').in('student_id', sids) : { data: [] }; (cts || []).forEach(c => st.contact[c.student_id] = c); }
     st.pick = new Set(ids || st.studs.map(s => s.id)); st.sent = new Set();
     st.croundSet = false; autoCround();
     await loadRound();
@@ -7249,7 +7256,7 @@ async function smsView(main, rid) {
   }
   $('tpls').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; st.tpl = b.dataset.t; if (st.tpl === 'free') st.chan = 'sms'; drawTpls(); loadRound(); });
   $('nlink').addEventListener('change', e => { if (e.target.name !== 'nlink') return; st.link[st.tpl] = e.target.value; try { localStorage.setItem('5c-sms-link', JSON.stringify(st.link)); } catch {} drawLink(); redraw(); });
-  $('pkbtn').onclick = async () => { const r = await pickStudents({ cls: st.cls, picked: [...st.pick] }); if (!r) return; st.cls = r.cls; await loadClass(r.ids); };
+  $('pkbtn').onclick = async () => { const r = await pickStudents({ cls: st.cls, picked: [...st.pick], only: mine }); if (!r) return; st.cls = r.cls; await loadClass(r.ids); };
   $('ntgt').addEventListener('change', e => { if (e.target.name !== 'ntgt') return; st.target = e.target.value; redraw(); });
   $('nfields').addEventListener('click', e => { const b = e.target.closest('[data-ins]'); if (!b) return;
     const ta = $('nfields').querySelector('[data-k=content]'); if (!ta) return;
@@ -7275,7 +7282,7 @@ async function smsView(main, rid) {
     const valid=entries.filter(x=>x.ph);
     const rows=valid.map(x=>({class_id:st.cls,student_id:x.s.id,template:tpl().name,target:targetLabel(x.target),phone:x.ph,body:x.body||buildNotice(tpl(),valsFor(x.s),cfg),...(opt.extra?opt.extra(x):{})}));
     if(!rows.length)return;
-    let {error}=await sb.from('message_log').insert(rows);
+    let error=null; if(!TA)({error}=await sb.from('message_log').insert(rows));   // 조교 발송 기록은 서버가 남겨요
     if(error&&opt.extra&&/column|schema cache/i.test(error.message)){({error}=await sb.from('message_log').insert(rows.map(({channel,status,provider_id,group_id,error:_e,...r})=>r)));if(!error)toast('보냈어요. DB 변경(018)을 적용하면 알림톡·문자 결과도 기록에 남아요.',5000);}
     if(error){toast('발송 기록을 저장하지 못했어요: '+error.message,4000);return;}
     valid.forEach(({s,target})=>st.sent.add(sentKey(s.id,target)));
@@ -7309,11 +7316,11 @@ async function smsView(main, rid) {
     if(b.dataset.a==='sms')markSent([{s,target,ph}]);
     if(b.dataset.a==='copy'&&await copy(body))markSent([{s,target,ph}]);
   });
-  $('ncopy').onclick=async()=>{const rows=recipientRows();if(!rows.length)return toast('보낼 학생을 골라 주세요');
+  if(!TA)$('ncopy').onclick=async()=>{const rows=recipientRows();if(!rows.length)return toast('보낼 학생을 골라 주세요');
     if(await copy(rows.map(({s,target,ph})=>`▶ ${s.name} · ${targetLabel(target)} (${fmtPhone(ph)||'번호 없음'})\n${buildNotice(tpl(),valsFor(s),cfg)}`).join('\n\n')))markSent(rows);
   };
   const cf = $('cf');
-  cf.addEventListener('submit', async e => {
+  cf?.addEventListener('submit', async e => {
     e.preventDefault();
     Object.assign(cfg, { academy: cf.academy.value.trim(), teacher: cf.teacher.value.trim(), contact: '' });
     const r = await sb.from('app_settings').upsert({ key: 'report', value: (({ contact, ...v }) => v)(cfg), updated_at: new Date().toISOString() });
@@ -7334,6 +7341,7 @@ async function smsView(main, rid) {
     const S = { check: ['', '발송 서버 확인 중…', ''], none: ['off', '한 번에 보내기 꺼짐', '발송 서버가 아직 연결되지 않아 지금은 앱에서 바로 보낼 수 없어요. 서버를 Railway로 옮기면 켜져요. 그 전까지는 아래 \'복사\'로 보내 주세요.'],
       down: ['off', '발송 서버 연결 안 됨', `${h.error || ''} 지금은 아래 '복사'로 보내 주세요.`], incomplete: h.problem ? ['off', h.senderRegistered === false ? '발신번호 등록 필요' : '보낼 수 없어요', `${h.problem} 그 전까지는 아래 '복사'로 보내 주세요.`] : ['off', '발송 서버 설정이 덜 됐어요', `빠진 설정: ${(h.missing || []).join(', ')}. 지금은 보낼 수 없어요.`],
       dry: ['', '시험 모드', '발송 서버가 시험 모드예요. 눌러도 실제로는 보내지지 않아요.'], ready: ['admin', '보낼 준비 완료', `발신번호 ${h.sender || '-'}${h.note ? ` · ${h.note}` : ''}`] }[h.state] || ['off', h.state, ''];
+    if (TA && h.state !== 'ready' && h.state !== 'dry' && h.state !== 'check') S[2] = '지금은 보낼 수 없어요. 관리자에게 알려 주세요.';
     const live = h.state === 'ready' || h.state === 'dry';
     $('sbst').innerHTML = `<span class="pill ${S[0]}">${S[1]}</span>`;
     const ata = $('nchan').querySelector('[value=ata]'), sms = $('nchan').querySelector('[value=sms]');
@@ -7374,7 +7382,9 @@ async function smsView(main, rid) {
     for (let i = 0; i < msgs.length; i += 500) {
       const part = msgs.slice(i, i + 500);
       try {
-        const r = await msgFetch(mcfg, '/send', { channel: chan, messages: part.map(p => p.m) });
+        const r = TA ? await msgFetch(mcfg, '/class/send', { class_id: st.cls, template: t.name, channel: chan, items: part.map(({ x, m: { ref, to, ...m } }) => ({ student_id: x.s.id, target: x.target, ...m })) })
+          : await msgFetch(mcfg, '/send', { channel: chan, messages: part.map(p => p.m) });
+        if (r.logged === false) toast('보냈어요. 발송 기록은 저장하지 못했으니 관리자에게 알려 주세요.', 6000);
         if (r.groupId) st.groups.push(r.groupId);
         (r.results || []).forEach(x => { st.out[x.ref] = { state: x.ok ? 'accepted' : 'failed', msg: x.statusMessage || '', id: x.messageId, gid: r.groupId };
           if (x.ok) nOk++; else nBad++; });
@@ -7393,11 +7403,11 @@ async function smsView(main, rid) {
     let pending = 0;
     for (const gid of [...new Set(st.groups)]) {
       try {
-        const r = await msgFetch(mcfg, '/status?groupId=' + encodeURIComponent(gid));
+        const r = await msgFetch(mcfg, (TA ? '/class' : '') + '/status?groupId=' + encodeURIComponent(gid));
         const by = { delivered: [], failed: [], pending: [] };
         (r.messages || []).forEach(m => { if (!m.ref) return; st.out[m.ref] = { state: m.state, msg: m.statusMessage, replaced: m.replaced, id: m.messageId, gid };
           if (m.state === 'pending') pending++; if (m.messageId) by[m.state]?.push(m.messageId); });
-        for (const [k, ids] of Object.entries(by)) if (ids.length && k !== 'pending') await sb.from('message_log').update({ status: k }).in('provider_id', ids).then(() => {}, () => {});
+        for (const [k, ids] of Object.entries(by)) if (!TA && ids.length && k !== 'pending') await sb.from('message_log').update({ status: k }).in('provider_id', ids).then(() => {}, () => {});
       } catch (e) { toast('결과를 확인하지 못했어요: ' + e.message, 4000); return; }
     }
     if (!ok()) return;
@@ -7911,13 +7921,13 @@ function openLessonRange(btn, { cid, days, recorded, from, end, onPick }) {
 }
 
 /* ---------- 받는 학생 고르기 창 (반 → 학생) ---------- */
-function pickStudents({ cls = '', picked = [] } = {}) {
+function pickStudents({ cls = '', picked = [], only = CLASSES } = {}) {   // only: 고를 수 있는 반
   return new Promise(res => {
     const v = document.createElement('div'); v.className = 'modal-veil';
     v.innerHTML = `<div class="modal wide" role="dialog" aria-modal="true" aria-label="학생 선택"><h3>학생 선택</h3>
       <label class="f">이름으로 찾기<input id="pk-q" type="search" placeholder="학생 이름 (예: 김민준)" autocomplete="off"></label>
       <div id="pk-found" class="pk-found" hidden></div>
-      <label class="f">반<select id="pk-cls" data-cls><option value="">반 선택</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cls ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
+      <label class="f">반<select id="pk-cls" data-cls><option value="">반 선택</option>${BRANCHES.map(b => { const cs = only.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cls ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
       <div id="pk-body" class="pk-body"><p class="help pk-hint">반을 고르면 그 반 학생 목록이 나와요.</p></div>
       <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>닫기</button><button type="button" class="btn solid" id="pk-ok" disabled>선택</button></div></div>`;
     const close = val => { v.remove(); document.removeEventListener('keydown', onKey); res(val); };
@@ -7936,7 +7946,7 @@ function pickStudents({ cls = '', picked = [] } = {}) {
       const { data, error } = await sb.from('students').select('id, name, school, active, enrollments(class_id)').ilike('name', `%${q.replace(/[%_,()]/g, '')}%`).order('name').limit(40);
       if (my !== qSeq || !v.isConnected) return;
       hits = [];
-      (data || []).filter(x => x.active).forEach(x => { const cs = (x.enrollments || []).map(e => e.class_id).filter(id => CLASSES.some(c => c.id === id));
+      (data || []).filter(x => x.active).forEach(x => { const cs = (x.enrollments || []).map(e => e.class_id).filter(id => only.some(c => c.id === id));
         cs.forEach(c => hits.push({ s: x, cls: c })); });
       found.hidden = false;
       found.innerHTML = error ? `<p class="msg bad">${esc(error.message)}</p>` : hits.length ? hits.map((h, i) => `<button type="button" class="pk-hit${pick.has(h.s.id) && sel.value === h.cls ? ' on' : ''}" data-i="${i}"><b>${esc(h.s.name)}</b><span>${esc(clsName(h.cls))}</span>${h.s.school ? `<small>${esc(h.s.school)}</small>` : ''}</button>`).join('')
@@ -9647,7 +9657,8 @@ const TOURS = [
     { go: 'sms', el: ['#pkbtn', '#ntgt'], t: '2. 누구에게 보낼까요?', d: '"학생 선택"으로 반·학생을 고르고, 받는 사람(학부모·학생·둘 다)을 눌러요.' },
     { go: 'sms', el: ['#nfields'], t: '3. 내용 채우기', d: '공지사항은 제목·내용만 쓰면 돼요. {이름}·{반}은 학생마다 자동으로 바뀌어요.' },
     { go: 'sms', el: ['.nt-side', '#pv'], t: '미리보기', d: '학생마다 채워진 문구를 휴대폰 모양으로 미리 봐요. "학부모 화면 미리보기"를 누르면 링크를 눌렀을 때 열리는 성적표까지 학생마다 넘겨 보며 확인해요.' },
-    { go: 'sms', el: ['#sendbox'], t: '4. 보내기', d: '"알림톡(안 되면 문자)" 또는 "문자만"을 고르고 "한 번에 보내기"를 눌러요. 보낸 뒤 "결과 확인"으로 성공 여부를 봐요.', try: '발송 서버가 연결되지 않으면 "전체 문구 복사"로 복사해 보낼 수 있어요.' },
+    { go: 'sms', el: ['#sendbox'], p: 'admin', t: '4. 보내기', d: '"알림톡(안 되면 문자)" 또는 "문자만"을 고르고 "한 번에 보내기"를 눌러요. 보낸 뒤 "결과 확인"으로 성공 여부를 봐요.', try: '발송 서버가 연결되지 않으면 "전체 문구 복사"로 복사해 보낼 수 있어요.' },
+    { go: 'sms', el: ['#sendbox'], p: 'ta', t: '4. 보내기', d: '"알림톡(안 되면 문자)" 또는 "문자만"을 고르고 "한 번에 보내기"를 눌러요. 보낸 뒤 "결과 확인"으로 성공 여부를 봐요.', try: '담당 반 학생에게만 보낼 수 있고, 전화번호는 보이지 않아요. 누가 보냈는지는 발송 기록에 남아요.' },
   ]},
   { id: 'export', icon: 'down', title: '기록 내보내기', desc: '출결·성적·수업 기록 등을 엑셀로 받아요.', steps: [
     { go: 'export', el: ['#xf'], t: '기간 정하기', d: '시작일과 종료일, 반을 정해요. 비워 두면 모든 반이에요.' },

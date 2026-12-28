@@ -13,15 +13,21 @@
 //   SOLAPI_BASE                          (테스트용) 기본 https://api.solapi.com
 //   DRY_RUN=1                            (선택) 솔라피로 보내지 않고 접수된 척만 해요. 연결 점검용
 //
-// 요청 (모두 Authorization: Bearer <운영실 로그인 토큰>, 관리자만)
+// 요청 (모두 Authorization: Bearer <운영실 로그인 토큰>, 따로 적지 않으면 관리자만)
 //   GET  /health                 → 준비 상태 (토큰 없이도 돼요, 비밀 값은 안 보여요)
 //   GET  /templates              → 솔라피에 승인된 알림톡 템플릿 목록
 //   POST /send                   → { channel: "ata"|"sms", messages: [{ ref, to, text?, templateId?, variables?, subject? }] }
 //   GET  /status?groupId=G4V…    → 보낸 묶음의 건별 결과(성공·실패·문자 대체)
+// 조교도 쓰는 요청 (담당 반만, 번호는 받지도 돌려주지도 않아요. class-send.mjs, DATABASE_URL 필요)
+//   GET  /templates              → 위와 같아요
+//   GET  /class/contacts?class_id=…  → 학생마다 학부모·학생 번호가 있는지만
+//   POST /class/send             → { class_id, template, channel, items: [{ student_id, target: "parent"|"student", text?, subject?, templateId?, variables? }] }
+//   GET  /class/status?groupId=… → 내가 보낸 묶음의 결과
 import { createServer } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { TEMPLATES } from './alimtalk-templates.mjs';
 import { startClinicAuto } from './clinic-auto.mjs';
+import { makeClassSend } from './class-send.mjs';
 
 const env = k => (process.env[k] || '').trim();
 const CFG = {
@@ -31,7 +37,7 @@ const CFG = {
   origins: env('ALLOWED_ORIGINS').split(',').map(s => s.trim()).filter(Boolean),
   dryRun: env('DRY_RUN') === '1', port: +env('PORT') || 8080,
 };
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const MAX_MESSAGES = 1000;
 
 /* ---------- 솔라피 ---------- */
@@ -60,13 +66,10 @@ function explainSolapi(code, msg) {
   return msg;
 }
 
-/* ---------- 로그인 확인: 운영실 관리자만 ---------- */
-const authCache = new Map(); // token → { until, user }
-async function requireAdmin(req) {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!token) throw httpError(401, '로그인이 필요해요');
-  const hit = authCache.get(token);
-  if (hit && hit.until > Date.now()) return hit.user;
+/* ---------- 로그인 확인 ---------- */
+const authCache = new Map(); // token → { until, user } (관리자만 기억해요)
+const tokenOf = req => { const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, ''); if (!t) throw httpError(401, '로그인이 필요해요'); return t; };
+async function whoIs(token) {
   if (!CFG.supabaseUrl || !CFG.anonKey) throw httpError(503, '발송 서버에 SUPABASE_URL·SUPABASE_ANON_KEY가 설정되지 않았어요');
   const h = { apikey: CFG.anonKey, Authorization: `Bearer ${token}` };
   const u = await fetch(`${CFG.supabaseUrl}/auth/v1/user`, { headers: h, signal: AbortSignal.timeout(10000) });
@@ -74,10 +77,21 @@ async function requireAdmin(req) {
   const user = await u.json();
   const p = await fetch(`${CFG.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role,active,name`, { headers: h, signal: AbortSignal.timeout(10000) });
   const me = p.ok ? (await p.json())[0] : null;
-  if (!me || me.role !== 'admin' || me.active === false) throw httpError(403, '관리자만 보낼 수 있어요');
-  const who = { id: user.id, name: me.name || '' };
+  return { id: user.id, name: me?.name || '', role: me && me.active !== false ? me.role : null };
+}
+async function requireAdmin(req) {
+  const token = tokenOf(req), hit = authCache.get(token);
+  if (hit && hit.until > Date.now()) return hit.user;
+  const { role, ...who } = await whoIs(token);
+  if (role !== 'admin') throw httpError(403, '관리자만 보낼 수 있어요');
   authCache.set(token, { until: Date.now() + 60_000, user: who });
   if (authCache.size > 200) authCache.delete(authCache.keys().next().value);
+  return who;
+}
+/* 켜져 있는 직원 계정(관리자·조교). 권한이 바뀌면 바로 막히게 기억해 두지 않아요. 담당 반 확인은 class-send.mjs */
+async function requireStaff(req) {
+  const { role, ...who } = await whoIs(tokenOf(req));
+  if (role !== 'admin' && role !== 'ta') throw httpError(403, '쓸 수 없는 계정이에요. 관리자에게 물어봐 주세요');
   return who;
 }
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -293,6 +307,18 @@ async function applyTemplates() {
   return out;
 }
 
+/* ---------- 조교 발송 (담당 반만) ---------- */
+let classSend = null;
+async function classApi() {
+  if (classSend) return classSend;
+  const url = env('DATABASE_URL');
+  if (!url) throw httpError(503, '조교 발송이 아직 준비되지 않았어요. 관리자에게 알려 주세요');
+  const { default: pg } = await import('pg');
+  const db = new pg.Pool({ connectionString: url, max: 3 });
+  db.on('error', e => console.warn('[조교 발송] DB 연결 오류:', e.message));
+  return classSend ||= makeClassSend({ db, send, status, templateInfo });
+}
+
 /* ---------- HTTP ---------- */
 function cors(req, res) {
   const o = req.headers.origin;
@@ -324,7 +350,7 @@ export const server = createServer(async (req, res) => {
       return json(res, 200, { templates: await applyTemplates() });
     }
     if (req.method === 'GET' && url.pathname === '/templates') {
-      await requireAdmin(req); needReady();
+      await requireStaff(req); needReady();
       if (CFG.dryRun && !CFG.key) return json(res, 200, { templates: [] });
       const q = CFG.pfId ? `?channelId=${encodeURIComponent(CFG.pfId)}` : '';
       const data = await solapi('GET', `/kakao/v2/templates/sendable${q}`);
@@ -343,6 +369,21 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/status') {
       await requireAdmin(req); needReady();
       return json(res, 200, await status(url.searchParams.get('groupId')));
+    }
+    if (req.method === 'GET' && url.pathname === '/class/contacts') {
+      const who = await requireStaff(req);
+      return json(res, 200, await (await classApi()).contacts(who.id, url.searchParams.get('class_id')));
+    }
+    if (req.method === 'POST' && url.pathname === '/class/send') {
+      const who = await requireStaff(req); needReady();
+      if (!CFG.dryRun && await senderRegistered(senderCache.v === false) === false) throw httpError(503, (await health()).problem);
+      const r = await (await classApi()).sendToClass(who.id, await readJson(req));
+      console.log(`[class/send] ${new Date().toISOString()} by=${who.id} channel=${r.channel} total=${r.count.total} ok=${r.count.registered} group=${r.groupId} logged=${r.logged}${r.dryRun ? ' (dry-run)' : ''}`);
+      return json(res, 200, r);
+    }
+    if (req.method === 'GET' && url.pathname === '/class/status') {
+      const who = await requireStaff(req); needReady();
+      return json(res, 200, await (await classApi()).myStatus(who.id, url.searchParams.get('groupId')));
     }
     json(res, 404, { error: '없는 주소예요' });
   } catch (e) {

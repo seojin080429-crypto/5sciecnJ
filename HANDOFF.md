@@ -514,3 +514,11 @@
 - EBSi 기출은 배점으로 넣은 값이라 절반이 상(8). 새 기준으로 다시 매기지 않음(정하지 않음).
 - 091은 아직 안 올린 '기간 지난 기록 지우기'가 쓰는 번호라 비워 둠.
 - 시험: `sh tools/sql-test/run-092.sh`(빈 로컬 DB), `node tools/test-level.mjs`, `PART=calc node tools/test-auto-pick.mjs`. 실제 앱 화면은 안 눌러 봄.
+
+## 조교 공지사항 발송 (v0.1.104, 발송 서버 1.1.0, DB 변경 없음, Claude 2026-12-28, 정서진 "조교한테도 열어줘")
+- 조교 앱에는 번호가 오지 않아요. 앱은 반·학생 id·받는 사람만 `POST /class/send`로 보내고, 서버(sms-server/class-send.mjs)가 DATABASE_URL로 접속해 그 사람의 claims를 넣고 `can_see_class`(RLS와 같은 함수)·계정 켜짐·첫 비밀번호 바꿨는지를 확인한 뒤 번호를 찾아 보내고 message_log(sent_by = 조교)까지 적어요.
+- 요청에 번호(to·phone)가 있으면 400, 담당 아닌 반이거나 그 반 학생이 아닌 사람이 하나라도 있으면 403이고 아무에게도 안 보내요. 알림톡 기록 본문은 승인 템플릿에 변수를 채워 서버가 만들어요. 응답·오류 문구의 번호는 가려요.
+- `GET /class/contacts`는 번호가 있는지만, `GET /class/status`는 자기가 보낸 묶음만. `GET /templates`는 조교도 읽기 가능. `/send`·`/status`·`/templates/review`는 관리자만 그대로예요.
+- 화면(smsView의 TA): 학원 정보·복사·휴대폰 문자·코멘트 버튼 숨김, 반 고르기는 myClasses()만(pickStudents only). 클리닉 '투표 링크 보내기'·자동 문자·학생 프로필 발송 내역은 열지 않았어요.
+- 시험: `PGTEST=postgres://…127.0.0.1 node sms-server/test-class.mjs`(18), `NODE_MODULES=… PGTEST=…/<001~ 적용한 빈 DB> node tools/test-class-send.mjs`(30). 모두 가짜 솔라피. 실제 조교 로그인 화면과 실제 발송은 확인 안 함.
+- 아직 안 올린 '기간 지난 기록 지우기'(DB 091)는 앱 버전을 이 다음 번호로 써야 해요.

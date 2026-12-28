@@ -9,6 +9,10 @@
 3. 솔라피 `send-many/detail`로 보냄. 알림톡은 실패하면 같은 내용이 문자로 자동 대체돼요
 4. 앱이 결과(접수됨·실패)를 학생마다 보여 주고 `message_log`에 남김, 20초 뒤 `GET /status`로 도착 여부 확인
 
+## 조교 발송 (2026-12-28)
+조교는 번호를 보지 못해요. 앱이 `POST /class/send`로 반·학생·받는 사람만 보내면, 서버가 담당 반인지 DB에서 확인하고 번호를 직접 찾아 보낸 뒤 `message_log`에 보낸 사람까지 남겨요. `DATABASE_URL`이 있어야 하고, 없으면 조교 발송만 503이에요(관리자 발송은 그대로).
+시험: `PGTEST=postgres://postgres@127.0.0.1:5499 node test-class.mjs` (빈 로컬 PostgreSQL, 가짜 솔라피)
+
 ## Railway에 올리기
 1. Railway 프로젝트 > New Service > GitHub Repo > 이 저장소, **Root Directory = `sms-server`**
 2. Variables (`.env.example` 참고): `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_PFID`, `SOLAPI_SENDER`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`
