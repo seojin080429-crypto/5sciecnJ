@@ -12,7 +12,7 @@
 
 
 
-## 쌤 확인 표시 (0.1.103, DB 095_material_reviews, Claude 2026-12-27, 정서진 12-28 "운영실에 넣기"로 출시)
+## 쌤 확인 표시 (0.1.103, DB 095_material_reviews, Claude 2026-12-27, 정서진 12-28 "운영실에 넣기"로 출시. 095 적용 12-28 14:15 "쌤 계정 있음", PC 앱 v0.1.103 윈도우·맥 14:48 완료)
 - 정서진: "앞으로는 쌤한테 직접 파일들을 보내지말고 여기다가 파일을 업로드하고, 쌤이 확인해주셔야하는 파일들에는 표시를 하는게 어때", 시안 "2번"(맨 위에 모으기).
 - material_reviews(자료 하나 = 한 줄, need/again/fix/ok), material_review_log(기록). 쓰기는 RPC만: review_ask·review_clear(관리자), review_answer(쌤 계정 = materials_teacher 한 명, is_lead_teacher()). 조교에게는 안 보임(RLS).
 - materials.url 이 바뀌면(새 판) 트리거가 ok·fix 를 again 으로. 답할 때 화면에 있던 url 을 같이 보내서, 그사이 바뀐 판은 확인되지 않음. Drive 계정을 옮기며 url 을 한꺼번에 바꾸면 확인된 것이 모두 again 이 되니, 그때는 트리거를 잠깐 끌 것.
