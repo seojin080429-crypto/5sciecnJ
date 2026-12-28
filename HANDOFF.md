@@ -12,6 +12,16 @@
 
 
 
+## 조교 정보: 시급·은행·계좌번호·주민번호 (v0.1.105, DB 103, 서버 staff-private.mjs, Claude 2026-12-28)
+- 정서진: "운영실에서 운영자 기능으로 조교들 시급을 입력하게 해주고 조교 정보에서 조교들 계좌번호랑 은행,주민번호 적게 해줘". 관리자 메뉴 `#staff`(조교 묶음).
+- 저장: ops.staff_private(자동 API 에 안 보이는 스키마, anon·authenticated·service_role 권한 없음). 앱은 `POST /staff-private/{list,save,reveal,erase,log}`로만 오가고, 서버가 매번 is_admin()과 첫 비밀번호 변경 여부를 확인해요. 조교는 본인 것도 403.
+- 계좌번호·주민번호는 서버가 AES-256-GCM 으로 바꿔 넣어요(사람·칸 이름을 AAD 로 묶음). DB 는 암호 모양(v1.…)이 아닌 값을 거절해요. 목록에는 계좌 뒤 4자리와 주민번호 유무만.
+- 열쇠: Railway 프로젝트 공유 변수 STAFF_DATA_KEY(16진수 64자), api 는 `${{shared.STAFF_DATA_KEY}}`로 참조. api 서비스를 지우고 다시 만들어도 남아요. DB(ops.staff_private_key)에는 되돌릴 수 없는 지문만 있어서, 열쇠가 바뀌면 서버가 저장·보기를 멈추고 로그에 '처음과 다름'을 남겨요. 열쇠를 잃으면 저장된 번호는 못 살려요: 모두 지우고 다시 적으면 새 열쇠로 시작해요. 이 변수를 바꾸거나 지우지 말 것.
+- 기록: ops.staff_private_log(본 것·고친 것·지운 것, 값 없음, 사람을 지워도 남음). 기록을 못 남기면 값도 안 줘요. 접속기록 보관 기준 때문에 2년은 지우지 말 것.
+- 일부러 안 넣은 곳: 기록 내보내기 엑셀, 밤 백업, 노션, problem_reports 사진(shared/problem-report.js 가 data-secret 자리를 뺌). 새 내보내기를 만들 때도 넣지 말 것. DB 통째 덤프·볼륨 백업에는 암호로 바뀐 글자와 시급·은행 이름이 들어가요.
+- 시급 × 시간 금액은 부탁받지 않아 만들지 않음. 개인정보처리방침 초안의 '계좌번호·주민번호를 넣는 칸은 없어요' 문장은 올리기 전에 고쳐야 해요.
+- 시험: tools/sql-test/run-staff-private.sh(빈 로컬 PG16 에 001~103 + 진짜 server.mjs, 36), tools/test-staff-info.mjs(jsdom + 같은 서버, 22). 실제 브라우저·운영 로그인 화면은 확인 안 함.
+
 ## 쌤 정규교재·워크북은 관리자만 보기 + 새 교사용 2권 (DB 098·100, Claude 2026-12-28)
 - 정서진: "쌤 정규교재와 워크북은 비공개 처리하자 / 운영자한테만 보이게 해줘". ZERO 정규교재·교사용·워크북·수정본 18개.
 - 098: materials.admin_only(기본 false) + materials_select RLS에 `not admin_only or is_admin()`. 조교에게는 줄 자체가 안 내려가요(목록·검색·묶음·미리보기 모두). lesson_progress()도 관리자만 보기 자료의 주소는 조교에게 null. 앱 버전과 상관없이 적용.

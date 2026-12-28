@@ -106,7 +106,8 @@
         width: W, height: Math.max(document.documentElement.scrollHeight, H), scale,
         backgroundColor: pick(bg) || pick(docBg) || '#ffffff',
         timeout: 4000,
-        filter: n => !(n.nodeType === 1 && (n.classList.contains('pr-veil') || n.classList.contains('toast'))),
+        // data-secret(조교 계좌번호·주민번호가 보이는 자리)은 사진에서 빼요
+        filter: n => !(n.nodeType === 1 && (n.classList.contains('pr-veil') || n.classList.contains('toast') || n.hasAttribute('data-secret'))),
         fetch: { placeholderImage: 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAIBRAA7' },
         onCloneEachNode: c => {
           if (c.nodeType !== 1 || !c.hasAttribute('data-pr-st')) return;

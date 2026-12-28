@@ -34,6 +34,7 @@ AUTH_DB_PASSWORD=...
 AUTH_URL=http://${{auth.RAILWAY_PRIVATE_DOMAIN}}:9999
 REST_URL=http://${{rest.RAILWAY_PRIVATE_DOMAIN}}:3000
 PUBLIC_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
+STAFF_DATA_KEY=${{shared.STAFF_DATA_KEY}}   # 조교 계좌번호·주민번호 암호 열쇠. 바꾸거나 지우면 저장된 번호를 못 풀어요
 MIGRATIONS_BASELINE=018
 # 전환 전에는 /config 가 Supabase 를 가리키게:
 SWITCH_URL=https://yiwyuswjgfwygwfsqiqo.supabase.co

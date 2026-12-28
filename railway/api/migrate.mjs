@@ -27,7 +27,7 @@ const need = k => { const v = process.env[k]; if (!v) throw new Error(`환경 �
 
 // 비밀값이 제대로 만들어졌는지 확인 (값은 찍지 않고 길이만). Railway 변수 함수가 안 풀렸으면 배포를 멈춰요
 export function checkSecrets(log = console.log) {
-  for (const k of ['JWT_SECRET', 'AUTHENTICATOR_PASSWORD', 'AUTH_DB_PASSWORD']) {
+  for (const k of ['JWT_SECRET', 'AUTHENTICATOR_PASSWORD', 'AUTH_DB_PASSWORD', 'STAFF_DATA_KEY']) {
     const v = process.env[k] ?? '';
     if (!v) continue;
     if (v.includes('${{') || v.includes('secret(')) throw new Error(`환경 변수 ${k} 가 풀리지 않았어요 (\${{…}} 그대로)`);

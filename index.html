@@ -1441,6 +1441,7 @@ const NAV = [
   ['export',   '학생 관리',  '기록 내보내기',   'down',   ['admin'],      1],
   ['worklog',  '조교',      '내 근무 기록',    'clock',  ['ta'],         1],
   ['payroll',  '조교',      '근무 정산',       'won',    ['admin'],      1],
+  ['staff',    '조교',      '조교 정보',       'user',   ['admin'],      1],
   ['admin',    '관리자',     '관리자',          'shield', ['admin'],      1],
   ['issues',   '관리자',     '받은 문제',        'flag',   ['admin'],      1],
 ];
@@ -1601,6 +1602,7 @@ function route() {
   if (k === 'students') return acadGuard(main, k, () => sub[0] ? studentProfileView(main, sub[0]) : ME.role === 'admin' ? studentsView(main) : staffStudentsView(main));
   if (k === 'consults') return acadGuard(main, k, () => consultsView(main));
   if (k === 'worklog' || k === 'payroll') return payrollView(main);
+  if (k === 'staff') return staffInfoView(main);
   if (k === 'reports') return acadGuard(main,k,()=>monthlyReportView(main));
   if (k === 'tests') return acadGuard(main, k, () => testsView(main, sub[0], sub[1]));
   if (k === 'units') return unitsView(main);
@@ -3099,7 +3101,7 @@ async function adminView(main) {
       <div class="bar"><button class="btn solid" id="nu-go">계정 만들기</button><p class="msg" id="nu-msg" role="status"></p></div></form>
     <div class="card"><h2 class="h2">계정 목록 <small>${users.length}명</small></h2>
       <table class="tbl"><thead><tr><th>이름·번호</th><th>역할</th><th>담당 반</th><th></th></tr></thead><tbody>${users.map(row).join('')}</tbody></table>
-      <p class="help" style="margin-top:12px">본인 계정은 지우거나 관리자 권한을 뺄 수 없어요. 끈 계정은 로그인이 막히고, 지운 계정은 되돌릴 수 없어요.</p></div></div>`;
+      <p class="help" style="margin-top:12px">본인 계정은 지우거나 관리자 권한을 뺄 수 없어요. 끈 계정은 로그인이 막히고, 지운 계정은 되돌릴 수 없어요. 시급, 계좌, 주민번호는 <a href="#staff">조교 정보</a>에서 적어요.</p></div></div>`;
 
   const f = document.getElementById('nu'), msg = (t, k) => { const m = document.getElementById('nu-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
   f.phone.addEventListener('input', () => { f.phone.value = liveFmt(f.phone.value); });
@@ -3138,11 +3140,11 @@ async function adminView(main) {
         await callAdmin({ action: 'password', user_id: id, password: pw }); toast(`비밀번호를 ${pw === TEMP_PW ? TEMP_PW + '로 ' : ''}초기화했어요. 조교에게 알려 주세요. 다음 로그인 때 새 비밀번호로 바꾸게 돼요.`, 4200); adminView(main);
       }
       if (b.dataset.a === 'act') {
-        if (u.active && !await dialog({ title: '계정 끄기', text: `${nm(u)}님은 로그인할 수 없게 돼요. 기록은 그대로 남아요.`, ok: '끄기', danger: true })) return;
+        if (u.active && !await dialog({ title: '계정 끄기', text: `${nm(u)}님은 로그인할 수 없게 돼요. 기록은 그대로 남아요. 시급·계좌·주민번호는 '조교 정보' 메뉴에서 따로 지울 수 있어요.`, ok: '끄기', danger: true })) return;
         await callAdmin({ action: 'active', user_id: id, active: !u.active }); toast(u.active ? '계정을 껐어요' : '계정을 켰어요'); adminView(main);
       }
       if (b.dataset.a === 'del') {
-        if (!await dialog({ title: '계정 삭제', text: `${nm(u)}님 계정을 지울까요? 되돌릴 수 없어요. 잠시 쉬는 거라면 '끄기'를 쓰세요.`, ok: '삭제', danger: true })) return;
+        if (!await dialog({ title: '계정 삭제', text: `${nm(u)}님 계정을 지울까요? 조교 정보(시급·계좌·주민번호)도 함께 지워지고 되돌릴 수 없어요. 잠시 쉬는 거라면 '끄기'를 쓰세요.`, ok: '삭제', danger: true })) return;
         await callAdmin({ action: 'delete', user_id: id }); toast('계정을 지웠어요'); adminView(main);
       }
       if (b.dataset.a === 'cls') {
@@ -8788,6 +8790,105 @@ async function payrollView(main) {
   await load();
 }
 
+/* =========================================================
+   조교 정보 (#staff, 관리자만): 시급·은행·계좌번호·주민번호 (정서진 2026-12-28, DB 103, railway/api/staff-private.mjs)
+   DB 표를 직접 읽지 않고 입구 서버를 거쳐요. 목록에는 계좌 뒤 4자리와 '주민번호 있음'만 오고, 전체 값은 '보기'를 누를 때 한 칸씩 와요(누가 언제 봤는지 기록).
+   받은 값은 화면에만 두고 30초 뒤 다시 가려요. data-secret 자리는 '문제 보내기' 사진에서 빠져요.
+   ========================================================= */
+const STAFF_BANKS = ['KB국민은행', '신한은행', '우리은행', '하나은행', 'NH농협은행', 'IBK기업은행', '카카오뱅크', '토스뱅크', '케이뱅크', 'SC제일은행', '한국씨티은행', 'iM뱅크(대구은행)', '부산은행', '경남은행', '광주은행', '전북은행', '제주은행', '수협은행', 'KDB산업은행', '우체국', '새마을금고', '신협', '지역농협·축협', '산림조합', '저축은행'];
+const STAFF_FIELD = { wage: '시급', bank: '은행', account: '계좌번호', rrn: '주민번호' };
+async function staffCall(action, body = {}) {
+  const { data } = await sb.auth.getSession(), jwt = data.session?.access_token;
+  if (!jwt) throw new Error('다시 로그인해 주세요.');
+  let r; try { r = await fetch(SUPABASE_URL + '/staff-private/' + action, { method: 'POST', cache: 'no-store', headers: { Authorization: 'Bearer ' + jwt, apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  catch { throw new Error('서버에 연결하지 못했어요. 인터넷을 확인해 주세요.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || '처리하지 못했어요');
+  return j;
+}
+async function staffInfoView(main) {
+  const seq = ++VIEW_SEQ, uid = ME.id, alive = () => seq === VIEW_SEQ && ME?.id === uid && main.isConnected;
+  const head = chapHead('조교', '', '조교 정보', '시급과 급여 받을 계좌, 주민번호를 적어 둬요. 관리자에게만 보이고 조교 화면에는 안 나와요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  let people = [], keyOk = true;
+  const any = p => p.wage != null || p.bank || p.account || p.rrn, won = n => Number(n).toLocaleString('ko-KR') + '원', by = id => people.find(x => x.id === id);
+  const show = (p, f) => `<button class="btn sm" data-see="${f}" aria-label="${esc(p.name)} ${STAFF_FIELD[f]} 보기">보기</button>`;
+  const row = p => `<tr data-id="${esc(p.id)}"${p.active ? '' : ' class="off"'}><td class="who"><b>${esc(p.name || '이름 없음')}${p.active ? '' : ' <span class="pill off">꺼짐</span>'}</b></td>
+    <td style="white-space:nowrap">${p.wage != null ? `<b>${won(p.wage)}</b>` : '<span class="dim">시급 없음</span>'}</td>
+    <td>${p.account ? `<div class="acts" style="justify-content:flex-start;align-items:center;margin:0">${esc(p.bank || '')} <span class="num" data-val="account">····${esc(p.account_last4 || '')}</span>${show(p, 'account')}</div>` : p.bank ? `${esc(p.bank)} <span class="dim">계좌번호 없음</span>` : '<span class="dim">계좌 없음</span>'}</td>
+    <td style="white-space:nowrap">${p.rrn ? `<div class="acts" style="justify-content:flex-start;align-items:center;margin:0"><span class="num" data-val="rrn">●●●●●●-●●●●●●●</span>${show(p, 'rrn')}</div>` : '<span class="dim">주민번호 없음</span>'}</td>
+    <td><div class="acts"><button class="btn sm" data-edit>${any(p) ? '고치기' : '적기'}</button>${any(p) ? '<button class="btn sm danger" data-erase>모두 지우기</button>' : ''}</div></td></tr>`;
+  const table = L => `<table class="tbl"><thead><tr><th>이름</th><th>시급</th><th>계좌</th><th>주민번호</th><th></th></tr></thead><tbody>${L.map(row).join('')}</tbody></table>`;
+  async function draw() {
+    let r; try { r = await staffCall('list'); } catch (e) { if (alive()) main.innerHTML = head + `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (!alive()) return;
+    people = r.people || []; keyOk = r.key === 'ok';
+    const tas = people.filter(p => p.role === 'ta'), boss = people.filter(p => p.role !== 'ta');
+    main.innerHTML = head + `<div class="stack"><section class="card"><h2 class="h2">조교 <small>${tas.length}명</small></h2>
+      ${keyOk ? '' : `<p class="msg bad" role="alert">${r.key === 'missing' ? '서버에 암호 열쇠가 없어서 계좌번호와 주민번호는 아직 못 적어요. 시급과 은행은 적을 수 있어요.' : '서버의 암호 열쇠가 바뀌어서 저장된 계좌번호와 주민번호를 볼 수 없어요.'}</p>`}
+      ${tas.length ? table(tas) : '<p class="empty">조교 계정이 없어요. 관리자 메뉴에서 먼저 만들어 주세요.</p>'}
+      ${boss.length ? `<details style="margin-top:16px"${boss.some(any) ? ' open' : ''}><summary>관리자 계정 ${boss.length}명 <small class="dim">조교 일도 하는 사람이 있으면 여기서 적어요</small></summary>${table(boss)}</details>` : ''}
+      <p class="help" style="margin-top:14px">계좌번호와 주민번호는 암호로 바꿔 저장하고, '보기'를 누르면 누가 언제 봤는지 남아요. 30초 뒤 다시 가려져요. 주민번호는 급여 세금 신고에 필요한 사람만 적고, 그만둔 조교는 마지막 신고가 끝나면 '모두 지우기'를 눌러 주세요. 엑셀, 자동 백업, 노션에는 들어가지 않아요.</p></section></div>`;
+  }
+  const WHAT = { view: '봄', save: '고침', erase: '모두 지움' };
+  function openEdit(tr, p) {
+    const was = tr.nextElementSibling?.classList.contains('edit'); main.querySelectorAll('tr.edit').forEach(x => x.remove()); if (was) return;
+    const other = p.bank && !STAFF_BANKS.includes(p.bank), ed = document.createElement('tr'), drop = {}; ed.className = 'edit';
+    const secret = (f, ph, has) => `<label class="f">${STAFF_FIELD[f]}<span style="display:flex;gap:6px;align-items:center"><input name="${f}" data-secret inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="24" placeholder="${has ? '저장돼 있어요. 바꿀 때만 적기' : ph}"${keyOk ? '' : ' disabled'}>${has ? `<button type="button" class="btn sm" data-drop="${f}" style="flex:none">지우기</button>` : ''}</span></label>`;
+    ed.innerHTML = `<td colspan="5"><form autocomplete="off" novalidate><div class="row"><label class="f">시급(원)<input name="wage" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="예: 12,000" value="${p.wage != null ? Number(p.wage).toLocaleString('ko-KR') : ''}"></label>
+      <label class="f">은행<select name="bank"><option value="">선택 안 함</option>${STAFF_BANKS.map(b => `<option${b === p.bank ? ' selected' : ''}>${esc(b)}</option>`).join('')}<option value="*"${other ? ' selected' : ''}>직접 적기</option></select></label>
+      <label class="f" data-other${other ? '' : ' hidden'}>은행 이름<input name="other" maxlength="30" autocomplete="off" value="${other ? esc(p.bank) : ''}"></label>
+      ${secret('account', '숫자와 - 만', p.account)}${secret('rrn', '000000-0000000', p.rrn)}</div>
+      <div class="bar" style="margin-top:12px"><button class="btn solid sm">저장</button><button type="button" class="btn sm" data-close>닫기</button><button type="button" class="btn sm" data-log>본 기록</button><p class="msg" role="status"></p></div><div data-loglist></div></form></td>`;
+    tr.after(ed);
+    const F = ed.querySelector('form'), v = F.elements, m = ed.querySelector('.msg'), say = (t, k) => { m.textContent = t; m.className = 'msg ' + (k || ''); };
+    v.wage.oninput = () => { const d = digits(v.wage.value).slice(0, 7); v.wage.value = d ? Number(d).toLocaleString('ko-KR') : ''; };
+    v.rrn.oninput = () => { const d = digits(v.rrn.value).slice(0, 13); v.rrn.value = d.length > 6 ? d.slice(0, 6) + '-' + d.slice(6) : d; };
+    v.bank.onchange = () => { ed.querySelector('[data-other]').hidden = v.bank.value !== '*'; if (v.bank.value === '*') v.other.focus(); };
+    ed.querySelector('[data-close]').onclick = () => ed.remove();
+    ed.querySelectorAll('[data-drop]').forEach(b => { b.onclick = () => { const f = b.dataset.drop; drop[f] = !drop[f]; v[f].value = ''; v[f].disabled = drop[f]; v[f].placeholder = drop[f] ? '저장을 누르면 지워져요' : '저장돼 있어요. 바꿀 때만 적기'; b.textContent = drop[f] ? '되돌리기' : '지우기'; }; });
+    ed.querySelector('[data-log]').onclick = async () => {
+      const box = ed.querySelector('[data-loglist]'); if (box.innerHTML) { box.innerHTML = ''; return; }
+      try { const { log } = await staffCall('log', { user_id: p.id }); if (!alive()) return;
+        box.innerHTML = log.length ? `<ul class="help" style="margin:12px 0 0;padding-left:18px">${log.map(x => `<li>${esc(issueWhen(x.at))} · ${esc(x.actor_name || '이름 없음')} · ${x.action === 'erase' ? '' : esc(x.fields.map(f => STAFF_FIELD[f]).join(', ')) + ' '}${WHAT[x.action]}</li>`).join('')}</ul>` : '<p class="help" style="margin-top:12px">아직 기록이 없어요.</p>'; }
+      catch (e) { say(e.message, 'bad'); }
+    };
+    F.onsubmit = async e => {
+      e.preventDefault();
+      const o = { user_id: p.id }, wage = digits(v.wage.value), bank = v.bank.value === '*' ? v.other.value.trim() : v.bank.value;
+      if (v.bank.value === '*' && !bank) return say('은행 이름을 적어 주세요.', 'bad');
+      if (wage !== (p.wage != null ? String(p.wage) : '')) o.wage = wage ? +wage : null;
+      if (bank !== (p.bank || '')) o.bank = bank || null;
+      for (const f of ['account', 'rrn']) { const t = v[f].value.trim(); if (drop[f]) o[f] = null; else if (t) o[f] = t; }
+      if (Object.keys(o).length === 1) return say('바꾼 칸이 없어요.');
+      if (o.rrn && digits(o.rrn).length !== 13) return say('주민번호는 숫자 13자리예요.', 'bad');
+      if (o.account && !/^\d[\d\s-]*\d$/.test(o.account)) return say('계좌번호는 숫자와 - 만 적어 주세요.', 'bad');
+      if (!bank && (o.account || (p.account && o.account !== null))) return say('어느 은행 계좌인지 은행도 골라 주세요.', 'bad');
+      const b = F.querySelector('.btn.solid'); b.disabled = true; say('저장하는 중…');
+      try { await staffCall('save', o); if (!alive()) return; toast(`${p.name || '조교'}님 정보를 저장했어요`); await draw(); }
+      catch (x) { if (alive()) { say(x.message, 'bad'); b.disabled = false; } }
+    };
+    v.wage.focus();
+  }
+  main.onclick = async e => {
+    if (!alive()) return;
+    const b = e.target.closest('[data-see],[data-edit],[data-erase]'); if (!b) return;
+    const tr = b.closest('tr'), p = by(tr.dataset.id); if (!p) return;
+    if (b.hasAttribute('data-edit')) return openEdit(tr, p);
+    if (b.hasAttribute('data-erase')) {
+      if (!await dialog({ title: '조교 정보 모두 지우기', text: `${p.name || '이 조교'}님의 시급, 은행, 계좌번호, 주민번호를 지울까요? 되돌릴 수 없어요. 계정과 근무 기록은 그대로 남아요.`, ok: '모두 지우기', danger: true }) || !alive()) return;
+      try { await staffCall('erase', { user_id: p.id }); if (!alive()) return; toast('지웠어요'); await draw(); } catch (x) { toast(x.message, 4000); }
+      return;
+    }
+    const f = b.dataset.see, s = tr.querySelector(`[data-val="${f}"]`), hide = () => { clearTimeout(s._t); if (s._mask == null) return; s.textContent = s._mask; s._mask = null; s.removeAttribute('data-secret'); b.textContent = '보기'; };
+    if (s._mask != null) return hide();
+    b.disabled = true;
+    try { const { value } = await staffCall('reveal', { user_id: p.id, field: f }); if (!alive() || !s.isConnected) return; s._mask = s.textContent; s.setAttribute('data-secret', ''); s.textContent = value; b.textContent = '가리기'; s._t = setTimeout(hide, 30000); }
+    catch (x) { toast(x.message, 4000); } finally { b.disabled = false; }
+  };
+  await draw();
+}
+
 /* 월간 리포트: 실측 기록만 집계, 미기록은 미이행으로 간주하지 않아요. */
 async function monthlyReportView(main){
   const seq=++VIEW_SEQ,uid=ME.id,hash=location.hash,alive=()=>seq===VIEW_SEQ&&ME?.id===uid&&main.isConnected&&location.hash===hash;
@@ -9715,6 +9816,10 @@ const TOURS = [
     { go: 'payroll', el: ['#pay-add'], t: '근무 기록 추가', d: '조교를 골라 날짜와 근무 시각을 대신 넣을 수도 있어요.' },
     { go: 'payroll', el: ['#pay-who', '#pay-from'], t: '조교·기간 거르기', d: '조교와 기간을 고르고 "조회"를 누르면 조교별 합계 시간이 나와요.' },
     { go: 'payroll', el: ['#pay-export'], t: '엑셀 내려받기', d: '조회한 기록을 엑셀로 받아 정산에 써요.' },
+  ]},
+  { id: 'staff', icon: 'user', title: '조교 정보', desc: '조교 시급과 급여 받을 계좌, 주민번호를 적어요.', steps: [
+    { go: 'staff', el: ['[data-edit]', '.tbl'], t: '적기·고치기', d: '조교 줄에서 누르면 시급, 은행, 계좌번호, 주민번호 칸이 열려요. 비워 둬도 되고, 관리자에게만 보여요.' },
+    { go: 'staff', el: ['.tbl'], t: '보기·모두 지우기', d: '계좌번호와 주민번호는 가려져 있고 "보기"를 누르면 30초 동안 보여요. 누가 언제 봤는지 남아요. 그만둔 조교는 "모두 지우기"로 지워요.' },
   ]},
   { id: 'admin', icon: 'lock', title: '계정과 권한', desc: '조교 계정 만들기, 역할·반 배정, 비밀번호 초기화.', steps: [
     { go: 'admin', el: ['#nu'], t: '계정 만들기', d: '이름과 휴대폰 번호를 넣으면 계정이 생겨요. 임시 비밀번호는 1234이고, 첫 로그인 때 본인이 바꿔요.' },
