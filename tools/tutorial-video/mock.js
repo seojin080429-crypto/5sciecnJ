@@ -62,8 +62,8 @@
   stuOf('c1').slice(0, 2).forEach(s => db.clinic_bookings.push({ session_id: cs.id, student_id: s, status: 'booked', note: '', created_at: day(-1), updated_at: day(-1) }));
   // 할 일 즐겨찾기
   db.todo_templates.push({ id: uid(), name: '수업관리 To-do', sort: 0, items: [{ title: '출석부 체크', auto: 'attend' }, { title: '숙제 검사', auto: 'homework' }, { title: '주간 테스트 채점', auto: 'grade' }, { title: '학부모 문자 발송', auto: 'message' }], updated_at: day(-30) });
-  // 급여 기록
-  db.staff_payroll.push({ id: uid(), user_id: ME_ID, day: day(-7), amount: 60000, note: '수업 보조 4시간', created_at: day(-7) }, { id: uid(), user_id: ME_ID, day: day(-5), amount: 30000, note: '클리닉 2시간', created_at: day(-5) });
+  // 근무 기록
+  db.staff_payroll.push({ id: uid(), user_id: ME_ID, day: day(-7), start_time: '13:00:00', end_time: '17:00:00', amount: null, note: '수업 보조', created_at: day(-7) }, { id: uid(), user_id: ME_ID, day: day(-5), start_time: '18:00:00', end_time: '20:00:00', amount: null, note: '클리닉', created_at: day(-5) });
   window.__MOCK_DB = db; window.__MOCK_DAY = day;
 
   const PK = { attendance: ['class_id', 'student_id', 'day'], homework_records: ['class_id', 'student_id', 'day', 'title'], results: ['round_id', 'student_id'], enrollments: ['class_id', 'student_id'], class_staff: ['class_id', 'user_id'], lesson_logs: ['class_id', 'day'], clinic_bookings: ['session_id', 'student_id'], todo_checks: ['todo_id', 'user_id'], app_settings: ['key'] };

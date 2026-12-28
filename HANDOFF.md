@@ -515,6 +515,14 @@
 - 091은 아직 안 올린 '기간 지난 기록 지우기'가 쓰는 번호라 비워 둠.
 - 시험: `sh tools/sql-test/run-092.sh`(빈 로컬 DB), `node tools/test-level.mjs`, `PART=calc node tools/test-auto-pick.mjs`. 실제 앱 화면은 안 눌러 봄.
 
+## 조교 근무 기록: 금액 대신 시각만 (v0.1.104, DB 099, Claude 2026-12-28)
+- 정서진: "근무정산에는 조교들은 본인 근무를 몇시부터 몇시까지 했는지만 적게 해줘, 짜피 시급은 쌤이 아실테니까".
+- 099: staff_payroll 에 start_time·end_time, amount 는 비워도 됨. 예전 금액 줄은 지우거나 바꾸지 않음(화면에 '시각 없음 · 예전 금액'). 트리거 staff_payroll_guard 가 조교의 금액 쓰기, 끝 ≤ 시작(자정 넘김 포함), 같은 날 겹치는 시간을 막고 안내 문구를 줌. 읽기·쓰기 범위는 059 RLS 그대로.
+- 예전 앱(0.1.103까지)의 조교 화면에서 금액으로 저장하면 '앱을 업데이트하고 다시 적어 주세요'가 떠요. 관리자 예전 앱은 새 줄이 0원으로 보여요.
+- 화면: payrollView + wkMin/wkText/wkSum/wkSheets. 근무 정산에 조교별 합계 표. 엑셀·기록 내보내기·밤 백업에 '근무 기록', '조교별 근무 합계' 시트.
+- 튜토리얼 영상 'worklog'는 금액을 넣는 옛 화면이라 목록에서 뺐어요(mp4 파일은 그대로). 새 대본은 tools/tutorial-video/scripts.mjs 에 있고, 다시 찍으면 TUT_VIDEOS 와 tutorial/videos/index.json 에 되돌려 넣으면 돼요.
+- 시험: tools/sql-test/run-staff-hours.sh(23), tools/test-staff-hours.mjs(jsdom + 로컬 PG, 23). 실제 브라우저·운영 로그인 화면은 확인 안 함.
+
 ## 조교 공지사항 발송 (v0.1.104, 발송 서버 1.1.0, DB 변경 없음, Claude 2026-12-28, 정서진 "조교한테도 열어줘")
 - 조교 앱에는 번호가 오지 않아요. 앱은 반·학생 id·받는 사람만 `POST /class/send`로 보내고, 서버(sms-server/class-send.mjs)가 DATABASE_URL로 접속해 그 사람의 claims를 넣고 `can_see_class`(RLS와 같은 함수)·계정 켜짐·첫 비밀번호 바꿨는지를 확인한 뒤 번호를 찾아 보내고 message_log(sent_by = 조교)까지 적어요.
 - 요청에 번호(to·phone)가 있으면 400, 담당 아닌 반이거나 그 반 학생이 아닌 사람이 하나라도 있으면 403이고 아무에게도 안 보내요. 알림톡 기록 본문은 승인 템플릿에 변수를 채워 서버가 만들어요. 응답·오류 문구의 번호는 가려요.

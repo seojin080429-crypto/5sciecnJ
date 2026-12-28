@@ -106,8 +106,13 @@ export async function buildSheets(db) {
     add('학생 명부', [['이름', '학교', '학년', '학생 번호', '학부모 번호', '보호자 이름', '관계', '수강 반', '상태', '등록일', '퇴원일', '휴원 복귀 예정', '특이사항'], ...stuAll.map(s => [s.name, s.school || '', s.grade || '', fmtPhone(ct.get(s.id)?.phone), fmtPhone(ct.get(s.id)?.parent_phone), ct.get(s.id)?.parent_name || '', ct.get(s.id)?.parent_relation || '', (ens.get(s.id) || []).map(clsName).join(', '), ST[s.status] || (s.active ? '재원' : '퇴원'), s.enr || s.reg || '', s.lft || '', s.pau || '', s.memo || ''])], [10, 10, 6, 15, 15, 10, 7, 30, 6, 11, 11, 11, 24]);
   }
 
-  const pay = await q(db, `select to_char(x.day,'YYYY-MM-DD') as day, p.name, x.amount, x.note from public.staff_payroll x left join public.profiles p on p.id = x.user_id order by x.day, x.id`);
-  if (pay) add('급여 기록', [['날짜', '조교', '급여(원)', '메모'], ...pay.map(x => [x.day, x.name || '', num(x.amount), x.note || ''])], [12, 16, 14, 35]); else skipped.push('급여 기록');
+  const pay = await q(db, `select to_char(x.day,'YYYY-MM-DD') as day, x.user_id, p.name, left(x.start_time::text, 5) as s, left(x.end_time::text, 5) as e, (extract(epoch from x.end_time - x.start_time) / 60)::int as min, x.amount, x.note from public.staff_payroll x left join public.profiles p on p.id = x.user_id order by x.day, x.start_time, x.id`);
+  if (pay) {
+    const old = pay.some(x => x.amount != null), hrs = n => Math.round(n / 60 * 100) / 100, sum = new Map();
+    for (const x of pay) if (x.s) { const o = sum.get(x.user_id) || { name: x.name || '', days: new Set(), min: 0 }; o.days.add(x.day); o.min += x.min; sum.set(x.user_id, o); }
+    add('근무 기록', [['날짜', '조교', '시작', '끝', '근무 시간(숫자)', '메모', ...(old ? ['예전 금액(원)'] : [])], ...pay.map(x => [x.day, x.name || '', x.s || '', x.e || '', x.s ? hrs(x.min) : '', x.note || '', ...(old ? [x.amount == null ? '' : num(x.amount)] : [])])], [12, 16, 8, 8, 14, 35, ...(old ? [14] : [])]);
+    add('조교별 근무 합계', [['조교', '근무한 날', '합계 시간(숫자)'], ...[...sum.values()].map(o => [o.name, o.days.size, hrs(o.min)])], [16, 10, 16]);
+  } else skipped.push('근무 기록');
 
   const hw = await q(db, `select class_id, student_id, to_char(day,'YYYY-MM-DD') as day, title, completed, status from public.homework_records order by day, student_id, title`);
   if (hw) add('숙제 이행 기록', [['날짜', '반', '학생', '숙제', '이행도'], ...hw.map(x => [x.day, clsName(x.class_id), sn(x.student_id), x.title, HW[x.status || (x.completed ? 'good' : 'missing')]])], [12, 20, 14, 32, 12]); else skipped.push('숙제 이행 기록');

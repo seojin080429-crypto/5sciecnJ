@@ -87,14 +87,14 @@ export const VIDEOS = [
     ],
     recap: ['자료 목록 → 종류로 거르기', '검색창에 제목 입력', '카드에서 내려받기'] },
 
-  { id: 'worklog', title: '내 급여 기록', hook: '근무한 날, 그날 바로 적어 두세요', start: '#home',
+  { id: 'worklog', title: '내 근무 기록', hook: '근무한 날, 그날 바로 적어 두세요', start: '#home',
     steps: [
-      { cap: '왼쪽 메뉴 맨 아래 <em>내 급여 기록</em>', click: R('worklog'), wait: 1500 },
+      { cap: '왼쪽 메뉴 맨 아래 <em>내 근무 기록</em>', click: R('worklog'), wait: 1500 },
       { cap: '<em>근무일</em>은 오늘로 채워져 있어요', spot: '#pay-add .row', zoom: 1.3, hold: 500 },
-      { cap: '<em>금액</em>을 넣고', type: '#pay-add [name=amount]', text: '45000', delay: 90, zoom: 1.5, wait: 400 },
-      { cap: '무슨 일을 했는지 <em>메모</em>', type: '#pay-add [name=note]', text: '수업 보조 3시간', delay: 60, zoom: 1.5, wait: 400 },
+      { cap: '<em>시작한 시각</em>을 넣고', type: '#pay-add [name=start]', text: '13:00', delay: 90, zoom: 1.5, wait: 400 },
+      { cap: '<em>끝난 시각</em>을 넣어요', type: '#pay-add [name=end]', text: '21:00', delay: 90, zoom: 1.5, wait: 400 },
       { cap: '<em>기록 추가</em>!', click: '#pay-add button.solid', zoom: 1.6, wait: 1500 },
-      { cap: '기간을 정해 <em>합계</em>를 확인해요', sub: '내 기록은 나만 보여요', spot: '#pay-total', zoom: 1.6, hold: 900 },
+      { cap: '기간을 정해 <em>합계 시간</em>을 확인해요', sub: '금액은 적지 않아요. 내 기록은 나만 보여요', spot: '#pay-total', zoom: 1.6, hold: 900 },
     ],
-    recap: ['내 급여 기록 → 금액·메모', '기록 추가', '기간 합계로 확인'] },
+    recap: ['내 근무 기록 → 시작·끝 시각', '기록 추가', '기간 합계 시간으로 확인'] },
 ];

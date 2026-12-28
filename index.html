@@ -1439,7 +1439,7 @@ const NAV = [
   ['sms',      '학생 관리',  '공지사항 발송',   'chat',   ['admin','ta'], 1],
   ['reports',  '학생 관리',  '리포트',     'chart',  ['admin','ta'], 1],
   ['export',   '학생 관리',  '기록 내보내기',   'down',   ['admin'],      1],
-  ['worklog',  '조교',      '내 급여 기록',    'clock',  ['ta'],         1],
+  ['worklog',  '조교',      '내 근무 기록',    'clock',  ['ta'],         1],
   ['payroll',  '조교',      '근무 정산',       'won',    ['admin'],      1],
   ['admin',    '관리자',     '관리자',          'shield', ['admin'],      1],
   ['issues',   '관리자',     '받은 문제',        'flag',   ['admin'],      1],
@@ -8732,19 +8732,53 @@ async function clinicView(main) {
 /* =========================================================
    기록 내보내기 (기간 지정 → 엑셀)
    ========================================================= */
-async function payrollView(main){
-  const seq=++VIEW_SEQ,uid=ME.id,admin=ME.role==='admin',alive=()=>seq===VIEW_SEQ&&ME?.id===uid&&main.isConnected;
-  const head=chapHead('조교','',admin?'근무 정산':'내 급여 기록',admin?'조교별 급여 기록을 확인하고 정산해요.':'본인 급여만 기록하고 확인해요.');
-  main.innerHTML=head+'<p class="empty">불러오는 중…</p>';
-  let people=[];if(admin){const p=await sb.from('profiles').select('id,name,role,active').order('name');if(!alive())return;if(p.error){main.innerHTML=head+`<p class="empty">${esc(p.error.message)}</p>`;return;}people=(p.data||[]).filter(x=>x.role==='ta');}
-  const names=Object.fromEntries(people.map(x=>[x.id,x.name])),t=today(),first=t.slice(0,8)+'01';
-  main.innerHTML=head+`<div class="stack"><form class="card" id="pay-add"><h2 class="h2">급여 기록 추가</h2><div class="row">${admin?`<label class="f">조교<select name="who" required><option value="">선택해 주세요</option>${people.filter(x=>x.active).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>`:''}<label class="f">근무일<input name="day" type="date" value="${t}" required></label><label class="f">금액(원)<input name="amount" type="number" min="0" max="2147483647" step="1" required></label><label class="f">메모<input name="note" maxlength="500"></label></div><div class="bar"><button class="btn solid">기록 추가</button><p class="msg" id="pay-msg"></p></div></form><section class="card"><h2 class="h2">급여 기록</h2><div class="row"><label class="f">시작일<input id="pay-from" type="date" value="${first}"></label><label class="f">종료일<input id="pay-to" type="date" value="${t}"></label>${admin?`<label class="f">조교<select id="pay-who"><option value="">전체</option>${people.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>`:''}</div><div class="bar"><button class="btn" id="pay-load">조회</button><button class="btn" id="pay-export">엑셀 내려받기</button><b id="pay-total"></b></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th>${admin?'<th>조교</th>':''}<th>금액</th><th>메모</th><th></th></tr></thead><tbody id="pay-rows"></tbody></table></div><p class="msg" id="pay-status"></p></section></div>`;
-  const $=id=>main.querySelector('#'+id),money=n=>Number(n).toLocaleString('ko-KR')+'원';let rows=[],request=0,loaded=false;
-  async function load(){const n=++request;loaded=false;rows=[];$('pay-rows').innerHTML='';$('pay-total').textContent='';const from=$('pay-from').value,to=$('pay-to').value,who=admin?$('pay-who').value:uid;if(!from||!to||from>to){$('pay-status').textContent='기간을 확인해 주세요.';return;}$('pay-status').textContent='불러오는 중…';try{const data=await fetchAll(()=>{let q=sb.from('staff_payroll').select('id,user_id,day,amount,note').gte('day',from).lte('day',to).order('day',{ascending:false}).order('id');return who?q.eq('user_id',who):q;});if(!alive()||n!==request)return;rows=data;loaded=true;$('pay-total').textContent='합계 '+money(rows.reduce((a,x)=>a+Number(x.amount),0));$('pay-status').textContent=rows.length?'':'기록이 없어요.';$('pay-rows').innerHTML=rows.map(x=>`<tr><td>${esc(x.day)}</td>${admin?`<td>${esc(names[x.user_id]||'이름 없음')}</td>`:''}<td>${money(x.amount)}</td><td>${esc(x.note||'')}</td><td><button class="btn sm danger" data-pay-delete="${esc(x.id)}">삭제</button></td></tr>`).join('');}catch(e){if(alive()&&n===request)$('pay-status').textContent='급여 기록을 불러오지 못했어요. DB 변경(012)을 확인해 주세요.';}}
-  $('pay-load').onclick=load;for(const el of [$('pay-from'),$('pay-to'),$('pay-who')].filter(Boolean))el.onchange=load;
-  $('pay-add').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button'),v=f.elements,amount=Number(v.amount.value),who=admin?v.who.value:uid;if(!who||!v.day.value||v.amount.value===''||!Number.isInteger(amount)||amount<0||amount>2147483647){$('pay-msg').textContent='날짜와 금액을 확인해 주세요.';return;}b.disabled=true;try{const r=await sb.from('staff_payroll').insert({user_id:who,day:v.day.value,amount,note:v.note.value.trim()});if(r.error)throw r.error;if(!alive())return;v.amount.value='';v.note.value='';$('pay-msg').textContent='저장했어요.';await load();}catch(x){if(alive())$('pay-msg').textContent=x.message;}finally{b.disabled=false;}};
-  $('pay-rows').onclick=async e=>{const b=e.target.closest('[data-pay-delete]');if(!b||!rows.some(x=>x.id===b.dataset.payDelete))return;if(!await dialog({title:'급여 기록 삭제',text:'이 기록을 삭제할까요?',ok:'삭제',danger:true})||!alive())return;const r=await sb.from('staff_payroll').delete().eq('id',b.dataset.payDelete);if(!alive())return;if(r.error)return toast(r.error.message);await load();};
-  $('pay-export').onclick=async()=>{if(!loaded)return toast('기간을 먼저 조회해 주세요.');const snapshot=rows.slice(),from=$('pay-from').value,to=$('pay-to').value;try{const X=await loadXLSX();if(!alive())return;const w=X.utils.book_new();X.utils.book_append_sheet(w,X.utils.aoa_to_sheet([['날짜','조교','급여(원)','메모'],...snapshot.map(x=>[x.day,admin?names[x.user_id]||'':ME.name||'',x.amount,x.note])]),'급여');X.writeFile(w,`급여_${from}_${to}.xlsx`);}catch(e){toast(e.message);}};await load();
+/* 근무 기록: 조교는 날짜와 시작·끝 시각만 적어요. 금액은 적지 않아요(DB 099, 예전 금액 줄은 그대로 보여요). */
+const wkMin = x => { if (!x.start_time || !x.end_time) return 0; const m = t => { const [h, i] = String(t).split(':'); return +h * 60 + +i; }; return Math.max(0, m(x.end_time) - m(x.start_time)); };
+const wkText = n => { const h = Math.floor(n / 60), m = n % 60; return [h ? h + '시간' : '', m ? m + '분' : ''].filter(Boolean).join(' ') || '0시간'; };
+const wkNum = n => Math.round(n / 60 * 100) / 100;
+const wkSum = (rows, names) => { const g = {}; rows.forEach(x => { const o = g[x.user_id] ||= { name: names[x.user_id] || '이름 없음', days: new Set(), min: 0 }; if (x.start_time) { o.days.add(x.day); o.min += wkMin(x); } }); return Object.values(g).sort((a, b) => a.name.localeCompare(b.name, 'ko')); };
+/* 엑셀 시트 두 장: 기록, 조교별 합계. 예전 금액 칸은 금액이 있는 줄이 있을 때만 */
+const wkSheets = (rows, names) => { const old = rows.some(x => x.amount != null);
+  return [['근무 기록', [['날짜', '조교', '시작', '끝', '근무 시간', '근무 시간(숫자)', '메모', ...(old ? ['예전 금액(원)'] : [])], ...rows.map(x => [x.day, names[x.user_id] || '이름 없음', hm(x.start_time), hm(x.end_time), x.start_time ? wkText(wkMin(x)) : '', x.start_time ? wkNum(wkMin(x)) : '', x.note || '', ...(old ? [x.amount ?? ''] : [])])], [12, 14, 8, 8, 14, 14, 35, ...(old ? [14] : [])]],
+    ['조교별 근무 합계', [['조교', '근무한 날', '합계 시간', '합계 시간(숫자)'], ...wkSum(rows, names).map(o => [o.name, o.days.size, wkText(o.min), wkNum(o.min)])], [14, 10, 16, 16]]]; };
+async function payrollView(main) {
+  const seq = ++VIEW_SEQ, uid = ME.id, admin = ME.role === 'admin', alive = () => seq === VIEW_SEQ && ME?.id === uid && main.isConnected;
+  const head = chapHead('조교', '', admin ? '근무 정산' : '내 근무 기록', admin ? '조교별 근무 시간을 확인하고 정산해요.' : '몇 시부터 몇 시까지 일했는지만 적어요. 본인 기록만 보여요.');
+  main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
+  let people = [], names = { [uid]: ME.name || '' };
+  if (admin) { const p = await sb.from('profiles').select('id,name,role,active').order('name'); if (!alive()) return; if (p.error) { main.innerHTML = head + `<p class="empty">${esc(p.error.message)}</p>`; return; }
+    names = Object.fromEntries((p.data || []).map(x => [x.id, x.name])); people = (p.data || []).filter(x => x.role === 'ta'); }
+  const t = today(), first = t.slice(0, 8) + '01', opts = L => L.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  main.innerHTML = head + `<div class="stack"><form class="card" id="pay-add"><h2 class="h2">근무 기록 추가</h2><div class="row">${admin ? `<label class="f">조교<select name="who" required><option value="">선택해 주세요</option>${opts(people.filter(x => x.active))}</select></label>` : ''}<label class="f">근무일<input name="day" type="date" value="${t}" required></label><label class="f">시작한 시각<input name="start" type="time" required></label><label class="f">끝난 시각<input name="end" type="time" required></label><label class="f">메모(선택)<input name="note" maxlength="500"></label></div><div class="bar"><button class="btn solid">기록 추가</button><p class="msg" id="pay-msg" role="status"></p></div></form>
+    <section class="card"><h2 class="h2">근무 기록</h2><div class="row"><label class="f">시작일<input id="pay-from" type="date" value="${first}"></label><label class="f">종료일<input id="pay-to" type="date" value="${t}"></label>${admin ? `<label class="f">조교<select id="pay-who"><option value="">전체</option>${opts(people)}</select></label>` : ''}</div><div class="bar"><button class="btn" id="pay-load">조회</button><button class="btn" id="pay-export">엑셀 내려받기</button><b id="pay-total"></b></div>${admin ? '<div class="tbl-wrap" id="pay-sum" style="margin-bottom:20px"></div>' : ''}<div class="tbl-wrap"><table class="tbl"><thead><tr><th>날짜</th>${admin ? '<th>조교</th>' : ''}<th>근무 시각</th><th>근무 시간</th><th>메모</th><th></th></tr></thead><tbody id="pay-rows"></tbody></table></div><p class="msg" id="pay-status"></p></section></div>`;
+  const $ = id => main.querySelector('#' + id); let rows = [], request = 0, loaded = false;
+  async function load() {
+    const n = ++request, from = $('pay-from').value, to = $('pay-to').value, who = admin ? $('pay-who').value : uid;
+    loaded = false; rows = []; $('pay-rows').innerHTML = ''; $('pay-total').textContent = ''; if (admin) $('pay-sum').innerHTML = '';
+    if (!from || !to || from > to) { $('pay-status').textContent = '기간을 확인해 주세요.'; return; }
+    $('pay-status').textContent = '불러오는 중…';
+    try {
+      const data = await fetchAll(() => { const q = sb.from('staff_payroll').select('id,user_id,day,start_time,end_time,amount,note').gte('day', from).lte('day', to).order('day', { ascending: false }).order('start_time', { ascending: false }).order('id'); return who ? q.eq('user_id', who) : q; });
+      if (!alive() || n !== request) return;
+      rows = data; loaded = true;
+      $('pay-total').textContent = '합계 ' + wkText(rows.reduce((a, x) => a + wkMin(x), 0)); $('pay-status').textContent = rows.length ? '' : '기록이 없어요.';
+      if (admin && rows.length) $('pay-sum').innerHTML = `<table class="tbl"><thead><tr><th>조교별 합계</th><th>근무한 날</th><th>합계 시간</th></tr></thead><tbody>${wkSum(rows, names).map(o => `<tr><td><b>${esc(o.name)}</b></td><td>${o.days.size}일</td><td><b>${wkText(o.min)}</b></td></tr>`).join('')}</tbody></table>`;
+      $('pay-rows').innerHTML = rows.map(x => `<tr><td>${esc(x.day)} (${wdOf(x.day)})</td>${admin ? `<td>${esc(names[x.user_id] || '이름 없음')}</td>` : ''}<td class="num">${x.start_time ? `${esc(hm(x.start_time))} ~ ${esc(hm(x.end_time))}` : '시각 없음'}</td><td>${x.start_time ? wkText(wkMin(x)) : `예전 금액 ${Number(x.amount || 0).toLocaleString('ko-KR')}원`}</td><td>${esc(x.note || '')}</td><td><button class="btn sm danger" data-pay-delete="${esc(x.id)}">삭제</button></td></tr>`).join('');
+    } catch (e) { if (alive() && n === request) $('pay-status').textContent = '근무 기록을 불러오지 못했어요. 잠시 뒤 다시 조회해 주세요.'; }
+  }
+  $('pay-load').onclick = load; for (const el of [$('pay-from'), $('pay-to'), $('pay-who')].filter(Boolean)) el.onchange = load;
+  const F = $('pay-add'), v = F.elements, LATE = '끝난 시각이 시작한 시각보다 늦어야 해요.';
+  v.start.onchange = v.end.onchange = () => { const a = v.start.value, b = v.end.value; $('pay-msg').textContent = a && b ? (b > a ? wkText(wkMin({ start_time: a, end_time: b })) + ' 근무' : LATE) : ''; };
+  F.onsubmit = async e => {
+    e.preventDefault(); const b = F.querySelector('button.solid'), who = admin ? v.who.value : uid, start_time = v.start.value, end_time = v.end.value, say = m => { $('pay-msg').textContent = m; };
+    if (!who) return say('조교를 골라 주세요.'); if (!v.day.value || !start_time || !end_time) return say('날짜와 시작한 시각, 끝난 시각을 모두 적어 주세요.'); if (end_time <= start_time) return say(LATE);
+    b.disabled = true;
+    try { const r = await sb.from('staff_payroll').insert({ user_id: who, day: v.day.value, start_time, end_time, note: v.note.value.trim() }); if (r.error) throw r.error; if (!alive()) return; v.start.value = v.end.value = v.note.value = ''; say('저장했어요.'); await load(); }
+    catch (x) { if (alive()) say(x.message); } finally { b.disabled = false; }
+  };
+  $('pay-rows').onclick = async e => { const b = e.target.closest('[data-pay-delete]'); if (!b || !rows.some(x => x.id === b.dataset.payDelete)) return; if (!await dialog({ title: '근무 기록 삭제', text: '이 기록을 삭제할까요?', ok: '삭제', danger: true }) || !alive()) return; const r = await sb.from('staff_payroll').delete().eq('id', b.dataset.payDelete); if (!alive()) return; if (r.error) return toast(r.error.message); await load(); };
+  $('pay-export').onclick = async () => { if (!loaded) return toast('기간을 먼저 조회해 주세요.'); const L = wkSheets(rows.slice().reverse(), names).slice(0, admin ? 2 : 1), from = $('pay-from').value, to = $('pay-to').value; try { const X = await loadXLSX(); if (!alive()) return; const w = X.utils.book_new(); for (const [name, aoa, cols] of L) { const ws = X.utils.aoa_to_sheet(aoa); ws['!cols'] = cols.map(wch => ({ wch })); X.utils.book_append_sheet(w, ws, name); } X.writeFile(w, `근무기록_${from}_${to}.xlsx`); } catch (e) { toast(e.message); } };
+  await load();
 }
 
 /* 월간 리포트: 실측 기록만 집계, 미기록은 미이행으로 간주하지 않아요. */
@@ -9121,7 +9155,7 @@ async function exportView(main, cid) {
       <div class="chips" style="margin:12px 0 0">${[['month', '이번 달'], ['last', '지난 달'], ['3m', '최근 3개월'], ['year', '올해'], ['all', '전체']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div></div>
     <label class="f">반<select name="cls" data-cls><option value="">모든 반</option>${BRANCHES.map(b => { const cs = CLASSES.filter(c => c.branch_id === b.id); return cs.length ? `<optgroup label="${esc(b.name)}">${cs.map(c => `<option value="${esc(c.id)}"${c.id === cid ? ' selected' : ''}>${esc(clsName(c.id))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
     <div><p class="f" style="margin-bottom:8px">넣을 기록 (시트 하나씩)</p><div class="xopts">
-      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '현재 명부 전체 · 인적사항 시트 포함', 1], ['pay', '급여 기록', '조교별 급여 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['weekly', '주차별 리포트', '수업별 학부모 리포트 링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0], ['notes', '오답노트', '학생별 오답노트 링크·문제 수·열어 본 시각', 0], ['consult', '상담 기록', '상담 날짜·대상·주제·내용·후속 조치 (관리자)', 0], ['events', '학생 이력', '등록·휴원·퇴원·학교·반 변경·메모 (관리자)', 0], ['review', '쌤 확인 기록', '파일마다 부탁·확인·고칠 점과 시각 · 반 필터와 무관', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
+      ${[['att', '출결', '날짜별 출석·지각·결석', 1], ['attsum', '출결 요약', '학생별 횟수와 출석률', 1], ['score', '성적', '회차별 점수·석차·반 평균', 1], ['ans', '문항별 답안', '학생이 고른 답과 정답 여부', 0], ['clinic', '클리닉', '일정별 예약·참석', 1], ['msg', '문자 발송 기록', '보낸 시각·받는 사람·내용', 1], ['stu', '학생 명부', '현재 명부 전체 · 인적사항 시트 포함', 1], ['pay', '근무 기록', '조교별 근무 시각과 합계 시간 · 반 필터와 무관', 0], ['hw', '숙제 이행 기록', '학생별 숙제 완료 여부', 0], ['school', '내신 성적', '학교 시험 원점수 및 만점', 0], ['lessons', '수업 기록', '배운 내용·다음 과제·공지', 0], ['learning', '학생 학습 기록', '피드백·목표·이행 상태', 0], ['monthly', '월말 평가 리포트', '달별 선생님 코멘트·링크·발송 시각', 0], ['weekly', '주차별 리포트', '수업별 학부모 리포트 링크·발송 시각', 0], ['todo', '할 일', '반·날짜별 할 일과 끝낸 사람·시각', 0], ['notes', '오답노트', '학생별 오답노트 링크·문제 수·열어 본 시각', 0], ['consult', '상담 기록', '상담 날짜·대상·주제·내용·후속 조치 (관리자)', 0], ['events', '학생 이력', '등록·휴원·퇴원·학교·반 변경·메모 (관리자)', 0], ['review', '쌤 확인 기록', '파일마다 부탁·확인·고칠 점과 시각 · 반 필터와 무관', 0]].map(([k, l, d, on]) => `<label class="xopt"><input type="checkbox" name="${k}"${on ? ' checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div></div>
     <div class="bar"><button class="btn solid" id="xgo">${ico('down')}엑셀로 내려받기</button><p class="msg" id="xmsg" role="status"></p></div></form>
     <section class="card stack narrow" id="bk" style="max-width:720px;margin-top:16px"><p class="empty">밤 백업 상태를 불러오는 중…</p></section>`;
   backupCard(document.getElementById('bk'), ok);
@@ -9196,7 +9230,7 @@ async function exportView(main, cid) {
           if (il.length) add('인적사항', [['이름', '학교', '학년', ...INFO_F.map(x => x[1] === '관계' ? '두 번째 보호자 관계' : x[1])], ...il.map(s => [s.name, s.school || '', s.grade || '', ...INFO_F.map(([k, , , , t]) => { const v = inf[s.id][k]; return v == null ? '' : t === 'tel' ? fmtPhone(v) : v; })])], [10, 10, 6, ...INFO_F.map(x => x[4] === 'area' || x[0] === 'other_ids' ? 30 : 14)]);
         } catch (e) { skipped.push('인적사항'); } }
       }
-      if(want('pay')) {try {const [pr,ps]=await Promise.all([fetchAll(()=>sb.from('staff_payroll').select('*').gte('day',from).lte('day',to).order('day').order('id')),fetchAll(()=>sb.from('profiles').select('id,name').order('id'))]);const names=Object.fromEntries(ps.map(x=>[x.id,x.name]));add('급여 기록',[['날짜','조교','급여(원)','메모'],...pr.map(x=>[x.day,names[x.user_id]||'',x.amount,x.note])],[12,16,14,35]);}catch(e){skipped.push('급여 기록');}}
+      if (want('pay')) { try { const [pr, ps] = await Promise.all([fetchAll(() => sb.from('staff_payroll').select('*').gte('day', from).lte('day', to).order('day').order('start_time').order('id')), fetchAll(() => sb.from('profiles').select('id,name').order('id'))]); wkSheets(pr, Object.fromEntries(ps.map(x => [x.id, x.name]))).forEach(x => add(...x)); } catch (e) { skipped.push('근무 기록'); } }
       for (const [key, table, title] of [['lessons', 'lesson_logs', '수업 기록'], ['learning', 'student_learning_notes', '학생 학습 기록']]) {
         if (!want(key)) continue;
         const studentNotes = key === 'learning';
@@ -9665,14 +9699,14 @@ const TOURS = [
     { go: 'export', el: ['.xopts'], t: '내보낼 기록', d: '출결·성적·클리닉·발송·수업 기록·학생 학습 기록 중 필요한 것만 골라요. 고른 것마다 시트 하나가 돼요.' },
     { go: 'export', el: ['#xgo'], t: '엑셀로 내려받기', d: '누르면 고른 기록이 엑셀 파일 하나로 내려받아져요.' },
   ]},
-  { id: 'worklog', icon: 'won', title: '내 급여 기록', desc: '근무한 날 급여를 기록하고 확인해요.', steps: [
-    { go: 'worklog', el: ['#pay-add'], t: '급여 기록 추가', d: '근무한 날짜와 금액, 메모를 넣고 추가해요. 본인 기록만 보여요.' },
-    { go: 'worklog', el: ['#pay-from'], t: '기간 조회', d: '시작일·종료일을 정하고 "조회"를 누르면 그 기간 기록과 합계가 나와요.' },
+  { id: 'worklog', icon: 'clock', title: '내 근무 기록', desc: '근무한 날 몇 시부터 몇 시까지 일했는지 적어요.', steps: [
+    { go: 'worklog', el: ['#pay-add'], t: '근무 기록 추가', d: '근무한 날짜와 시작한 시각, 끝난 시각을 넣고 추가해요. 금액은 적지 않아요. 본인 기록만 보여요.' },
+    { go: 'worklog', el: ['#pay-from'], t: '기간 조회', d: '시작일·종료일을 정하고 "조회"를 누르면 그 기간 기록과 합계 시간이 나와요.' },
     { go: 'worklog', el: ['#pay-rows', '.tbl'], t: '기록 목록', d: '잘못 넣은 기록은 줄 끝에서 지울 수 있어요.' },
   ]},
-  { id: 'payroll', icon: 'won', title: '근무 정산', desc: '조교별 급여 기록을 모아 정산해요.', steps: [
-    { go: 'payroll', el: ['#pay-add'], t: '급여 기록 추가', d: '조교를 골라 날짜·금액을 대신 넣을 수도 있어요.' },
-    { go: 'payroll', el: ['#pay-who', '#pay-from'], t: '조교·기간 거르기', d: '조교와 기간을 고르고 "조회"를 누르면 합계가 나와요.' },
+  { id: 'payroll', icon: 'won', title: '근무 정산', desc: '조교별 근무 시간을 모아 정산해요.', steps: [
+    { go: 'payroll', el: ['#pay-add'], t: '근무 기록 추가', d: '조교를 골라 날짜와 근무 시각을 대신 넣을 수도 있어요.' },
+    { go: 'payroll', el: ['#pay-who', '#pay-from'], t: '조교·기간 거르기', d: '조교와 기간을 고르고 "조회"를 누르면 조교별 합계 시간이 나와요.' },
     { go: 'payroll', el: ['#pay-export'], t: '엑셀 내려받기', d: '조회한 기록을 엑셀로 받아 정산에 써요.' },
   ]},
   { id: 'admin', icon: 'lock', title: '계정과 권한', desc: '조교 계정 만들기, 역할·반 배정, 비밀번호 초기화.', steps: [
@@ -9704,7 +9738,6 @@ const TUT_VIDEOS = [
   { id: 'lessons', nav: 'lessons', title: '수업 기록 남기기', desc: '오늘 배운 내용·과제·학생 피드백을 한곳에', secs: 50 },
   { id: 'clinic', nav: 'clinic', title: '클리닉 예약·참석 체크', desc: '학생 예약부터 참석 체크까지', secs: 36 },
   { id: 'files', nav: 'files', title: '수업 자료 찾기', desc: '주간지·워크북·해설, 어디 있는지 헤매지 마세요', secs: 29 },
-  { id: 'worklog', nav: 'worklog', title: '내 급여 기록', desc: '근무한 날, 그날 바로 적어 두세요', secs: 34 },
 ];
 const vidDone = () => { try { return JSON.parse(localStorage.getItem(TUT_VID_DONE) || '{}'); } catch { return {}; } };
 const vidsFor = () => TUT_VIDEOS.filter(v => ME.role === 'admin' || v.nav === 'home' || canSee(v.nav));
