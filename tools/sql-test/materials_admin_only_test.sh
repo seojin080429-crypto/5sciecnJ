@@ -37,6 +37,8 @@ S
 p -f /tmp/hidetest_seed.sql
 p -1 -f supabase/migrations/098_materials_admin_only.sql
 p -1 -f supabase/migrations/100_*.sql
+p -1 -f supabase/migrations/101_*.sql
+p -1 -f supabase/migrations/101_*.sql
 p -1 -f supabase/migrations/098_materials_admin_only.sql 2>/dev/null; p -1 -f supabase/migrations/100_*.sql 2>/dev/null   # 두 번 돌려도 안전
 p -c "select 'all', count(*), count(*) filter (where admin_only) from public.materials"
 p -c "insert into public.materials(title,url,subject,admin_only) values('Zero. 화학 _ 1-01. 시험','https://x/1','화학',true),('Zero. 화학 _ 1-02. 시험','https://x/2','화학',false)"
