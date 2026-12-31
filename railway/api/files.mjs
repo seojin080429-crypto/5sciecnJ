@@ -85,6 +85,13 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     return v;
   }
 
+  /** 조교 계약서(staff-private.mjs): 이미 암호로 바꾼 덩어리만 받아요. ops.drive_files 에 안 적어서 /files/<id> 로는 열리지 않아요 */
+  const sealed = {
+    async put(name, buf) { const tok = await token(); return (await google.upload(tok, await google.folderPath(tok, [ROOT, '조교 계약서(암호)'], folders), name, buf, 'application/octet-stream')).id; },
+    async get(id) { return google.download(await token(), id); },
+    async trash(id) { return google.trash(await token(), id); },
+  };
+
   async function status() {
     const cred = await link();
     if (!cred) return { linked: false };
@@ -427,7 +434,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     }
   }
 
-  return { put, get, pptInfo, pptBr, linkPpt, status, startCopy, scope, startClear, clearJob: () => clearJob, startLessonImport, lessonJob: () => lessonJob, job: () => job, SOURCES, token };
+  return { put, get, pptInfo, pptBr, linkPpt, sealed, status, startCopy, scope, startClear, clearJob: () => clearJob, startLessonImport, lessonJob: () => lessonJob, job: () => job, SOURCES, token };
 }
 
 /** server.mjs 에서 쓰는 길 */

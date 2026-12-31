@@ -199,7 +199,11 @@ export function googleApi({ fetchImpl = fetch, ep = GOOGLE } = {}) {
     for (const n of names) { key += '/' + n; if (!cache.has(key)) cache.set(key, await folder(tok, n, id)); id = cache.get(key); }
     return id;
   }
-  return { accessToken, email, folder, folderPath, exists, upload, download };
+  /** 우리가 올린 파일을 휴지통으로 (영구 삭제 아님). 못 찾으면(404) 다른 계정에 연결된 것일 수 있어서 실패로 알려요 */
+  async function trash(tok, id) {
+    await call(`${ep.drive}/files/${encodeURIComponent(id)}?fields=id`, { method: 'PATCH', headers: { ...auth(tok), 'Content-Type': 'application/json' }, body: '{"trashed":true}' });
+  }
+  return { accessToken, email, folder, folderPath, exists, upload, download, trash };
 }
 
 /* ---------- 백업 한 번 / 연결 ---------- */

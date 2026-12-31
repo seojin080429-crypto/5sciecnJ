@@ -12,6 +12,13 @@
 
 
 
+## 조교 계약서 PDF·첫 수업 상담 (v0.1.106, DB 105, Claude 2026-12-31)
+- 정서진: "조교 주민 번호, 계좌 있는 곳에 계약서 파일 저장할 수 있게 PDF 넣는 칸 만들기", "첫 수업 상담 일지 기능 한번 더 확인하기".
+- 계약서: `POST /staff-private/contract-{add,get,del}`(관리자만). 서버가 AES-256-GCM(STAFF_DATA_KEY)으로 바꿔 Drive 'DB 파일/조교 계약서(암호)'에 두고 ops.staff_contracts 에는 이름·크기·지문·Drive 번호만. Drive에서 직접 열면 안 읽혀요. 열쇠를 잃으면 계약서도 못 살려요. '모두 지우기'로는 안 지워져요.
+- 상담일지: 주제 '첫 수업 상담', 적던 중 창 밖·Esc로 안 닫힘, 날짜 없는 후속 조치도 남음으로 셈.
+- 계약서가 남은 계정은 못 지워요(DB on delete restrict, 화면 안내). 지우다가 DB가 실패하면 줄이 남고 다시 누르면 돼요. 넣다가 저장 여부를 모르게 끊기거나 Drive 정리도 안 되면 암호 파일이 남고 로그에 `<계약서 id>.bin`이 찍혀요. 바로 지우지 말 것: 늦게 저장됐을 수 있어요. 하루 뒤 ops.staff_contracts 에서 그 id 와 Drive 파일 번호(drive_id)를 찾아, 둘 다 없을 때만 휴지통으로.
+- 시험: tools/test-staff-contract.mjs 34개, tools/test-staff-info.mjs 27개, tools/test-consult.mjs 23개. 로컬 시험 DB와 가짜 Drive예요. 실제 Drive로는 아직 안 해 봤어요.
+
 ## 수업 PPT 통합본 짧은 주소 (DB 104, 서버 files.mjs, Claude 2026-12-31)
 - 정서진: "운영실에 준석쌤 html 최신버전으로 올려두기", "강의실 컴퓨터나 노트북에서 … 어플 설치 안하고", "준석쌤 통합 html을 배포하는걸 추천해".
 - 자료실 '2027 윈터 수업 PPT 통합본 (전 과목)' 한 줄 → `https://<api 주소>/ppt/<8자>`. 로그인 없이 주소를 아는 사람이 열어요(강의별 `/files/<id>`와 같은 수준). 8자는 DB가 무작위로 만들고 공개 저장소에는 적지 않아요.

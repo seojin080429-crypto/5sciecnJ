@@ -3101,7 +3101,7 @@ async function adminView(main) {
       <div class="bar"><button class="btn solid" id="nu-go">계정 만들기</button><p class="msg" id="nu-msg" role="status"></p></div></form>
     <div class="card"><h2 class="h2">계정 목록 <small>${users.length}명</small></h2>
       <table class="tbl"><thead><tr><th>이름·번호</th><th>역할</th><th>담당 반</th><th></th></tr></thead><tbody>${users.map(row).join('')}</tbody></table>
-      <p class="help" style="margin-top:12px">본인 계정은 지우거나 관리자 권한을 뺄 수 없어요. 끈 계정은 로그인이 막히고, 지운 계정은 되돌릴 수 없어요. 시급, 계좌, 주민번호는 <a href="#staff">조교 정보</a>에서 적어요.</p></div></div>`;
+      <p class="help" style="margin-top:12px">본인 계정은 지우거나 관리자 권한을 뺄 수 없어요. 끈 계정은 로그인이 막히고, 지운 계정은 되돌릴 수 없어요. 시급, 계좌, 주민번호, 계약서는 <a href="#staff">조교 정보</a>에서 넣어요.</p></div></div>`;
 
   const f = document.getElementById('nu'), msg = (t, k) => { const m = document.getElementById('nu-msg'); m.textContent = t; m.className = 'msg ' + (k || ''); };
   f.phone.addEventListener('input', () => { f.phone.value = liveFmt(f.phone.value); });
@@ -3144,6 +3144,8 @@ async function adminView(main) {
         await callAdmin({ action: 'active', user_id: id, active: !u.active }); toast(u.active ? '계정을 껐어요' : '계정을 켰어요'); adminView(main);
       }
       if (b.dataset.a === 'del') {
+        const docs = ((await staffCall('list')).people || []).find(p => p.id === id)?.contracts?.length;
+        if (docs) return void await dialog({ title: '계약서가 남아 있어요', text: `${nm(u)}님 계약서 ${docs}개가 '조교 정보'에 있어요. 계약서는 일을 그만둔 뒤에도 3년 동안 보관해야 해서 계정을 지우지 않고 '끄기'를 쓰는 게 좋아요. 꼭 지워야 하면 계약서를 먼저 받아 두고 조교 정보에서 지워 주세요.`, ok: '확인' });
         if (!await dialog({ title: '계정 삭제', text: `${nm(u)}님 계정을 지울까요? 조교 정보(시급·계좌·주민번호)도 함께 지워지고 되돌릴 수 없어요. 잠시 쉬는 거라면 '끄기'를 쓰세요.`, ok: '삭제', danger: true })) return;
         await callAdmin({ action: 'delete', user_id: id }); toast('계정을 지웠어요'); adminView(main);
       }
@@ -3543,7 +3545,7 @@ const stClsOrder = ids => ids.slice().sort((a, b) => { const A = CLASSES.find(c 
    ========================================================= */
 const CS_TARGET = { student: '학생', parent: '학부모', both: '학생·학부모' };
 const CS_METHOD = { meet: '대면', phone: '전화', message: '문자·카톡', online: '온라인' };
-const CS_TOPICS = ['성적·학습', '진로·입시', '학습 태도', '출결', '숙제', '등록·반 이동', '휴원·퇴원', '교우·생활', '기타'];
+const CS_TOPICS = ['첫 수업 상담', '성적·학습', '진로·입시', '학습 태도', '출결', '숙제', '등록·반 이동', '휴원·퇴원', '교우·생활', '기타'];
 // [칸, 이름, 예시, 최대 길이, 종류, 묶음]
 const INFO_F = [
   ['megastudy_id', '메가스터디 아이디', '예: abc123', 60, 'text', '인강·사이트'],
@@ -3660,8 +3662,12 @@ function consultModal({ c = null, student = null, list = [], cls = '', rich = tr
       found.addEventListener('click', e => { const b = e.target.closest('[data-sid]'); if (!b) return; st = list.find(x => x.id === b.dataset.sid); f.q.value = ''; drawFound(); v.querySelector('[data-cls-box]').innerHTML = clsSel(); }); }
     v.querySelectorAll('[data-topic]').forEach(b => b.onclick = () => { f.topic.value = b.dataset.topic; });
     const close = val => { v.remove(); document.removeEventListener('keydown', onKey); res(val); };
-    const onKey = e => { if (e.key === 'Escape') close(null); };
-    v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) close(null); });
+    // 적던 내용이 있으면 창 밖을 누르거나 Esc 를 눌러도 닫지 않아요(취소 단추로만 닫혀요)
+    const snap = () => [...new FormData(f)].filter(([k]) => k !== 'q' && k !== 'cls').map(([k, x]) => k + '=' + String(x).trim()).join('\n');
+    let first = null; const typed = () => first !== null && snap() !== first;
+    const away = () => { if (!typed()) return close(null); m.textContent = "적던 내용이 있어서 닫지 않았어요. 저장하거나 '취소'를 눌러 주세요."; m.className = 'msg bad'; };
+    const onKey = e => { if (e.key === 'Escape') away(); };
+    v.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(null); else if (e.target === v) away(); });
     f.addEventListener('submit', async e => {
       e.preventDefault(); const bad = t => { m.textContent = t; m.className = 'msg bad'; };
       const content = f.content.value.trim(), cid = f.querySelector('[name=cls]')?.value;
@@ -3678,7 +3684,7 @@ function consultModal({ c = null, student = null, list = [], cls = '', rich = tr
     });
     document.addEventListener('keydown', onKey);
     window.addEventListener('hashchange', () => { if (v.isConnected) close(null); }, { once: true });
-    document.body.appendChild(v); (f.q || f.content).focus();
+    document.body.appendChild(v); first = snap(); (f.q || f.content).focus();
   });
 }
 /* 상담 한 건 카드 (프로필·상담일지 화면 공용) */
@@ -4287,17 +4293,17 @@ async function consultsView(main) {
     <details class="card cs-none" id="cs-none"><summary></summary><div id="cs-none-b"></div></details></div>`;
   const $ = id => document.getElementById(id);
   const shown = () => { const a = from(), t = today();
-    return rows.filter(r => (CS_STATE.due ? (r.follow_on && !r.follow_done) : r.day >= a)
+    return rows.filter(r => (CS_STATE.due ? ((r.follow_on || r.follow_up) && !r.follow_done) : r.day >= a)
       && (!CS_STATE.cls || r.class_id === CS_STATE.cls) && (!CS_STATE.topic || r.topic === CS_STATE.topic) && (!CS_STATE.target || r.target === CS_STATE.target)
       && matchQ(CS_STATE.q, stu[r.student_id]?.name, stu[r.student_id]?.school, r.content, r.topic, r.follow_up)); };
   function draw() {
     const a = from(), t = today(), mon = t.slice(0, 8) + '01', inP = rows.filter(r => r.day >= a);
-    const open = rows.filter(r => r.follow_on && !r.follow_done), late = open.filter(r => r.follow_on < t);
+    const open = rows.filter(r => (r.follow_on || r.follow_up) && !r.follow_done), late = open.filter(r => r.follow_on && r.follow_on < t);
     const kpi = (l, v, sub) => `<div class="kpi"><span>${esc(l)}</span><b class="num">${v}</b>${sub ? `<small class="sp-ksub">${sub}</small>` : ''}</div>`;
     $('cs-k').innerHTML = kpi('이번 달 상담', rows.filter(r => r.day >= mon).length, `학생 ${new Set(rows.filter(r => r.day >= mon).map(r => r.student_id)).size}명`)
       + kpi('기간 내 상담', inP.length, rich ? `학부모 ${inP.filter(r => r.target === 'parent' || r.target === 'both').length} · 학생 ${inP.filter(r => r.target === 'student' || r.target === 'both').length}` : '')
       + (rich ? kpi('후속 조치 남음', open.length, late.length ? `<span style="color:var(--danger)">날짜 지남 ${late.length}</span>` : '날짜 지난 것 없음') : '');
-    const soon = open.filter(r => r.follow_on <= iso(new Date(Date.now() + 3 * 864e5))).sort((x, y) => x.follow_on.localeCompare(y.follow_on));
+    const soon = open.filter(r => r.follow_on && r.follow_on <= iso(new Date(Date.now() + 3 * 864e5))).sort((x, y) => x.follow_on.localeCompare(y.follow_on));
     $('cs-due').hidden = !soon.length;
     $('cs-due').innerHTML = soon.length ? `<h2 class="h2">챙길 후속 조치<small class="sp-small">날짜가 지났거나 3일 안에 할 것</small></h2><ul class="cs-todo">${soon.map(r => `<li data-cid="${esc(r.id)}"${r.follow_on < t ? ' class="late"' : ''}><span class="num">${esc(fmtDay(r.follow_on))}</span>${spLink(r.student_id, stu[r.student_id]?.name || '학생')}<span class="cs-todo-t">${esc(r.follow_up || r.topic || '후속 상담')}</span><button type="button" class="btn sm" data-done>끝냄</button></li>`).join('')}</ul>` : '';
     $('cs-due').querySelectorAll('[data-done]').forEach(b => b.onclick = async () => { const id = b.closest('li').dataset.cid; b.disabled = true;
@@ -8791,12 +8797,12 @@ async function payrollView(main) {
 }
 
 /* =========================================================
-   조교 정보 (#staff, 관리자만): 시급·은행·계좌번호·주민번호 (정서진 2026-12-28, DB 103, railway/api/staff-private.mjs)
+   조교 정보 (#staff, 관리자만): 시급·은행·계좌번호·주민번호 (정서진 2026-12-28, DB 103, railway/api/staff-private.mjs), 계약서 PDF (정서진 2026-12-31, DB 105)
    DB 표를 직접 읽지 않고 입구 서버를 거쳐요. 목록에는 계좌 뒤 4자리와 '주민번호 있음'만 오고, 전체 값은 '보기'를 누를 때 한 칸씩 와요(누가 언제 봤는지 기록).
    받은 값은 화면에만 두고 30초 뒤 다시 가려요. data-secret 자리는 '문제 보내기' 사진에서 빠져요.
    ========================================================= */
 const STAFF_BANKS = ['KB국민은행', '신한은행', '우리은행', '하나은행', 'NH농협은행', 'IBK기업은행', '카카오뱅크', '토스뱅크', '케이뱅크', 'SC제일은행', '한국씨티은행', 'iM뱅크(대구은행)', '부산은행', '경남은행', '광주은행', '전북은행', '제주은행', '수협은행', 'KDB산업은행', '우체국', '새마을금고', '신협', '지역농협·축협', '산림조합', '저축은행'];
-const STAFF_FIELD = { wage: '시급', bank: '은행', account: '계좌번호', rrn: '주민번호' };
+const STAFF_FIELD = { wage: '시급', bank: '은행', account: '계좌번호', rrn: '주민번호', contract: '계약서' };
 async function staffCall(action, body = {}) {
   const { data } = await sb.auth.getSession(), jwt = data.session?.access_token;
   if (!jwt) throw new Error('다시 로그인해 주세요.');
@@ -8808,7 +8814,7 @@ async function staffCall(action, body = {}) {
 }
 async function staffInfoView(main) {
   const seq = ++VIEW_SEQ, uid = ME.id, alive = () => seq === VIEW_SEQ && ME?.id === uid && main.isConnected;
-  const head = chapHead('조교', '', '조교 정보', '시급과 급여 받을 계좌, 주민번호를 적어 둬요. 관리자에게만 보이고 조교 화면에는 안 나와요.');
+  const head = chapHead('조교', '', '조교 정보', '시급과 급여 받을 계좌, 주민번호를 적고 계약서 PDF를 넣어 둬요. 관리자에게만 보이고 조교 화면에는 안 나와요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
   let people = [], keyOk = true;
   const any = p => p.wage != null || p.bank || p.account || p.rrn, won = n => Number(n).toLocaleString('ko-KR') + '원', by = id => people.find(x => x.id === id);
@@ -8817,8 +8823,10 @@ async function staffInfoView(main) {
     <td style="white-space:nowrap">${p.wage != null ? `<b>${won(p.wage)}</b>` : '<span class="dim">시급 없음</span>'}</td>
     <td>${p.account ? `<div class="acts" style="justify-content:flex-start;align-items:center;margin:0">${esc(p.bank || '')} <span class="num" data-val="account">····${esc(p.account_last4 || '')}</span>${show(p, 'account')}</div>` : p.bank ? `${esc(p.bank)} <span class="dim">계좌번호 없음</span>` : '<span class="dim">계좌 없음</span>'}</td>
     <td style="white-space:nowrap">${p.rrn ? `<div class="acts" style="justify-content:flex-start;align-items:center;margin:0"><span class="num" data-val="rrn">●●●●●●-●●●●●●●</span>${show(p, 'rrn')}</div>` : '<span class="dim">주민번호 없음</span>'}</td>
+    <td><div style="display:grid;gap:6px;justify-items:start">${(p.contracts || []).map(d => `<div data-cid="${esc(d.id)}" style="display:flex;gap:6px;align-items:center;max-width:260px"><button class="btn sm" data-cget data-secret title="${esc(d.name)} 받기" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block">${esc(d.name)}</button><small class="dim num" style="white-space:nowrap">${esc(new Date(d.created_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }))}</small><button class="btn sm danger" data-cdel aria-label="${esc(d.name)} 지우기" style="flex:none">지우기</button></div>`).join('')}
+      ${keyOk ? `<label class="btn sm" data-cadd tabindex="0" role="button" aria-label="${esc(p.name)} 계약서 PDF 넣기">+ PDF 넣기<input type="file" accept="application/pdf,.pdf" hidden></label>` : '<span class="dim">지금은 못 넣어요</span>'}</div></td>
     <td><div class="acts"><button class="btn sm" data-edit>${any(p) ? '고치기' : '적기'}</button>${any(p) ? '<button class="btn sm danger" data-erase>모두 지우기</button>' : ''}</div></td></tr>`;
-  const table = L => `<table class="tbl"><thead><tr><th>이름</th><th>시급</th><th>계좌</th><th>주민번호</th><th></th></tr></thead><tbody>${L.map(row).join('')}</tbody></table>`;
+  const table = L => `<table class="tbl"><thead><tr><th>이름</th><th>시급</th><th>계좌</th><th>주민번호</th><th>계약서</th><th></th></tr></thead><tbody>${L.map(row).join('')}</tbody></table>`;
   async function draw() {
     let r; try { r = await staffCall('list'); } catch (e) { if (alive()) main.innerHTML = head + `<p class="empty">${esc(e.message)}</p>`; return; }
     if (!alive()) return;
@@ -8828,14 +8836,14 @@ async function staffInfoView(main) {
       ${keyOk ? '' : `<p class="msg bad" role="alert">${r.key === 'missing' ? '서버에 암호 열쇠가 없어서 계좌번호와 주민번호는 아직 못 적어요. 시급과 은행은 적을 수 있어요.' : '서버의 암호 열쇠가 바뀌어서 저장된 계좌번호와 주민번호를 볼 수 없어요.'}</p>`}
       ${tas.length ? table(tas) : '<p class="empty">조교 계정이 없어요. 관리자 메뉴에서 먼저 만들어 주세요.</p>'}
       ${boss.length ? `<details style="margin-top:16px"${boss.some(any) ? ' open' : ''}><summary>관리자 계정 ${boss.length}명 <small class="dim">조교 일도 하는 사람이 있으면 여기서 적어요</small></summary>${table(boss)}</details>` : ''}
-      <p class="help" style="margin-top:14px">계좌번호와 주민번호는 암호로 바꿔 저장하고, '보기'를 누르면 누가 언제 봤는지 남아요. 30초 뒤 다시 가려져요. 주민번호는 급여 세금 신고에 필요한 사람만 적고, 그만둔 조교는 마지막 신고가 끝나면 '모두 지우기'를 눌러 주세요. 엑셀, 자동 백업, 노션에는 들어가지 않아요.</p></section></div>`;
+      <p class="help" style="margin-top:14px">계좌번호와 주민번호는 암호로 바꿔 저장하고, '보기'를 누르면 누가 언제 봤는지 남아요. 30초 뒤 다시 가려져요. 주민번호는 급여 세금 신고에 필요한 사람만 적고, 그만둔 조교는 마지막 신고가 끝나면 '모두 지우기'를 눌러 주세요. 계약서는 PDF로 10MB까지, 한 사람에 10개까지 넣을 수 있어요. 암호로 바꿔 Google Drive에 두기 때문에 Drive에서 바로 열면 내용이 안 보이고, 여기에서 받아야 해요. 계약서는 일을 그만둔 뒤에도 3년 동안 보관해야 해서 '모두 지우기'로는 지워지지 않아요. 엑셀, 자동 백업, 노션에는 들어가지 않아요.</p></section></div>`;
   }
   const WHAT = { view: '봄', save: '고침', erase: '모두 지움' };
   function openEdit(tr, p) {
     const was = tr.nextElementSibling?.classList.contains('edit'); main.querySelectorAll('tr.edit').forEach(x => x.remove()); if (was) return;
     const other = p.bank && !STAFF_BANKS.includes(p.bank), ed = document.createElement('tr'), drop = {}; ed.className = 'edit';
     const secret = (f, ph, has) => `<label class="f">${STAFF_FIELD[f]}<span style="display:flex;gap:6px;align-items:center"><input name="${f}" data-secret inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="24" placeholder="${has ? '저장돼 있어요. 바꿀 때만 적기' : ph}"${keyOk ? '' : ' disabled'}>${has ? `<button type="button" class="btn sm" data-drop="${f}" style="flex:none">지우기</button>` : ''}</span></label>`;
-    ed.innerHTML = `<td colspan="5"><form autocomplete="off" novalidate><div class="row"><label class="f">시급(원)<input name="wage" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="예: 12,000" value="${p.wage != null ? Number(p.wage).toLocaleString('ko-KR') : ''}"></label>
+    ed.innerHTML = `<td colspan="6"><form autocomplete="off" novalidate><div class="row"><label class="f">시급(원)<input name="wage" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="예: 12,000" value="${p.wage != null ? Number(p.wage).toLocaleString('ko-KR') : ''}"></label>
       <label class="f">은행<select name="bank"><option value="">선택 안 함</option>${STAFF_BANKS.map(b => `<option${b === p.bank ? ' selected' : ''}>${esc(b)}</option>`).join('')}<option value="*"${other ? ' selected' : ''}>직접 적기</option></select></label>
       <label class="f" data-other${other ? '' : ' hidden'}>은행 이름<input name="other" maxlength="30" autocomplete="off" value="${other ? esc(p.bank) : ''}"></label>
       ${secret('account', '숫자와 - 만', p.account)}${secret('rrn', '000000-0000000', p.rrn)}</div>
@@ -8870,13 +8878,39 @@ async function staffInfoView(main) {
     };
     v.wage.focus();
   }
+  main.onkeydown = e => { const l = e.target.closest?.('[data-cadd]'); if (l && alive() && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); l.querySelector('input').click(); } };
+  main.onchange = async e => {
+    const i = e.target.closest?.('[data-cadd] input'); if (!i || !alive()) return;
+    const f = i.files[0], p = by(i.closest('tr').dataset.id); i.value = ''; if (!f || !p) return;
+    if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') return toast('PDF 파일만 넣을 수 있어요. 사진이나 한글 파일은 PDF로 바꿔서 넣어 주세요', 5000);
+    if (f.size > 10 * 1024 * 1024) return toast('PDF가 너무 커요. 10MB까지 넣을 수 있어요', 5000);
+    const l = i.closest('label'); l.style.pointerEvents = 'none'; i.disabled = true; toast('계약서를 넣는 중…', 20000);
+    try {
+      const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('파일을 읽지 못했어요.')); r.readAsDataURL(f); });
+      await staffCall('contract-add', { user_id: p.id, name: f.name.normalize('NFC'), data }); if (!alive()) return; toast(`${p.name || '조교'}님 계약서를 넣었어요`); await draw();
+    } catch (x) { if (alive()) { toast(x.message, 5000); l.style.pointerEvents = ''; i.disabled = false; } }
+  };
   main.onclick = async e => {
     if (!alive()) return;
-    const b = e.target.closest('[data-see],[data-edit],[data-erase]'); if (!b) return;
+    const b = e.target.closest('[data-see],[data-edit],[data-erase],[data-cget],[data-cdel]'); if (!b) return;
     const tr = b.closest('tr'), p = by(tr.dataset.id); if (!p) return;
+    const doc = (p.contracts || []).find(d => d.id === b.closest('[data-cid]')?.dataset.cid);
+    if (b.hasAttribute('data-cget')) {
+      if (!doc) return; b.disabled = true; toast('계약서를 받는 중…');
+      try { const r = await staffCall('contract-get', { id: doc.id }); if (!alive()) return;
+        const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data), c => c.charCodeAt(0))], { type: 'application/pdf' })), a = document.createElement('a');
+        a.href = u; a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast('계약서를 받았어요. 다운로드 폴더를 확인해 주세요', 4000); }
+      catch (x) { toast(x.message, 5000); } finally { b.disabled = false; }
+      return;
+    }
+    if (b.hasAttribute('data-cdel')) {
+      if (!doc || !await dialog({ title: '계약서 지우기', text: `${p.name || '이 조교'}님의 '${doc.name}'을(를) 지울까요? 앱에서는 되돌릴 수 없어요. 계약서는 일을 그만둔 뒤에도 3년 동안 보관해야 해요.`, ok: '지우기', danger: true }) || !alive()) return;
+      try { await staffCall('contract-del', { id: doc.id }); if (!alive()) return; toast('계약서를 지웠어요'); await draw(); } catch (x) { toast(x.message, 5000); }
+      return;
+    }
     if (b.hasAttribute('data-edit')) return openEdit(tr, p);
     if (b.hasAttribute('data-erase')) {
-      if (!await dialog({ title: '조교 정보 모두 지우기', text: `${p.name || '이 조교'}님의 시급, 은행, 계좌번호, 주민번호를 지울까요? 되돌릴 수 없어요. 계정과 근무 기록은 그대로 남아요.`, ok: '모두 지우기', danger: true }) || !alive()) return;
+      if (!await dialog({ title: '조교 정보 모두 지우기', text: `${p.name || '이 조교'}님의 시급, 은행, 계좌번호, 주민번호를 지울까요? 되돌릴 수 없어요. 계정, 근무 기록, 계약서는 그대로 남아요.`, ok: '모두 지우기', danger: true }) || !alive()) return;
       try { await staffCall('erase', { user_id: p.id }); if (!alive()) return; toast('지웠어요'); await draw(); } catch (x) { toast(x.message, 4000); }
       return;
     }
@@ -9817,9 +9851,10 @@ const TOURS = [
     { go: 'payroll', el: ['#pay-who', '#pay-from'], t: '조교·기간 거르기', d: '조교와 기간을 고르고 "조회"를 누르면 조교별 합계 시간이 나와요.' },
     { go: 'payroll', el: ['#pay-export'], t: '엑셀 내려받기', d: '조회한 기록을 엑셀로 받아 정산에 써요.' },
   ]},
-  { id: 'staff', icon: 'user', title: '조교 정보', desc: '조교 시급과 급여 받을 계좌, 주민번호를 적어요.', steps: [
+  { id: 'staff', icon: 'user', title: '조교 정보', desc: '조교 시급과 급여 받을 계좌, 주민번호를 적고 계약서를 넣어요.', steps: [
     { go: 'staff', el: ['[data-edit]', '.tbl'], t: '적기·고치기', d: '조교 줄에서 누르면 시급, 은행, 계좌번호, 주민번호 칸이 열려요. 비워 둬도 되고, 관리자에게만 보여요.' },
     { go: 'staff', el: ['.tbl'], t: '보기·모두 지우기', d: '계좌번호와 주민번호는 가려져 있고 "보기"를 누르면 30초 동안 보여요. 누가 언제 봤는지 남아요. 그만둔 조교는 "모두 지우기"로 지워요.' },
+    { go: 'staff', el: ['[data-cadd]', '.tbl'], t: '계약서 PDF', d: '"+ PDF 넣기"로 계약서를 넣고, 파일 이름을 누르면 다시 받아요. 암호로 저장되고 관리자만 볼 수 있어요.' },
   ]},
   { id: 'admin', icon: 'lock', title: '계정과 권한', desc: '조교 계정 만들기, 역할·반 배정, 비밀번호 초기화.', steps: [
     { go: 'admin', el: ['#nu'], t: '계정 만들기', d: '이름과 휴대폰 번호를 넣으면 계정이 생겨요. 임시 비밀번호는 1234이고, 첫 로그인 때 본인이 바꿔요.' },

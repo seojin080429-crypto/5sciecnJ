@@ -7,7 +7,7 @@
 //   /backup/drive-link, /backup/run → 밤 백업 Drive 연결·지금 백업 (관리자, backup.mjs)
 //   /files, /files/<id>, /files/status, /files/copy → 문제은행 그림·한글·화면 사진을 Drive에만 두고 주소만 DB에 (files.mjs)
 //   /ppt/<8자>                → 전 과목 수업 PPT 통합본, 강의실 컴퓨터에서 설치 없이 열기 (files.mjs, DB 104)
-//   /staff-private/*           → 조교 정보(시급·은행·계좌번호·주민번호), 관리자만·암호로 저장 (staff-private.mjs)
+//   /staff-private/*           → 조교 정보(시급·은행·계좌번호·주민번호), 계약서 PDF, 관리자만·암호로 저장 (staff-private.mjs)
 //   /health                    → Railway 상태 확인
 //
 // 환경 변수
@@ -156,7 +156,7 @@ async function staffPrivateRoute(req, res, p) {
   const claims = verifyJwt(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));
   if (!claims?.sub) return json(res, 401, { error: '운영실에 다시 로그인해 주세요' });
   if (!STAFF) return json(res, 503, { error: '서버가 준비되는 중이에요. 잠시 뒤 다시 해 주세요' });
-  return json(res, 200, await STAFF.handle(claims.sub, p.slice('/staff-private/'.length), await readJson(req, 1e4)));
+  return json(res, 200, await STAFF.handle(claims.sub, p.slice('/staff-private/'.length), await readJson(req, p === '/staff-private/contract-add' ? 14.5e6 : 1e4)));   // 계약서 PDF 10MB = base64 로 약 14MB
 }
 
 const publicBase = req => CFG.publicUrl || `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
@@ -209,7 +209,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   startNotionRecords(env).catch(e => console.warn('노션 운영실 기록 동기화를 켜지 못했어요:', e.message));
   // 매일 밤 전체 기록 엑셀 → 선생님 Google Drive
   startBackup(env).then(b => { setBackup(b); if (!b) return; setFiles(makeFiles({ db: b.db }));
-    setStaffPrivate(makeStaffPrivate({ db: b.db, key: env('STAFF_DATA_KEY') })); STAFF.check().catch(e => console.warn('조교 정보 확인 실패:', e.code || e.name));
+    setStaffPrivate(makeStaffPrivate({ db: b.db, key: env('STAFF_DATA_KEY'), files: FILES.sealed })); STAFF.check().catch(e => console.warn('조교 정보 확인 실패:', e.code || e.name));
     // FILES_COPY_ON_START=1 이면 시작 20초 뒤 예전 DB 그림·한글·화면 사진을 Drive로 '복사만' 해요(원본은 그대로, 이미 확인된 사본은 건너뜀). 진행은 로그로 봐요
     if (env('FILES_COPY_ON_START') === '1') setTimeout(() => { try { FILES.startCopy({ name: '서버 시작(FILES_COPY_ON_START)' }); } catch (e) { console.warn('Drive 복사를 시작하지 못했어요:', e.message); } }, 20e3);
     // WRONG_NOTE_SELFTEST=1 이면 시작 15초 뒤 오답노트 081(다시 만들어도 푼 기록 유지)을 실제 DB에서 시험하고 되돌려요
