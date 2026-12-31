@@ -8884,26 +8884,39 @@ async function payrollView(main) {
 const SV_L = { name: '이름', cls: '반', school: '학교', grade: '학년', phone: '학생 번호', parent_name: '보호자 이름', parent_relation: '관계', parent_phone: '보호자 번호', megastudy_id: '메가스터디 아이디', prior_study: '선행' };
 const svVal = (k, v) => v == null || v === '' ? '비어 있음' : k.endsWith('phone') ? fmtPhone(v) : String(v);
 const svDiff = (o, b) => Object.entries(o || {}).map(([k, v]) => `<li><b>${esc(SV_L[k] || k)}</b> <span class="dim">${esc(svVal(k, b?.[k]))}</span> → ${esc(svVal(k, v))}${k === 'cls' ? ' <small class="dim">(수강 반은 학생 명부에서 직접 옮겨 주세요)</small>' : ''}</li>`).join('');
+const SV_ACT = { more: ['인강 아이디, 선행, 하고 싶은 말', '지우기'], contact: ['연락처와 인적사항, 문자 기록의 번호', '지우기'], all: ['이 학생의 모든 기록', '모두 지우기'] };
 let SV_CLS = '';
 async function surveyView(main) {
   const ok = live(), head = chapHead('학생 관리', '', '첫 수업 설문', '반마다 링크를 만들어 학생에게 보내요. 학생이 제출하면 명부와 인적사항에 바로 반영돼요. 관리자만 봐요.');
   main.innerHTML = head + '<p class="empty">불러오는 중…</p>';
-  let links, ans, stu, ens;
+  let links, ans, stu, ens, due = null;
   const load = async () => { [links, ans, stu, ens] = await Promise.all([
     fetchAll(() => sb.from('survey_links').select('*').order('created_at', { ascending: false }).order('id')), fetchAll(() => sb.from('survey_answers').select('*').order('submitted_at', { ascending: false }).order('id')),
-    fetchAll(() => sb.from('students').select('id,name,school,grade,status,active').order('name').order('id')), fetchAll(() => sb.from('enrollments').select('class_id,student_id').order('student_id').order('class_id')), loadClasses()]); };
+    fetchAll(() => sb.from('students').select('id,name,school,grade,status,active').order('name').order('id')), fetchAll(() => sb.from('enrollments').select('class_id,student_id').order('student_id').order('class_id')), loadClasses()]);
+    const d = await sb.rpc('privacy_due'); due = d.error ? null : d.data || []; };
   const again = async () => { try { await load(); if (ok()) draw(); } catch (x) { toast('다시 불러오지 못했어요. ' + x.message); } };
   try { await load(); } catch (x) { if (ok()) main.innerHTML = head + `<p class="empty">불러오지 못했어요. ${esc(x.message || '')}</p>`; return; }
   if (!ok()) return;
   const liveOf = c => links.find(l => l.class_id === c && l.open), url = l => `${SUPABASE_URL}/s/${l.token}`, roster = c => { const s = new Set(ens.filter(e => e.class_id === c).map(e => e.student_id)); return stu.filter(x => s.has(x.id) && stOf(x) === 'active'); };
   const ansOf = c => ans.filter(a => a.class_id === c && !a.reopened), wait = c => ansOf(c).filter(a => a.hold_state === 'wait').length;
+  const note = l => `[${clsName(l.class_id)}] 첫 수업 설문이에요.\n아래 주소를 누르고, 학원에 등록한 이름과 휴대전화 번호를 넣으면 시작돼요. 3분이면 끝나요.\n${url(l)}\n${fmtDay(l.closes_on)}까지 내 주세요. 궁금한 점은 ${l.ask_text}로 물어봐 주세요.`;
+  const copy = (t, done) => navigator.clipboard.writeText(t).then(() => toast(done), () => { document.getElementById('sv-u').select(); toast('복사하지 못했어요. 선택된 주소를 직접 복사해 주세요.'); });
+  const eraseCard = () => {
+    if (!due) return '';   // 108 반영 전이면 숨겨요
+    const D = due.filter(x => x.act), bad = due.filter(x => !x.left_on), wait = due.filter(x => !x.act && x.left_on && x.next_on);
+    return `<section class="card" id="sv-er"><h2 class="h2">수강이 끝난 학생 정보 정리<small class="sp-small">지금 지울 것 ${D.length}건</small></h2>
+      <p class="help">설문을 낸 학생이 퇴원하면 동의받은 보관 기간에 맞춰 여기에 떠요. 저절로 지워지지 않고, 눌러야 지워져요. 이미 만든 Drive 백업 엑셀에는 남아 있으니 그 파일은 따로 지워 주세요.</p>
+      ${D.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>학생</th><th>퇴원일</th><th>지울 것</th><th></th></tr></thead><tbody>${D.map(x => `<tr data-er="${esc(x.student_id)}"><td class="who">${spLink(x.student_id, x.name)}<br><small class="dim">${x.year ? '1년 보관 동의' : '1년 보관 동의 안 함'}</small></td><td class="num">${esc(fmtDay(x.left_on))}</td><td>${SV_ACT[x.act][0]}${x.next_on ? `<br><small class="dim">${esc(fmtDay(x.next_on))}부터 ${SV_ACT[x.next_act][0]}</small>` : ''}</td><td><button type="button" class="btn sm danger">${SV_ACT[x.act][1]}</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">지금 지울 것이 없어요.</p>'}
+      ${bad.length ? `<p class="help" style="color:var(--danger)">퇴원일이 없어서 기간을 셀 수 없어요: ${bad.map(x => esc(x.name)).join(', ')}. 학생 명부에서 퇴원일을 넣어 주세요.</p>` : ''}
+      ${wait.length ? `<p class="help">다음 차례: ${wait.map(x => `${esc(x.name)} ${esc(fmtDay(x.next_on))}`).join(', ')}</p>` : ''}</section>`;
+  };
   function draw() {
     if (!CLASSES.some(c => c.id === SV_CLS)) SV_CLS = (CLASSES.find(c => liveOf(c.id)) || CLASSES[0])?.id || '';
     const c = SV_CLS, l = liveOf(c), R = roster(c), A = ansOf(c), got = new Set(A.map(a => a.student_id)), no = R.filter(s => !got.has(s.id)), over = l && l.closes_on < today(), by = id => stu.find(s => s.id === id);
     main.innerHTML = head + `<div class="stack"><section class="card"><div class="mat-tools"><select id="sv-c" class="sel-pill" data-cls aria-label="반 고르기">${CLASSES.map(x => `<option value="${esc(x.id)}"${x.id === c ? ' selected' : ''}>${esc(clsName(x.id))}${liveOf(x.id) ? ' · 링크 있음' : ''}${wait(x.id) ? ` · 확인할 것 ${wait(x.id)}` : ''}</option>`).join('')}</select><span style="flex:1"></span>
       ${l ? '<button type="button" class="btn sm" id="sv-re">새로고침</button><button type="button" class="btn sm danger" id="sv-shut">링크 닫기</button>' : ''}</div>
       ${!c ? '<p class="empty">반이 없어요.</p>' : l ? `<p class="help" style="margin:12px 0 6px">${over ? `<b style="color:var(--danger)">${esc(fmtDay(l.closes_on))}에 끝난 링크예요.</b> 닫고 새로 만들어 주세요.` : `${esc(fmtDay(l.closes_on))}까지 열려 있어요. 받는 곳: ${esc(l.owner_text)} · 문의: ${esc(l.ask_text)}`}</p>
-        <div class="acts" style="justify-content:flex-start;align-items:center;margin:0"><input readonly id="sv-u" value="${esc(url(l))}" aria-label="설문 링크" style="flex:1;min-width:200px"><button type="button" class="btn solid sm" id="sv-cp">링크 복사</button></div>`
+        <div class="acts" style="justify-content:flex-start;align-items:center;margin:0"><input readonly id="sv-u" value="${esc(url(l))}" aria-label="설문 링크" style="flex:1;min-width:200px"><button type="button" class="btn sm" id="sv-cp">링크만 복사</button>${over ? '' : '<button type="button" class="btn solid sm" id="sv-msg">안내 글 복사</button>'}</div>${over ? '' : `<p class="help sp-pre" id="sv-txt" style="margin:10px 0 0">${esc(note(l))}</p>`}`
         : `<form id="sv-new" class="sp-cf" novalidate style="margin-top:12px"><div class="row"><label class="f">마감일<input type="date" name="closes_on" min="${today()}" value="${new Date(Date.parse(today()) + 14 * 864e5).toISOString().slice(0, 10)}"></label></div>
           <div class="row" style="margin-top:10px"><label class="f">정보를 받는 곳<input name="owner_text" maxlength="60" value="${esc(links[0]?.owner_text || '')}" placeholder="예: 오준석T 과학"></label><label class="f">문의처<input name="ask_text" maxlength="60" value="${esc(links[0]?.ask_text || '')}" placeholder="학생·학부모가 물어볼 번호나 메일"></label></div><p class="help">받는 곳과 문의처는 학생이 보는 동의 글에 그대로 들어가요.</p><div class="bar"><button class="btn solid sm">이 반 링크 만들기</button><p class="msg" id="sv-m" role="status"></p></div></form>`}</section>
       ${c ? `<section class="card"><h2 class="h2">낸 학생 ${A.length}명<small class="sp-small">재원 ${R.length}명 가운데 아직 ${no.length}명</small></h2>
@@ -8911,11 +8924,18 @@ async function surveyView(main) {
       ${A.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>학생</th><th>바뀐 것</th><th>확인할 것</th><th>쌤께 하고 싶은 말</th><th></th></tr></thead><tbody>${A.map(a => `<tr data-id="${esc(a.id)}"><td class="who">${spLink(a.student_id, by(a.student_id)?.name || '학생')}<br><small class="dim">${esc(new Date(a.submitted_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}${a.consent?.more ? '' : '<br>선택 동의 안 함'}<br>${a.consent?.year ? '1년 보관 동의' : '1년 보관 동의 안 함'}</small></td>
         <td><ul style="margin:0;padding-left:16px">${svDiff(a.changes, a.before) || '<li class="dim">없음</li>'}</ul></td>
         <td>${a.hold_state ? `<ul style="margin:0;padding-left:16px">${svDiff(a.hold, a.before)}</ul>${a.hold_state === 'wait' ? `<div class="acts" style="justify-content:flex-start;margin:6px 0 0"><button type="button" class="btn sm solid" data-take="1">${Object.keys(a.hold).every(k => k === 'cls') ? '확인했어요' : a.hold.cls ? '반 빼고 반영하기' : '반영하기'}</button><button type="button" class="btn sm" data-take="">그대로 두기</button></div>` : `<small class="dim">${a.hold_state === 'ok' ? '확인함' : '그대로 둠'} · ${esc(a.hold_by)}</small>`}` : '<span class="dim">없음</span>'}</td>
-        <td class="sp-pre" style="min-width:160px">${a.message ? esc(a.message) : '<span class="dim">없음</span>'}</td><td>${l && !over ? '<button type="button" class="btn sm" data-again>다시 받기</button>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">아직 낸 학생이 없어요.</p>'}</section>` : ''}</div>`;
+        <td class="sp-pre" style="min-width:160px">${a.message ? esc(a.message) : '<span class="dim">없음</span>'}</td><td>${l && !over ? '<button type="button" class="btn sm" data-again>다시 받기</button>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">아직 낸 학생이 없어요.</p>'}</section>` : ''}${eraseCard()}</div>`;
     const $ = i => document.getElementById(i);
     $('sv-c').onchange = e => { SV_CLS = e.target.value; draw(); };
     if ($('sv-re')) $('sv-re').onclick = again;
-    if ($('sv-cp')) $('sv-cp').onclick = () => navigator.clipboard.writeText(url(l)).then(() => toast('링크를 복사했어요.'), () => { $('sv-u').select(); toast('복사하지 못했어요. 선택된 주소를 직접 복사해 주세요.'); });
+    if ($('sv-cp')) $('sv-cp').onclick = () => copy(url(l), '링크를 복사했어요.');
+    if ($('sv-msg')) $('sv-msg').onclick = () => copy(note(l), '안내 글을 복사했어요. 카톡이나 문자에 붙여 넣어 주세요.');
+    main.querySelectorAll('[data-er] button').forEach(b => b.onclick = async () => {
+      const x = due.find(v => v.student_id === b.closest('tr').dataset.er);
+      if (!await dialog({ title: `${x.name} 학생의 정보를 지울까요?`, text: `지울 것: ${SV_ACT[x.act][0]}. ${x.act === 'all' ? '성적, 출결, 상담 기록까지 모두 없어져요. ' : ''}되돌릴 수 없어요.`, ok: SV_ACT[x.act][1], danger: true })) return;
+      b.disabled = true; const r = await sb.rpc('privacy_erase', { sid: x.student_id, want: x.act });
+      toast(r.error ? '지우지 못했어요. ' + r.error.message : '지웠어요.', 4000); again();
+    });
     if ($('sv-shut')) $('sv-shut').onclick = async () => { if (!await dialog({ title: '링크를 닫을까요?', text: '닫으면 아직 안 낸 학생은 못 열어요. 이미 낸 것은 그대로 남아요.', ok: '닫기', danger: true })) return; const r = await sb.from('survey_links').update({ open: false }).eq('id', l.id).select(); if (r.error) return toast('닫지 못했어요. ' + r.error.message); again(); };
     if ($('sv-new')) $('sv-new').addEventListener('submit', async e => { e.preventDefault(); const f = e.target, m = $('sv-m'), w = f.elements.owner_text.value.trim(), q = f.elements.ask_text.value.trim(), d = f.elements.closes_on.value; m.className = 'msg bad';
       if (w.length < 2) { m.textContent = '정보를 받는 곳을 적어 주세요.'; return; } if (q.length < 4) { m.textContent = '문의처(번호나 메일)를 적어 주세요.'; return; } if (!d || d < today()) { m.textContent = '마감일을 오늘이나 그 뒤로 골라 주세요.'; return; }
