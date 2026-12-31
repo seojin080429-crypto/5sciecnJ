@@ -1,0 +1,47 @@
+// 통합본 짧은 주소(/ppt/<8자>, DB 104) 시험. 빈 시험 DB에서만 돌려요: DATABASE_URL=... node tools/test-ppt-link.mjs
+import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
+import { brotliCompressSync } from 'node:zlib';
+import { createServer } from 'node:http';
+import { makeFiles, filesRoute } from '../railway/api/files.mjs';
+const require = createRequire((process.env.JSDOM_DIR || new URL('../railway/api/node_modules', import.meta.url).pathname) + '/x.js');
+const pg = require('pg');
+{ const u = new URL(process.env.DATABASE_URL || 'x://x'); if (!['127.0.0.1', 'localhost'].includes(u.hostname) || u.pathname !== '/stafftest' || u.search) throw new Error('내 컴퓨터의 시험 DB(stafftest)에서만 돌려요'); }
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+let n = 0, bad = 0; const ok = (t, v) => { n++; if (!v) bad++; console.log(v ? 'PASS' : 'FAIL', t); };
+const sha = b => createHash('sha256').update(b).digest('hex');
+const pack = t => { const html = Buffer.from(t), br = brotliCompressSync(html); return { html, br }; };
+const disk = new Map(); let downs = 0;
+const google = { accessToken: async () => 't', download: async (_, id) => { downs++; if (!disk.has(id)) throw Object.assign(new Error('없음'), { status: 404 }); return disk.get(id); } };
+await db.query(`insert into ops.backup_drive (id, refresh_token, client_id, email) values (1, 'x', 'x', 'x') on conflict do nothing`);
+const logs = []; const log = { log: x => logs.push(x), warn: (...x) => logs.push(x.join(' ')) };
+const mk = () => makeFiles({ db, google, log });
+const set = async (p, ids = 'p1,p2') => { const h = p.br.length >> 1; disk.set('p1', p.br.subarray(0, h)); disk.set('p2', p.br.subarray(h));
+  await db.query(`update ops.lesson_import set br_id=$1, br_bytes=$2, br_sha256=$3, html_bytes=$4, html_sha256=$5 where code='통합본'`, [ids, p.br.length, sha(p.br), p.html.length, sha(p.html)]); };
+const row = async () => (await db.query(`select * from ops.lesson_import where code='통합본'`)).rows[0];
+const mat = async () => (await db.query(`select m.* from public.materials m join ops.lesson_import l on l.material_id=m.id where l.code='통합본'`)).rows;
+
+let F = mk(); const srv = createServer((q, s) => filesRoute(q, s, new URL(q.url, 'http://x').pathname, { FILES: F, CORS: {}, json: (r, c, b) => { r.writeHead(c); r.end(JSON.stringify(b)); } }));
+await new Promise(r => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}`;
+const r0 = await row(); ok('주소는 8자 무작위', /^[a-z2-9]{8}$/.test(r0.short));
+const A = pack('<h1>가</h1>'.repeat(500)); await set(A);
+await Promise.all([F, mk(), mk()].map(x => x.linkPpt('https://api.example.com'))); let m = await mat();
+ok('서버 셋이 한꺼번에 켜져도 자료실에 한 줄', m.length === 1 && (await db.query(`select count(*)::int c from public.materials where url like '%/ppt/%'`)).rows[0].c === 1 && m[0].url === `https://api.example.com/ppt/${r0.short}?v=${sha(A.html).slice(0, 8)}`);
+await F.linkPpt('https://api.example.com'); ok('다시 켜도 한 줄', (await db.query(`select count(*)::int c from public.materials where url like '%/ppt/%'`)).rows[0].c === 1);
+let g = await fetch(`${base}/ppt/${r0.short}`, { headers: { 'accept-encoding': 'gzip, deflate, br' } }); ok('압축으로 보내고 풀면 원본', g.headers.get('content-encoding') === 'br' && sha(Buffer.from(await g.arrayBuffer())) === sha(A.html));
+g = await fetch(`${base}/ppt/${r0.short}`, { headers: { 'accept-encoding': 'gzip, br;q=0' } }); ok('압축을 못 푸는 곳에는 원본으로', !g.headers.get('content-encoding') && sha(Buffer.from(await g.arrayBuffer())) === sha(A.html));
+ok('떼어 놓은 화면(sandbox)', /^sandbox /.test(g.headers.get('content-security-policy')) && !/allow-same-origin/.test(g.headers.get('content-security-policy')));
+g = await fetch(`${base}/ppt/${r0.short}`, { headers: { 'if-none-match': `"${sha(A.html)}"` } }); ok('같은 판이면 304', g.status === 304);
+ok('없는 주소 404', (await fetch(`${base}/ppt/zzzzzzzz`)).status === 404 && (await fetch(`${base}/ppt/a'b`)).status === 404);
+downs = 0; F = mk(); await Promise.all([1, 2, 3].map(() => fetch(`${base}/ppt/${r0.short}`).then(x => x.arrayBuffer()))); ok('여럿이 한꺼번에 열어도 한 번만 받음', downs === 2);
+await db.query(`insert into public.material_reviews (material_id, state) values ($1, 'ok')`, [m[0].id]).catch(e => console.log('  (확인 표시 줄을 못 만듦:', e.message + ')'));
+const B = pack('<h1>나</h1>'.repeat(500)); await set(B); await F.linkPpt('https://api.example.com'); const m2 = await mat();
+ok('새 판: 같은 줄, 주소는 v 만 바뀜', m2.length === 1 && m2[0].id === m[0].id && m2[0].url.endsWith(sha(B.html).slice(0, 8)) && (await row()).short === r0.short);
+const rv = (await db.query(`select state from public.material_reviews where material_id=$1`, [m[0].id])).rows[0]; ok('새 판이면 쌤 확인이 다시 뜸', rv?.state === 'again');
+g = await fetch(`${base}/ppt/${r0.short}`, { headers: { 'if-none-match': `"${sha(A.html)}"` } }); ok('옛 판을 가진 컴퓨터는 새 판을 받음', g.status === 200 && sha(Buffer.from(await g.arrayBuffer())) === sha(B.html));
+const C = pack('다'); await set(C); disk.set('p2', Buffer.from('깨짐')); await F.linkPpt('https://api.example.com'); ok('깨진 파일이면 자료실은 그대로', (await mat())[0].url === m2[0].url && /달라요/.test((await row()).error));
+g = await fetch(`${base}/ppt/${r0.short}`); ok('깨진 파일이면 USB 안내', g.status === 502 && /USB/.test((await g.json()).error));
+await set(C); g = await fetch(`${base}/ppt/${r0.short}`); ok('고치면 바로 열림', g.status === 200);
+await db.query(`delete from public.materials where id=$1`, [m[0].id]); await F.linkPpt('https://api.example.com'); ok('자료실에서 지우면 되살리지 않음', !(await mat()).length);
+ok('강의별 가져오기에서는 빠짐', !(await db.query(`select 1 from ops.lesson_import where short is null and code='통합본'`)).rowCount);
+srv.close(); await db.end(); console.log(`${n - bad}/${n}`); process.exit(bad ? 1 : 0);

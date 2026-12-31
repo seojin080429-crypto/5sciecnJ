@@ -8,12 +8,13 @@
 //                          → Drive 'DB 파일/…'에 올리고 ops.drive_files 에 적은 뒤 { id, url } 를 돌려줘요. DB에는 이 url 만 넣어요.
 // - GET  /files/<id>       문제은행 그림·한글(kind=bank): 주소를 아는 사람은 볼 수 있어요(오답노트 링크의 그림도 이걸로 보여요).
 //                          화면 사진(kind=report): 관리자만(Authorization 필요).
+// - GET  /ppt/<8자>        전 과목 통합본(104): 주소를 아는 사람은 볼 수 있어요. 강의실 컴퓨터에서 설치 없이 열어요.
 // - GET  /files/status     직원: 서버 Drive 연결 상태(앱 알림용)
 // - POST /files/copy       관리자: DB에 남아 있는 예전 그림·한글·화면 사진을 Drive로 '복사만' 해요. DB 원본은 건드리지 않아요.
 //                          올린 뒤 다시 받아 크기·SHA-256 을 원본과 대조하고, 맞은 것만 verified_at 을 적어요.
 // - GET  /files/copy       관리자: 복사 진행·실패 목록, 비우면 줄어들 칸과 크기(비우기는 사용자 확인 뒤 따로 하는 마이그레이션)
 import { createHash } from 'node:crypto';
-import { brotliDecompressSync } from 'node:zlib';
+import { brotliDecompressSync, createBrotliDecompress } from 'node:zlib';
 import { googleApi } from './backup.mjs';
 
 const ROOT = 'DB 파일';
@@ -21,6 +22,7 @@ const ROOT = 'DB 파일';
 const OK_MIME = /^(image\/(png|jpeg|webp|gif)|application\/(hwp\+zip|x-hwp|haansofthwp|vnd\.hancom\.hwpx?|octet-stream))$/;
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_LESSON_BYTES = 40 * 1024 * 1024; // 수업 HTML(kind=lesson)은 서버만 올려요. 그림이 많은 강의는 27MB
+const LESSON_CSP = "sandbox allow-scripts allow-popups allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:; worker-src blob: data:; frame-ancestors *";
 const ID_RE = /^[\w-]{10,120}$/;
 const sha = buf => createHash('sha256').update(buf).digest('hex');
 const clean = s => String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -305,7 +307,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
      'DB 파일/수업 자료/<과목>'에 .html 로 올려요. 다시 받아 대조가 맞으면 자료실에 서버 주소(base/files/<id>)로 한 줄 넣어요. */
   let lessonJob = null;
   async function importLessons(base) {
-    const rows = (await db.query(`select * from ops.lesson_import order by code`)).rows;
+    const rows = (await db.query(`select * from ops.lesson_import where short is null order by code`)).rows;
     lessonJob.total = rows.length;
     const admin = (await db.query(`select p.id from public.profiles p where p.name = '정서진' and p.role = 'admin' and p.active limit 1`)).rows[0]?.id || null;
     for (const r of rows) {
@@ -365,7 +367,67 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     return lessonJob;
   }
 
-  return { put, get, status, startCopy, scope, startClear, clearJob: () => clearJob, startLessonImport, lessonJob: () => lessonJob, job: () => job, SOURCES, token };
+  /* 통합본(104): 압축본(.br) 그대로 Drive에 두고 짧은 고정 주소 /ppt/<short> 로 보여 줘요. 80MB라 /files 처럼 .html 로 다시 올리지 않아요.
+     새 판은 마이그레이션으로 br_id·크기·SHA-256 만 바꾸면 되고 주소는 그대로예요. 메모리에는 최근 판 하나만 담아 둬요. */
+  let deck = null; // { sha, br: Promise<Buffer> }
+  async function pptInfo(short) {
+    if (!/^[a-z0-9]{8}$/.test(short)) return null;
+    return (await db.query(`select title, br_id, br_bytes, br_sha256, html_bytes, html_sha256 from ops.lesson_import where short = $1`, [short])).rows[0] || null;
+  }
+  async function pptBr(r) {
+    if (deck?.sha === r.br_sha256) return deck.br;
+    const d = { sha: r.br_sha256 };
+    d.br = (async () => {
+      const parts = [];
+      for (const id of r.br_id.split(',')) parts.push(await google.download(await token(), id.trim()));
+      const br = Buffer.concat(parts);
+      if (br.length !== Number(r.br_bytes) || sha(br) !== r.br_sha256) throw new Error('통합본 압축 파일이 목록과 달라요');
+      return br;
+    })();
+    deck = d;
+    d.br.catch(() => { if (deck === d) deck = null; });
+    return d.br;
+  }
+  /** 자료실 줄 만들기·고치기와 연결을 한 묶음으로. 서버가 둘 겹쳐 켜져도(배포 때) 줄을 잠가서 한 줄만 생겨요 */
+  async function linkRow(code, hash, url) {
+    const c = await db.connect();
+    try {
+      await c.query('begin');
+      const r = (await c.query(`select * from ops.lesson_import where code = $1 for update`, [code])).rows[0];
+      if (r.html_sha256 === hash) {
+        let id = r.material_id; const name = `${r.title}.html`, size = Number(r.html_bytes);
+        if (id) await c.query(`update public.materials set url = $2, file_size = $3, title = $4, file_name = $5 where id = $1 and url is distinct from $2`, [id, url, size, r.title, name]); // 자료실에서 지운 줄은 되살리지 않아요
+        else {
+          const admin = (await c.query(`select id from public.profiles where name = '정서진' and role = 'admin' and active limit 1`)).rows[0]?.id || null;
+          id = (await c.query(`insert into public.materials (title, category, class_id, url, note, subject, unit, units, unit_order, week, file_name, file_size, mime_type, bundle_id, created_by)
+            values ($1, '수업 자료', null, $2, '전 과목 수업 PPT 한 파일. 설치 없이 크롬·엣지에서 열려요', $3, '단원 없음', '{}'::text[], 0, null, $4, $5, 'text/html', null, $6) returning id`,
+          [r.title, url, r.subject, name, size, admin])).rows[0].id;
+        }
+        await c.query(`update ops.lesson_import set material_id = $2, done_at = coalesce(done_at, now()), error = null where code = $1`, [code, id]);
+      }
+      await c.query('commit');
+    } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
+  }
+  /** 서버가 켜질 때: 통합본을 자료실에 한 줄로 이어 둬요. ?v= 가 판마다 달라서 새 판이면 '쌤 확인' 표시도 다시 떠요 */
+  async function linkPpt(base) {
+    if (!/^https:\/\/[\w.-]+$/.test(String(base || ''))) throw new Error('서버 주소(https://...)를 몰라요');
+    for (const r of (await db.query(`select * from ops.lesson_import where short is not null order by code`)).rows) {
+      const url = `${base}/ppt/${r.short}?v=${r.html_sha256.slice(0, 8)}`;
+      try {
+        // 풀면 82MB라 한 번에 풀지 않고 흘려보내며 크기와 SHA-256 만 대조해요
+        const h = createHash('sha256'), un = createBrotliDecompress(); let n = 0; un.end(await pptBr(r));
+        for await (const c of un) { n += c.length; h.update(c); }
+        if (n !== Number(r.html_bytes) || h.digest('hex') !== r.html_sha256) throw new Error('푼 HTML이 원본과 달라요');
+        await linkRow(r.code, r.html_sha256, url);
+        log.log?.(`통합본 준비 끝: ${r.title} · 판 ${r.html_sha256.slice(0, 8)} · 주소는 자료실에서 봐요(끝 ${r.short.slice(-2)})`);
+      } catch (e) {
+        log.warn?.('통합본 준비 실패:', e.message);
+        await db.query(`update ops.lesson_import set error = $2 where code = $1`, [r.code, String(e.message).slice(0, 300)]).catch(() => {});
+      }
+    }
+  }
+
+  return { put, get, pptInfo, pptBr, linkPpt, status, startCopy, scope, startClear, clearJob: () => clearJob, startLessonImport, lessonJob: () => lessonJob, job: () => job, SOURCES, token };
 }
 
 /** server.mjs 에서 쓰는 길 */
@@ -395,8 +457,24 @@ export async function filesRoute(req, res, p, { FILES, staffOf, readBody, json, 
       return json(res, 200, { ...up, url: `${publicBase(req)}/files/${up.id}` });
     } catch (e) { return json(res, e.status ?? 502, { error: e.message }); }
   }
-  const id = p.slice('/files/'.length);
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'GET만 돼요' });
+  if (p.startsWith('/ppt/')) {
+    try {
+      const r = await FILES.pptInfo(p.slice('/ppt/'.length));
+      if (!r) return json(res, 404, { error: '없는 주소예요' });
+      // 주소가 고정이라 열 때마다 새 판인지 물어보고, 같은 판이면 받아 둔 것을 그대로 써요(304)
+      const h = { ...CORS, 'Content-Type': 'text/html; charset=utf-8', ETag: `"${r.html_sha256}"`, 'Cache-Control': 'private, no-cache', Vary: 'Accept-Encoding',
+        'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': LESSON_CSP.replace('allow-modals', 'allow-modals allow-downloads') };
+      if (String(req.headers['if-none-match'] || '').includes(r.html_sha256)) { res.writeHead(304, h); return res.end(); }
+      if (req.method === 'HEAD') { res.writeHead(200, h); return res.end(); }
+      const br = await FILES.pptBr(r);
+      if (/\bbr\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i.test(String(req.headers['accept-encoding'] || ''))) { res.writeHead(200, { ...h, 'Content-Encoding': 'br', 'Content-Length': br.length }); return res.end(br); }
+      // 압축을 못 푸는 곳에는 조금씩 풀면서 보내요(여럿이 열어도 82MB씩 메모리에 쌓이지 않게)
+      const un = createBrotliDecompress(); res.writeHead(200, { ...h, 'Content-Length': Number(r.html_bytes) });
+      un.on('error', () => res.destroy()); res.on('close', () => un.destroy()); un.pipe(res); un.end(br); return;
+    } catch (e) { return json(res, e.status === 503 ? 503 : 502, { error: `통합본을 불러오지 못했어요. USB에 넣어 둔 파일로 열어 주세요. (${e.message})` }); }
+  }
+  const id = p.slice('/files/'.length);
   let f;
   try { f = await FILES.get(id); } catch (e) { return json(res, e.status === 404 ? 404 : (e.status ?? 502), { error: e.status === 404 ? 'Drive에서 파일을 찾지 못했어요' : e.message }); }
   if (!f) return json(res, 404, { error: '없는 파일이에요' });
@@ -405,7 +483,7 @@ export async function filesRoute(req, res, p, { FILES, staffOf, readBody, json, 
   if (f.kind === 'lesson') {
     res.writeHead(200, { ...CORS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': f.buf.length, ETag: `"${f.sha256}"`,
       'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "sandbox allow-scripts allow-popups allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:; worker-src blob: data:; frame-ancestors *" });
+      'Content-Security-Policy': LESSON_CSP });
     return res.end(req.method === 'HEAD' ? undefined : f.buf);
   }
   res.writeHead(200, { ...CORS, 'Content-Type': f.mime, 'Content-Length': f.buf.length, ETag: `"${f.sha256}"`,

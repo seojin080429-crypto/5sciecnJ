@@ -6,6 +6,7 @@
 //   /config                    → 웹·앱이 시작할 때 읽는 서버 주소 스위치
 //   /backup/drive-link, /backup/run → 밤 백업 Drive 연결·지금 백업 (관리자, backup.mjs)
 //   /files, /files/<id>, /files/status, /files/copy → 문제은행 그림·한글·화면 사진을 Drive에만 두고 주소만 DB에 (files.mjs)
+//   /ppt/<8자>                → 전 과목 수업 PPT 통합본, 강의실 컴퓨터에서 설치 없이 열기 (files.mjs, DB 104)
 //   /staff-private/*           → 조교 정보(시급·은행·계좌번호·주민번호), 관리자만·암호로 저장 (staff-private.mjs)
 //   /health                    → Railway 상태 확인
 //
@@ -184,7 +185,7 @@ export const server = createServer(async (req, res) => {
       return json(res, out.status, out.body);
     }
     if (p === '/backup/drive-link' || p === '/backup/run') return backupRoute(req, res, p);
-    if (p === '/files' || p.startsWith('/files/')) return filesRoute(req, res, p, { FILES, staffOf, readBody: readJson, json, CORS, publicBase });
+    if (p === '/files' || p.startsWith('/files/') || p.startsWith('/ppt/')) return await filesRoute(req, res, p, { FILES, staffOf, readBody: readJson, json, CORS, publicBase });
     if (p.startsWith('/staff-private/')) return await staffPrivateRoute(req, res, p);   // await 가 있어야 거절(403 등)이 아래 catch 로 가요
     return json(res, 404, { error: '없는 주소예요' });
   } catch (e) {
@@ -214,6 +215,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     // WRONG_NOTE_SELFTEST=1 이면 시작 15초 뒤 오답노트 081(다시 만들어도 푼 기록 유지)을 실제 DB에서 시험하고 되돌려요
     if (env('READONLY_COUNT') === '1') setTimeout(() => readonlyCount(b.db).catch(e => console.warn('개수 세기:', e.message)), 10e3);
     if (env('WRONG_NOTE_SELFTEST') === '1') setTimeout(() => wrongNoteSelfTest(b.db).catch(e => console.warn('오답노트 시험:', e.message)), 15e3);
+    // 통합본(104)은 켤 때마다 자료실 줄을 맞추고 미리 받아 둬요(첫 사람이 기다리지 않게)
+    setTimeout(() => { FILES.linkPpt(CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : '')).catch(e => console.warn('통합본 준비 실패:', e.message)); }, 5e3);
     // FILES_CLEAR_ON_START=1 이면 시작 30초 뒤 DB 비우기(Drive 사본이 확인된 값만 주소로) + VACUUM FULL 을 한 번 해요. 끝나면 0 으로 돌려 두세요
     if (env('LESSON_IMPORT_ON_START') === '1') setTimeout(() => { try { FILES.startLessonImport(CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : '')); } catch (e) { console.warn('수업 HTML 가져오기를 시작하지 못했어요:', e.message); } }, 20e3);
 if (env('FILES_CLEAR_ON_START') === '1') setTimeout(() => { try { const base = CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : ''); console.log('DB 비우기 주소:', base); FILES.startClear(base); } catch (e) { console.warn('DB 비우기를 시작하지 못했어요:', e.message); } }, 30e3); }).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
