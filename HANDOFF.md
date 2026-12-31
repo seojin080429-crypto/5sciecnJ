@@ -1,4 +1,6 @@
 # 최신 인수인계 — 2026-12-09
+- **학생 전달사항 (0.1.107, DB 107, 2026-12-31)**: index.html noticeCard를 출결(#att-notice)과 수업 관리(#lesson-notice)가 같이 씀. 표 student_notices, can_see_class 권한, 적은·전한 사람은 트리거가 채움. 전하지 못한 것은 날짜와 상관없이 그 반의 모든 날짜에 보임. 다른 반 수업에 빠진 학생이면 '전해 줄 수업'의 반에 적음. 시험: tools/test-consult.mjs.
+- **첫 수업 설문 (0.1.107, DB 106, 2026-12-31)**: 관리자 화면 `#survey`(index.html surveyView), 학생 화면 `/s/<16자>`(railway/api/survey.mjs·survey-page.mjs). 이름+학생/보호자 번호로 들어감(명단은 안 보여 줌), 번호·보호자 이름은 가림, 틀린 횟수 제한은 서버 메모리. 이름·반·두 전화번호는 hold → `survey_hold()`로 관리자가 반영, '반'은 표시만 되고 수강 반은 직접 옮김. 나이는 묻지 않음(학원에 만 14세부터 등록, 대표 12-31). 명부 생일이 14세 미만일 때만 막음. 번호 소유 확인(문자 인증)은 없음. 받는 곳·문의처는 링크를 만들 때 적음. 보관 기간은 survey.mjs consentText에 고정(선택 정보는 수강 끝나면 바로, 연락처 3개월, 성적·상담은 동의하면 1년). 자동 삭제 기능은 아직 없음. 시험: tools/test-survey.mjs, test-consult.mjs(설문 화면 포함).
 최신 문서 AGENTS.md, PROJECT_CONTEXT.md, DECISIONS.md, TASKS.md 우선.
 - 브랜치 claude/project-thread-uphn8c. 문서 작성 전 HEAD 778aafda652095b3b0fa27336d0ef279767fe1ab.
 - Claude 중단 상태(사용자 확인). 변경로그 및 화면상 v0.1.41 검수 신청 버튼, v0.1.40 A4 가로 OMR. 실제 최신 배포 및 검수 결과 확인 필요.

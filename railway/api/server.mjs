@@ -7,6 +7,7 @@
 //   /backup/drive-link, /backup/run → 밤 백업 Drive 연결·지금 백업 (관리자, backup.mjs)
 //   /files, /files/<id>, /files/status, /files/copy → 문제은행 그림·한글·화면 사진을 Drive에만 두고 주소만 DB에 (files.mjs)
 //   /ppt/<8자>                → 전 과목 수업 PPT 통합본, 강의실 컴퓨터에서 설치 없이 열기 (files.mjs, DB 104)
+//   /s/<16자>                 → 첫 수업 설문, 반마다 다른 링크·로그인 없는 학생 화면 (survey.mjs, DB 106)
 //   /staff-private/*           → 조교 정보(시급·은행·계좌번호·주민번호), 계약서 PDF, 관리자만·암호로 저장 (staff-private.mjs)
 //   /health                    → Railway 상태 확인
 //
@@ -29,6 +30,7 @@ import { startNotionRecords } from './notion-records.mjs';
 import { startBackup } from './backup.mjs';
 import { makeFiles, filesRoute } from './files.mjs';
 import { makeStaffPrivate } from './staff-private.mjs';
+import { makeSurvey } from './survey.mjs';
 
 const env = k => (process.env[k] ?? '').trim();
 export const CFG = {
@@ -159,6 +161,9 @@ async function staffPrivateRoute(req, res, p) {
   return json(res, 200, await STAFF.handle(claims.sub, p.slice('/staff-private/'.length), await readJson(req, p === '/staff-private/contract-add' ? 14.5e6 : 1e4)));   // 계약서 PDF 10MB = base64 로 약 14MB
 }
 
+let SURVEY = null;   // 첫 수업 설문 (survey.mjs)
+export const setSurvey = x => { SURVEY = x; };
+
 const publicBase = req => CFG.publicUrl || `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
 
 export const server = createServer(async (req, res) => {
@@ -186,6 +191,7 @@ export const server = createServer(async (req, res) => {
     }
     if (p === '/backup/drive-link' || p === '/backup/run') return backupRoute(req, res, p);
     if (p === '/files' || p.startsWith('/files/') || p.startsWith('/ppt/')) return await filesRoute(req, res, p, { FILES, staffOf, readBody: readJson, json, CORS, publicBase });
+    if (p.startsWith('/s/')) return SURVEY ? await SURVEY(req, res, p, { json, readBody: readJson }) : json(res, 503, { error: '서버가 준비되는 중이에요. 잠시 뒤 다시 열어 주세요' });
     if (p.startsWith('/staff-private/')) return await staffPrivateRoute(req, res, p);   // await 가 있어야 거절(403 등)이 아래 catch 로 가요
     return json(res, 404, { error: '없는 주소예요' });
   } catch (e) {
@@ -208,7 +214,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   // 운영실 기록(반·학생·수업·출결·숙제·성적·클리닉·월말 평가) → 같은 노션 페이지 아래 분야별 데이터베이스
   startNotionRecords(env).catch(e => console.warn('노션 운영실 기록 동기화를 켜지 못했어요:', e.message));
   // 매일 밤 전체 기록 엑셀 → 선생님 Google Drive
-  startBackup(env).then(b => { setBackup(b); if (!b) return; setFiles(makeFiles({ db: b.db }));
+  startBackup(env).then(b => { setBackup(b); if (!b) return; setFiles(makeFiles({ db: b.db })); setSurvey(makeSurvey({ db: b.db, secret: CFG.jwtSecret }));
     setStaffPrivate(makeStaffPrivate({ db: b.db, key: env('STAFF_DATA_KEY'), files: FILES.sealed })); STAFF.check().catch(e => console.warn('조교 정보 확인 실패:', e.code || e.name));
     // FILES_COPY_ON_START=1 이면 시작 20초 뒤 예전 DB 그림·한글·화면 사진을 Drive로 '복사만' 해요(원본은 그대로, 이미 확인된 사본은 건너뜀). 진행은 로그로 봐요
     if (env('FILES_COPY_ON_START') === '1') setTimeout(() => { try { FILES.startCopy({ name: '서버 시작(FILES_COPY_ON_START)' }); } catch (e) { console.warn('Drive 복사를 시작하지 못했어요:', e.message); } }, 20e3);

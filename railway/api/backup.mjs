@@ -133,6 +133,8 @@ export async function buildSheets(db) {
 
   const td = await q(db, `select *, to_char(day,'YYYY-MM-DD') as d from public.todos order by day, class_id, sort`);
   if (td) add('할 일', [['날짜', '지점', '반', '할 일', '자동 체크', '완료', '끝낸 사람', '끝낸 시각'], ...td.map(x => [x.d, br(x.class_id), cn(x.class_id), x.title, x.auto ? TODO_AUTO[x.auto] || '' : '', x.done_at ? 'O' : '', x.done_by_name || '', kstText(x.done_at)])], [11, 10, 16, 24, 10, 6, 10, 20]); else skipped.push('할 일');
+  const nt = await q(db, `select *, to_char(day,'YYYY-MM-DD') as d from public.student_notices order by day, class_id, id`);
+  if (nt) add('학생 전달사항', [['전할 날', '지점', '반', '이름', '전할 것', '맡은 사람', '전달', '전한 사람', '전한 시각', '적은 사람'], ...nt.map(x => [x.d, br(x.class_id), cn(x.class_id), sn(x.student_id), x.body, x.owner || '', x.done_at ? 'O' : '', x.done_by_name || '', kstText(x.done_at), x.created_by_name || ''])], [11, 10, 16, 10, 40, 10, 6, 10, 20, 10]); else skipped.push('학생 전달사항');
 
   const bn = await q(db, `select n.student_id, n.title, n.items, n.created_at, n.opened_at, n.token, r.class_id from public.bank_notes n left join public.rounds r on r.id = n.round_id order by n.created_at`);
   if (bn) add('오답노트', [['만든 날', '지점', '반', '이름', '제목', '문제 수', '열어 본 시각', '링크'], ...bn.map(x => [kst(x.created_at).slice(0, 10), br(x.class_id), x.class_id ? cn(x.class_id) : '', sn(x.student_id), x.title || '', (x.items || []).length, kstText(x.opened_at).slice(0, 16), PUBLIC_BASE + '?n=' + x.token])], [11, 10, 16, 10, 24, 8, 17, 50]); else skipped.push('오답노트');
@@ -144,9 +146,13 @@ export async function buildSheets(db) {
   if (ev) add('학생 이력', [['날짜', '이름', '학교', '종류', '내용', '남긴 사람'], ...ev.map(x => [x.d, sn(x.student_id), ss(x.student_id), EV[x.kind] || x.kind, x.content || '', x.by_name || ''])], [11, 10, 12, 10, 50, 10]); else skipped.push('학생 이력');
   if (cs) add('상담 기록', [['날짜', '지점', '반', '이름', '학교', '대상', '방법', '주제', '내용', '후속 조치', '후속 날짜', '후속 끝냄', '상담한 사람'], ...cs.map(x => [x.d, br(x.class_id), cn(x.class_id), sn(x.student_id), ss(x.student_id), CT[x.target] || '', CM[x.method] || '', x.topic || '', x.content || '', x.follow_up || '', x.fo || '', x.fo || x.follow_up ? (x.follow_done ? 'O' : '') : '', x.counselor || ''])], [11, 10, 16, 10, 12, 9, 9, 12, 60, 30, 11, 8, 10]); else skipped.push('상담 기록');
   const si = await q(db, `select i.*, to_char(i.birthday,'YYYY-MM-DD') as bd from public.student_info i`);
-  if (si && si.length) add('인적사항', [['이름', '학교', '메가스터디 아이디', '다른 인강·사이트 아이디', '생년월일', '성별', '계열', '선택과목·희망 과목', '목표', '다른 학원·과외', '형제·자매', '등록 경로', '두 번째 보호자', '관계', '번호', '건강·주의사항', '관리자 메모'],
-    ...si.map(x => [sn(x.student_id), ss(x.student_id), x.megastudy_id || '', x.other_ids || '', x.bd || '', x.gender || '', x.track || '', x.electives || '', x.goal || '', x.other_academy || '', x.siblings || '', x.referral || '', x.parent2_name || '', x.parent2_relation || '', fmtPhone(x.parent2_phone), x.health || '', x.note || ''])], [10, 12, 16, 24, 11, 5, 7, 18, 18, 18, 16, 16, 10, 7, 14, 24, 30]);
+  if (si && si.length) add('인적사항', [['이름', '학교', '메가스터디 아이디', '다른 인강·사이트 아이디', '생년월일', '성별', '계열', '선택과목·희망 과목', '선행', '목표', '다른 학원·과외', '형제·자매', '등록 경로', '두 번째 보호자', '관계', '번호', '건강·주의사항', '관리자 메모'],
+    ...si.map(x => [sn(x.student_id), ss(x.student_id), x.megastudy_id || '', x.other_ids || '', x.bd || '', x.gender || '', x.track || '', x.electives || '', x.prior_study || '', x.goal || '', x.other_academy || '', x.siblings || '', x.referral || '', x.parent2_name || '', x.parent2_relation || '', fmtPhone(x.parent2_phone), x.health || '', x.note || ''])], [10, 12, 16, 24, 11, 5, 7, 18, 24, 18, 18, 16, 16, 10, 7, 14, 24, 30]);
   else if (!si) skipped.push('인적사항');
+  const sv = await q(db, `select * from public.survey_answers order by submitted_at, id`);
+  const SL = { name: '이름', cls: '반', school: '학교', grade: '학년', phone: '학생 번호', parent_name: '보호자 이름', parent_relation: '관계', parent_phone: '보호자 번호', megastudy_id: '메가스터디 아이디', prior_study: '선행' };
+  const sd = (o, b) => Object.entries(o || {}).map(([k, v]) => `${SL[k] || k}: ${b?.[k] || '비어 있음'} → ${v || '비어 있음'}`).join('\n');
+  if (sv && sv.length) add('첫 수업 설문', [['낸 시각', '지점', '반', '이름', '바뀐 것', '확인할 것', '확인 결과', '쌤께 하고 싶은 말', '선택 동의', '1년 보관 동의'], ...sv.map(x => [kstText(x.submitted_at), br(x.class_id), cn(x.class_id), sn(x.student_id), sd(x.changes, x.before), sd(x.hold, x.before), { wait: '확인 전', ok: x.hold?.cls ? '확인함(반은 따로)' : '반영', no: '그대로 둠' }[x.hold_state] || '', x.message || '', x.consent?.more ? 'O' : 'X', x.consent?.year ? 'O' : 'X'])], [20, 10, 16, 10, 40, 34, 10, 50, 9, 22]); else if (!sv) skipped.push('첫 수업 설문');
 
   return { sheets, skipped };
 }
