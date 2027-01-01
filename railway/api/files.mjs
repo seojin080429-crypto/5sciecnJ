@@ -22,7 +22,7 @@ const ROOT = 'DB 파일';
 const OK_MIME = /^(image\/(png|jpeg|webp|gif)|application\/(hwp\+zip|x-hwp|haansofthwp|vnd\.hancom\.hwpx?|octet-stream))$/;
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_LESSON_BYTES = 40 * 1024 * 1024; // 수업 HTML(kind=lesson)은 서버만 올려요. 그림이 많은 강의는 27MB
-const LESSON_CSP = "sandbox allow-scripts allow-popups allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:; worker-src blob: data:; frame-ancestors *";
+const LESSON_CSP = "sandbox allow-scripts allow-popups allow-modals allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:; worker-src blob: data:; frame-ancestors *";
 const ID_RE = /^[\w-]{10,120}$/;
 const sha = buf => createHash('sha256').update(buf).digest('hex');
 const clean = s => String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -313,8 +313,8 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
   /* 수업 HTML 가져오기: ops.lesson_import(080)에 적힌 압축본(.br)을 Drive에서 받아 풀고, 원본 SHA-256 과 같을 때만
      'DB 파일/수업 자료/<과목>'에 .html 로 올려요. 다시 받아 대조가 맞으면 자료실에 서버 주소(base/files/<id>)로 한 줄 넣어요. */
   let lessonJob = null;
-  async function importLessons(base) {
-    const rows = (await db.query(`select * from ops.lesson_import where short is null order by code`)).rows;
+  async function importLessons(base, all) {
+    const rows = (await db.query(`select * from ops.lesson_import where short is null and ($1 or done_at is null) order by code`, [all])).rows; // 기다리는 강의만. all 이면 전부 다시 대조
     lessonJob.total = rows.length;
     const admin = (await db.query(`select p.id from public.profiles p where p.name = '정서진' and p.role = 'admin' and p.active limit 1`)).rows[0]?.id || null;
     for (const r of rows) {
@@ -332,7 +332,8 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
           if (br.length !== Number(r.br_bytes) || sha(br) !== r.br_sha256) throw new Error('압축본이 목록과 달라요');
           const html = brotliDecompressSync(br);
           if (html.length !== Number(r.html_bytes) || sha(html) !== r.html_sha256) throw new Error('푼 HTML이 원본과 달라요');
-          await db.query(`delete from ops.drive_files where src_table = 'lesson_import' and src_id = $1 and src_col = 'html' and src_path = ''`, [r.code]);
+          // 옛 판 줄은 지우지 않고 이름표만 떼요: 올리다 실패해도, 예전 주소를 열어 둔 사람도 옛 판이 계속 열려요
+          await db.query(`update ops.drive_files set src_table = null, src_id = null, src_col = null where src_table = 'lesson_import' and src_id = $1 and src_col = 'html' and src_path = ''`, [r.code]);
           const up = await put({ kind: 'lesson', name: `${r.title}.html`, mime: 'text/html', buf: html, folder: ['수업 자료', r.subject], src: { table: 'lesson_import', id: r.code, col: 'html', path: '' } });
           const back = await google.download(await token(), up.id);
           if (back.length !== html.length || sha(back) !== r.html_sha256) throw new Error('올린 뒤 다시 받은 파일이 달라요');
@@ -362,12 +363,14 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
       }
     }
   }
-  function startLessonImport(base) {
+  /** 아직 못 가져온 강의 수(새 판을 적은 마이그레이션 뒤, 또는 지난번에 실패한 것) */
+  const lessonsWaiting = async () => (await db.query(`select count(*)::int n from ops.lesson_import where short is null and done_at is null`)).rows[0].n;
+  function startLessonImport(base, all = false) {
     if (lessonJob?.running) return lessonJob;
     if (!/^https:\/\/[\w.-]+$/.test(String(base || ''))) throw new Error('서버 주소(https://...)를 몰라서 수업 자료를 가져오지 않았어요');
     lessonJob = { started_at: new Date().toISOString(), running: true, total: 0, done: 0, uploaded: 0, linked: 0, failed: [], error: null };
     log.log?.('수업 HTML 가져오기 시작');
-    importLessons(base).catch(e => { lessonJob.error = e.message; })
+    importLessons(base, all).catch(e => { lessonJob.error = e.message; })
       .finally(() => { lessonJob.running = false; lessonJob.finished_at = new Date().toISOString();
         log.log?.(`수업 HTML 가져오기 끝: ${lessonJob.done}/${lessonJob.total} · 새로 올림 ${lessonJob.uploaded} · 자료실 새 줄 ${lessonJob.linked} · 새 판으로 바꿈 ${lessonJob.replaced || 0} · 실패 ${lessonJob.failed.length}${lessonJob.error ? `, 멈춘 까닭 ${lessonJob.error}` : ''}`);
         lessonJob.failed.forEach(f => log.warn?.('수업 HTML 실패', JSON.stringify(f))); });
@@ -434,7 +437,7 @@ export function makeFiles({ db, google = googleApi(), log = console, cacheBytes 
     }
   }
 
-  return { put, get, pptInfo, pptBr, linkPpt, sealed, status, startCopy, scope, startClear, clearJob: () => clearJob, startLessonImport, lessonJob: () => lessonJob, job: () => job, SOURCES, token };
+  return { put, get, pptInfo, pptBr, linkPpt, sealed, status, startCopy, scope, startClear, clearJob: () => clearJob, lessonsWaiting, startLessonImport, lessonJob: () => lessonJob, job: () => job, SOURCES, token };
 }
 
 /** server.mjs 에서 쓰는 길 */
@@ -471,7 +474,7 @@ export async function filesRoute(req, res, p, { FILES, staffOf, readBody, json, 
       if (!r) return json(res, 404, { error: '없는 주소예요' });
       // 주소가 고정이라 열 때마다 새 판인지 물어보고, 같은 판이면 받아 둔 것을 그대로 써요(304)
       const h = { ...CORS, 'Content-Type': 'text/html; charset=utf-8', ETag: `"${r.html_sha256}"`, 'Cache-Control': 'private, no-cache', Vary: 'Accept-Encoding',
-        'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': LESSON_CSP.replace('allow-modals', 'allow-modals allow-downloads') };
+        'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': LESSON_CSP };
       if (String(req.headers['if-none-match'] || '').includes(r.html_sha256)) { res.writeHead(304, h); return res.end(); }
       if (req.method === 'HEAD') { res.writeHead(200, h); return res.end(); }
       const br = await FILES.pptBr(r);

@@ -224,7 +224,9 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     // 통합본(104)은 켤 때마다 자료실 줄을 맞추고 미리 받아 둬요(첫 사람이 기다리지 않게)
     setTimeout(() => { FILES.linkPpt(CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : '')).catch(e => console.warn('통합본 준비 실패:', e.message)); }, 5e3);
     // FILES_CLEAR_ON_START=1 이면 시작 30초 뒤 DB 비우기(Drive 사본이 확인된 값만 주소로) + VACUUM FULL 을 한 번 해요. 끝나면 0 으로 돌려 두세요
-    if (env('LESSON_IMPORT_ON_START') === '1') setTimeout(() => { try { FILES.startLessonImport(CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : '')); } catch (e) { console.warn('수업 HTML 가져오기를 시작하지 못했어요:', e.message); } }, 20e3);
+    // 수업 HTML: 아직 못 가져온 강의(done_at 이 빈 줄)가 있으면 켤 때 저절로 가져와요. LESSON_IMPORT_ON_START=1 이면 기다리는 것이 없어도 다시 대조해요
+    setTimeout(async () => { try { const all = env('LESSON_IMPORT_ON_START') === '1'; if (!all && !(await FILES.lessonsWaiting())) return;
+      FILES.startLessonImport(CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : ''), all); } catch (e) { console.warn('수업 HTML 가져오기를 시작하지 못했어요:', e.message); } }, 20e3);
 if (env('FILES_CLEAR_ON_START') === '1') setTimeout(() => { try { const base = CFG.publicUrl || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : ''); console.log('DB 비우기 주소:', base); FILES.startClear(base); } catch (e) { console.warn('DB 비우기를 시작하지 못했어요:', e.message); } }, 30e3); }).catch(e => console.warn('밤 백업을 켜지 못했어요:', e.message));
   // 시작하고 몇 초 뒤 내부망으로 auth·rest 가 닿는지 로그에 남겨요 (밖에서 못 볼 때 확인용)
   setTimeout(async () => {
