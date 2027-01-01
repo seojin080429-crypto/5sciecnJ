@@ -1,7 +1,8 @@
-import glob,os,re,json,unicodedata,hashlib
-O='/tmp/split8/'
-f=[f for f in glob.glob(os.path.expanduser('~/Downloads/*.html')) if '전과목_통합본_수정_12-30_8차' in unicodedata.normalize('NFC',f)][0]
-b=open(f,'rb').read(); assert hashlib.sha256(b).hexdigest()=='acaf6b8efde50c4e638cea33e8a65342627f84f649177a9b919ef58bb347acaa'
+# 통합본 HTML 하나를 강의별 HTML로 나눠요. python3 split_bundle.py 통합본.html 그파일의sha256 결과폴더
+import sys,os,re,json,hashlib
+F,SHA,O=sys.argv[1],sys.argv[2],sys.argv[3].rstrip('/')+'/'
+os.makedirs(O+'html',exist_ok=True)
+b=open(F,'rb').read(); assert hashlib.sha256(b).hexdigest()==SHA,'통합본이 달라요'
 s=b.decode(); J=json.JSONDecoder()
 im=s.index('var IMG=')+8; IMG,e=J.raw_decode(s[im:]); a1=im+e
 ik=s.index('var DK=',a1)+7; DK,e=J.raw_decode(s[ik:]); a2=ik+e
