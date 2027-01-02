@@ -153,7 +153,7 @@ function buildMessages(channel, list) {
       if (!m.templateId) { bad.push({ ref, ok: false, statusMessage: '알림톡 템플릿이 정해지지 않았어요' }); return; }
       const variables = {};
       Object.entries(m.variables || {}).forEach(([k, v]) => { const key = /^#\{.+\}$/.test(k) ? k : `#{${k}}`; variables[key] = String(v ?? ''); });
-      msg.kakaoOptions = { pfId: CFG.pfId, templateId: String(m.templateId), variables, disableSms: !!m.disableSms };
+      msg.kakaoOptions = { pfId: CFG.pfId, templateId: String(m.templateId), variables, disableSms: true };   // 카톡이 안 가면 문자로 대신 보내지 않고 실패로만 알려요 (대표 결정 2027-01-02)
     } else {
       const text = String(m.text ?? '').trim();
       if (!text) { bad.push({ ref, ok: false, statusMessage: '문자 내용이 비어 있어요' }); return; }

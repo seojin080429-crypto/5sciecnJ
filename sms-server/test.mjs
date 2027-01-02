@@ -58,7 +58,7 @@ test('알림톡: 변수·pfId·발신번호·서명', async () => {
   assert.equal(r.groupId, 'G4V20261208TEST');
   const m = seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages;
   assert.equal(m.length, 2);
-  assert.deepEqual(m[0].kakaoOptions, { pfId: 'KA01PFX', templateId: 'KA01TP1', variables: { '#{이름}': '홍길동', '#{점수}': '85' }, disableSms: false });
+  assert.deepEqual(m[0].kakaoOptions, { pfId: 'KA01PFX', templateId: 'KA01TP1', variables: { '#{이름}': '홍길동', '#{점수}': '85' }, disableSms: true });
   assert.equal(m[0].from, '021234567'); assert.equal(m[0].to, '01012345678');
   const a = seen[0].auth.match(/^HMAC-SHA256 apiKey=K, date=(\S+), salt=(\w+), signature=(\w+)$/);
   assert.ok(a); assert.equal(a[3], createHmac('sha256', 'S').update(a[1] + a[2]).digest('hex'));
