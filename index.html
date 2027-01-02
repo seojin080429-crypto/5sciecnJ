@@ -279,6 +279,8 @@ span.chip{cursor:default}
 .toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:200;background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:var(--pill);font-size:14px;max-width:calc(100vw - 32px)}
 .modal-veil{position:fixed;inset:0;z-index:150;background:var(--veil);display:grid;place-items:center;padding:16px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .modal{width:min(400px,100%);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:28px 24px 20px;display:grid;gap:14px}
+/* 글이 길어도 단추가 화면 밖으로 밀리지 않게: 글만 안에서 내려 봐요 */
+.modal.ask{max-height:calc(100vh - 32px);grid-template-rows:auto minmax(0,1fr)}.modal.ask>p{overflow:auto;overscroll-behavior:contain}
 .modal h3{margin:0;font-size:21px;font-weight:600;letter-spacing:-.02em}
 .modal p{margin:0;color:var(--ink-2);font-size:15px}
 .modal .btn.solid{font-size:15px;padding:9px 20px}
@@ -786,9 +788,9 @@ details.card>summary::-webkit-details-marker{display:none}
 .lesson-test{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .lesson-test-pop .cp-list{max-height:300px;overflow:auto;display:grid;gap:6px;padding:12px}
 .nt-list{display:grid}
-.nt{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
-.nt>div:first-child{flex:1 1 220px;min-width:0}
-.nt p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.nt-list .nt{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.nt-list .nt>div:first-child{flex:1 1 220px;min-width:0}
+.nt-list .nt p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .nt.done p{color:var(--ink-3)}
 .nt-tag{display:inline-block;margin-left:6px;font-size:11.5px;font-weight:600;color:var(--danger)}
 .nt-form{display:grid;grid-template-columns:minmax(110px,1fr) minmax(180px,3fr) minmax(90px,1fr) auto auto;gap:10px;align-items:end;margin-top:12px}
@@ -1489,7 +1491,7 @@ function toast(t, ms) { const el = document.createElement('div'); el.className =
 function dialog({ title, text = '', input = null, ok = '확인', danger = false }) {
   return new Promise(res => {
     const v = document.createElement('div'); v.className = 'modal-veil';
-    v.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
+    v.innerHTML = `<form class="modal${text && !input ? ' ask' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${text ? `<p tabindex="-1">${esc(text)}</p>` : ''}
       ${input?.type === 'textarea' ? `<label class="f">${esc(input.label)}<textarea name="v" rows="3" maxlength="${input.max || 500}" placeholder="${esc(input.placeholder || '')}"${input.required ? ' required' : ''}>${esc(input.value || '')}</textarea></label>`
         : input ? `<label class="f">${esc(input.label)}<input name="v" type="${input.type || 'text'}" value="${esc(input.value || '')}" autocomplete="off"></label>` : ''}
       <div class="bar" style="justify-content:flex-end"><button type="button" class="btn" data-x>취소</button><button class="btn ${danger ? 'danger' : 'solid'}">${esc(ok)}</button></div></form>`;
