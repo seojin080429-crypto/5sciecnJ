@@ -18,3 +18,8 @@ test('없는 주소·health', async () => {
   assert.equal((await fetch(base + '/x.js')).status, 404);
   assert.equal((await fetch(base + '/health')).status, 200);
 });
+test('이상한 주소에도 서버가 꺼지지 않음', async () => {
+  const { connect } = await import('node:net');
+  const line = await new Promise((ok, no) => { const s = connect(server.address().port, '127.0.0.1', () => s.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')); s.once('data', d => ok(String(d).split('\r\n')[0])); s.on('error', no); });
+  assert.match(line, / 400 /); assert.equal((await fetch(base + '/health')).status, 200);
+});

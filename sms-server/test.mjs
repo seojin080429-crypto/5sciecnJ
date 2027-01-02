@@ -6,14 +6,17 @@ import { createHmac } from 'node:crypto';
 
 const seen = [];
 const tpls = [{ templateId: 'T_OLD', name: '시험 결과 안내', status: 'APPROVED' }, { templateId: 'T_P', name: '과제 안내', status: 'PENDING' }];
+let mustChange = false, solapiDown = false;
 let senders = ['021234567'];
 const fake = createServer(async (req, res) => {
   let body = ''; for await (const c of req) body += c;
   const send = (s, o) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
-  if (req.url === '/auth/v1/user') return req.headers.authorization === 'Bearer admin' || req.headers.authorization === 'Bearer ta' ? send(200, { id: req.headers.authorization.slice(7) + '-id' }) : send(401, {});
-  if (req.url.startsWith('/rest/v1/profiles')) return send(200, [{ role: req.url.includes('admin-id') ? 'admin' : 'ta', active: true }]);
+  if (req.url === '/auth/v1/user') return ['Bearer admin', 'Bearer admin2', 'Bearer ta'].includes(req.headers.authorization) ? send(200, { id: req.headers.authorization.slice(7) + '-id' }) : send(401, {});
+  if (req.url.startsWith('/rest/v1/profiles')) return send(200, [{ role: /admin2?-id/.test(req.url) ? 'admin' : 'ta', active: true }]);
+  if (req.url === '/rest/v1/rpc/must_change_initial_password') return send(200, mustChange);
   if (!req.url.startsWith('/kakao/v2/templates')) seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null });
   if (req.url === '/messages/v4/send-many/detail') {
+    if (solapiDown) return send(503, { errorMessage: '점검 중' });
     const msgs = JSON.parse(body).messages;
     return send(200, { groupInfo: { _id: 'G4V20261208TEST' },
       failedMessageList: msgs.filter(m => m.to === '01000000000').map(m => ({ to: m.to, statusCode: '3040', statusMessage: '등록되지 않은 발신번호입니다.', customFields: m.customFields })),
@@ -52,19 +55,55 @@ test('관리자가 아니면 막아요', async () => {
 test('알림톡: 변수·pfId·발신번호·서명', async () => {
   seen.length = 0;
   const r = await (await call('/send', { body: { channel: 'ata', messages: [
-    { ref: 'a', to: '010-1234-5678', templateId: 'KA01TP1', variables: { 이름: '홍길동', '#{점수}': 85 } },
+    { ref: 'a', to: '010-1234-5678', templateId: 'KA01TP1', disableSms: false, variables: { 이름: '홍길동', '#{점수}': 85 } },
     { ref: 'b', to: '01000000000', templateId: 'KA01TP1', variables: { 이름: '김', 점수: 1 } },
     { ref: 'c', to: '123', templateId: 'KA01TP1' }] } })).json();
   assert.equal(r.groupId, 'G4V20261208TEST');
   const m = seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages;
   assert.equal(m.length, 2);
-  assert.deepEqual(m[0].kakaoOptions, { pfId: 'KA01PFX', templateId: 'KA01TP1', variables: { '#{이름}': '홍길동', '#{점수}': '85' }, disableSms: true });
+  assert.deepEqual(m[0].kakaoOptions, { pfId: 'KA01PFX', templateId: 'KA01TP1', variables: { '#{이름}': '홍길동', '#{점수}': '85' }, disableSms: true });   // 앱이 false 로 보내도 문자로 넘어가지 않아요
   assert.equal(m[0].from, '021234567'); assert.equal(m[0].to, '01012345678');
   const a = seen[0].auth.match(/^HMAC-SHA256 apiKey=K, date=(\S+), salt=(\w+), signature=(\w+)$/);
   assert.ok(a); assert.equal(a[3], createHmac('sha256', 'S').update(a[1] + a[2]).digest('hex'));
   const by = Object.fromEntries(r.results.map(x => [x.ref, x]));
   assert.equal(by.a.ok, true); assert.equal(by.b.ok, false); assert.match(by.b.statusMessage, /발신번호/); assert.match(by.c.statusMessage, /전화번호/);
   assert.deepEqual(r.count, { total: 3, registered: 1, failed: 2 });
+});
+test('같은 사람에게 같은 내용을 다시 보내면 솔라피로 넘기지 않아요', async () => {
+  const one = text => ({ channel: 'sms', messages: [{ ref: 'dup1', to: '01033334444', text }] });
+  const first = await (await call('/send', { body: one('숙제 안내') })).json();
+  seen.length = 0;
+  const again = await (await call('/send', { body: one('숙제 안내') })).json();
+  assert.equal(seen.filter(x => x.url.includes('send-many')).length, 0);
+  assert.equal(again.results[0].ok, true); assert.equal(again.results[0].dup, true); assert.equal(again.results[0].messageId, first.results[0].messageId); assert.equal(again.results[0].groupId, first.groupId);
+  await call('/send', { body: one('숙제 안내 2') });
+  assert.equal(seen.filter(x => x.url.includes('send-many')).length, 1);
+  const bad = { channel: 'sms', messages: [{ ref: 'bad1', to: '01000000000', text: 'x' }] };
+  await call('/send', { body: bad }); await call('/send', { body: bad });
+  assert.equal(seen.filter(x => x.url.includes('send-many')).length, 3);   // 거절된 것은 다시 보낼 수 있어요
+});
+test('솔라피 답을 못 받으면 모름으로 남기고, 다시 눌러도 안 보내요', async () => {
+  const b = { channel: 'sms', messages: [{ ref: 'u1', to: '01055556666', text: '안내' }] };
+  solapiDown = true; const r1 = await call('/send', { body: b }); solapiDown = false;
+  assert.ok(r1.status >= 500); assert.equal((await r1.json()).unknown, true);
+  seen.length = 0; const r2 = await (await call('/send', { body: b })).json();
+  assert.equal(r2.results[0].unknown, true); assert.equal(r2.results[0].ok, false); assert.equal(seen.length, 0);
+});
+test('접수됐다가 안 간 것은 결과를 확인한 뒤 바로 다시 보낼 수 있어요', async () => {
+  const b = { channel: 'sms', messages: [{ ref: 'f0', to: '01077770000', text: '하나' }, { ref: 'f1', to: '01077771111', text: '둘' }] };   // 가짜 솔라피: M0 도착, M1 실패
+  await call('/send', { body: b }); await call('/status?groupId=G4V20261208TEST');
+  seen.length = 0; const r = await (await call('/send', { body: b })).json();
+  assert.deepEqual(seen.filter(x => x.url.includes('send-many')).flatMap(x => x.body.messages.map(m => m.customFields.ref)), ['f1']);
+  assert.equal(r.results.find(x => x.ref === 'f0').dup, true);
+});
+test('첫 비밀번호를 안 바꾼 계정은 못 보내요', async () => {
+  mustChange = true; const r = await call('/send', { token: 'admin2', body: { channel: 'sms', messages: [{ ref: 'z', to: '01011112222', text: 'z' }] } }); mustChange = false;
+  assert.equal(r.status, 403); assert.match((await r.json()).error, /비밀번호/);
+});
+test('이상한 주소에도 서버가 꺼지지 않아요', async () => {
+  const { port } = srv.address(), { connect } = await import('node:net');
+  const line = await new Promise((ok, no) => { const s = connect(port, '127.0.0.1', () => s.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')); s.once('data', d => ok(String(d).split('\r\n')[0])); s.on('error', no); });
+  assert.match(line, / 400 /); assert.equal((await fetch(base + '/health')).status, 200);
 });
 test('문자만', async () => {
   seen.length = 0;
@@ -113,16 +152,16 @@ test('버튼에만 있는 링크 변수는 보낸 링크로 채워요', async ()
 
 test('발신번호: 업무용 미등록이면 등록된 번호로 대신, 등록 번호가 하나도 없으면 막음', async () => {
   senders = ['01099998888']; resetSenderCache(); seen.length = 0;
-  const r1 = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  const r1 = await call('/send', { body: { channel: 'sms', messages: [{ ref: 's1', to: '01011112222', text: '안녕' }] } });
   assert.equal(r1.status, 200);
   assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages[0].from, '01099998888');
   const h = await (await fetch(base + '/health')).json();
   assert.equal(h.ready, true); assert.equal(h.senderSubstitute, true); assert.equal(h.sender, '010-****-8888'); assert.ok(!JSON.stringify(h).includes('01099998888'));
   senders = []; resetSenderCache();
-  const r2 = await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  const r2 = await call('/send', { body: { channel: 'sms', messages: [{ ref: 's2', to: '01011112222', text: '안녕' }] } });
   assert.equal(r2.status, 503); assert.match((await r2.json()).error, /등록돼 있지 않아요/);
   senders = ['021234567']; resetSenderCache(); seen.length = 0;
-  await call('/send', { body: { channel: 'sms', messages: [{ ref: 'x', to: '01011112222', text: '안녕' }] } });
+  await call('/send', { body: { channel: 'sms', messages: [{ ref: 's3', to: '01011112222', text: '안녕' }] } });
   assert.equal(seen.find(x => x.url.startsWith('/messages/v4/send')).body.messages[0].from, '021234567');
 });
 

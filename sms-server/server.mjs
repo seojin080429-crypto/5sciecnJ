@@ -6,7 +6,7 @@
 // 환경 변수 (Railway Variables에만 넣고, 저장소·앱에는 절대 넣지 않아요)
 //   SOLAPI_API_KEY, SOLAPI_API_SECRET   솔라피 API 키 (권한: 메시지 발송 + 조회만)
 //   SOLAPI_PFID                          카카오 채널 pfId (KA01PF…)
-//   SOLAPI_SENDER                        솔라피에 등록된 발신번호 (알림톡 실패 시 문자도 이 번호)
+//   SOLAPI_SENDER                        솔라피에 등록된 발신번호
 //   SUPABASE_URL, SUPABASE_ANON_KEY      로그인 확인용 (앱과 같은 주소·공개 키)
 //   PORT                                 Railway가 넣어 줘요 (기본 8080)
 //   ALLOWED_ORIGINS                      (선택) 쉼표로 구분한 허용 출처. 비우면 모두 허용(로그인 토큰으로 막아요)
@@ -17,7 +17,7 @@
 //   GET  /health                 → 준비 상태 (토큰 없이도 돼요, 비밀 값은 안 보여요)
 //   GET  /templates              → 솔라피에 승인된 알림톡 템플릿 목록
 //   POST /send                   → { channel: "ata"|"sms", messages: [{ ref, to, text?, templateId?, variables?, subject? }] }
-//   GET  /status?groupId=G4V…    → 보낸 묶음의 건별 결과(성공·실패·문자 대체)
+//   GET  /status?groupId=G4V…    → 보낸 묶음의 건별 결과(도착·실패). 알림톡이 실패해도 문자로 대신 보내지 않아요
 // 조교도 쓰는 요청 (담당 반만, 번호는 받지도 돌려주지도 않아요. class-send.mjs, DATABASE_URL 필요)
 //   GET  /templates              → 위와 같아요
 //   GET  /class/contacts?class_id=…  → 학생마다 학부모·학생 번호가 있는지만
@@ -28,6 +28,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { TEMPLATES } from './alimtalk-templates.mjs';
 import { startClinicAuto } from './clinic-auto.mjs';
 import { makeClassSend } from './class-send.mjs';
+import { makeSendOnce } from './once.mjs';
 
 const env = k => (process.env[k] || '').trim();
 const CFG = {
@@ -37,7 +38,7 @@ const CFG = {
   origins: env('ALLOWED_ORIGINS').split(',').map(s => s.trim()).filter(Boolean),
   dryRun: env('DRY_RUN') === '1', port: +env('PORT') || 8080,
 };
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const MAX_MESSAGES = 1000;
 
 /* ---------- 솔라피 ---------- */
@@ -47,15 +48,18 @@ function solapiAuth() {
   return `HMAC-SHA256 apiKey=${CFG.key}, date=${date}, salt=${salt}, signature=${signature}`;
 }
 async function solapi(method, path, body) {
-  const r = await fetch(CFG.base + path, {
-    method, headers: { Authorization: solapiAuth(), 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
-  });
-  const text = await r.text();
+  let r, text;
+  try {
+    r = await fetch(CFG.base + path, {
+      method, headers: { Authorization: solapiAuth(), 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+    });
+    text = await r.text();
+  } catch { throw Object.assign(new Error('솔라피 답을 받지 못했어요. 이미 갔을 수도 있으니 솔라피 발송 내역을 먼저 확인해 주세요'), { status: 504, unknown: true }); }
   let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
   if (!r.ok) {
     const msg = data?.errorMessage || data?.message || text || `솔라피 응답 ${r.status}`;
-    const e = new Error(explainSolapi(data?.errorCode, msg)); e.status = 502; e.code = data?.errorCode; throw e;
+    const e = new Error(explainSolapi(data?.errorCode, msg)); e.status = 502; e.code = data?.errorCode; e.unknown = r.status >= 500; throw e;
   }
   return data;
 }
@@ -75,7 +79,11 @@ async function whoIs(token) {
   const u = await fetch(`${CFG.supabaseUrl}/auth/v1/user`, { headers: h, signal: AbortSignal.timeout(10000) });
   if (!u.ok) throw httpError(401, '로그인이 만료됐어요. 다시 로그인해 주세요');
   const user = await u.json();
-  const p = await fetch(`${CFG.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role,active,name`, { headers: h, signal: AbortSignal.timeout(10000) });
+  const [p, c] = await Promise.all([
+    fetch(`${CFG.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role,active,name`, { headers: h, signal: AbortSignal.timeout(10000) }),
+    fetch(`${CFG.supabaseUrl}/rest/v1/rpc/must_change_initial_password`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(10000) })]);
+  if (!c.ok) throw httpError(503, '계정 상태를 확인하지 못했어요. 잠시 뒤 다시 해 주세요');
+  if (await c.json() === true) throw httpError(403, '새 비밀번호로 바꾼 뒤에 쓸 수 있어요');
   const me = p.ok ? (await p.json())[0] : null;
   return { id: user.id, name: me?.name || '', role: me && me.active !== false ? me.role : null };
 }
@@ -231,11 +239,13 @@ async function send(body) {
   (data.messageList || []).forEach(m => results.push({ ref: m.customFields?.ref, ok: String(m.statusCode) === '2000', messageId: m.messageId, statusCode: String(m.statusCode || ''), statusMessage: m.statusMessage || '' }));
   (data.failedMessageList || []).forEach(m => results.push({ ref: m.customFields?.ref, ok: false, messageId: m.messageId, statusCode: String(m.statusCode || ''), statusMessage: m.statusMessage || '접수 실패' }));
   const seen = new Set(results.map(r => r.ref));
-  out.forEach(m => { if (!seen.has(m.customFields.ref)) results.push({ ref: m.customFields.ref, ok: false, statusMessage: '솔라피 응답에 결과가 없어요. 솔라피 콘솔에서 확인해 주세요' }); });
+  out.forEach(m => { if (!seen.has(m.customFields.ref)) results.push({ ref: m.customFields.ref, ok: false, unknown: true, statusMessage: '솔라피 응답에 결과가 없어요. 솔라피 콘솔에서 확인해 주세요' }); });
   const gid = data.groupInfo?._id || data.groupInfo?.groupId || data.groupId || null;
   if (results.some(r => r.statusCode === '3040')) resetSenderCache();
   return { groupId: gid, channel, dryRun: CFG.dryRun, scheduledDate, results, count: { total: results.length, registered: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length } };
 }
+/* 사람이 누르는 발송은 모두 이 길로: 같은 사람에게 같은 내용을 잇달아 보내지 않아요 (once.mjs) */
+const sendOnce = makeSendOnce(send);
 const STATUS = { '2000': '접수됨', '3000': '보내는 중', '4000': '도착' };
 async function status(groupId) {
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(groupId || '')) throw httpError(400, 'groupId가 필요해요');
@@ -248,6 +258,7 @@ async function status(groupId) {
     if (!data.nextKey || data.nextKey === startKey) break;
     startKey = data.nextKey;
   }
+  sendOnce.forget(list.filter(m => !['2000', '3000', '4000', ''].includes(String(m.statusCode || ''))).map(m => m.messageId || m._id));   // 안 간 것은 바로 다시 보낼 수 있게
   return { groupId, messages: list.map(m => {
     const code = String(m.statusCode || ''), done = code === '4000', pending = code === '2000' || code === '3000';
     return { ref: m.customFields?.ref, messageId: m.messageId || m._id, to: m.to, type: m.type, statusCode: code,
@@ -316,7 +327,7 @@ async function classApi() {
   const { default: pg } = await import('pg');
   const db = new pg.Pool({ connectionString: url, max: 3 });
   db.on('error', e => console.warn('[조교 발송] DB 연결 오류:', e.message));
-  return classSend ||= makeClassSend({ db, send, status, templateInfo });
+  return classSend ||= makeClassSend({ db, send: sendOnce, status, templateInfo });
 }
 
 /* ---------- HTTP ---------- */
@@ -338,7 +349,7 @@ const needReady = () => { const m = missing(); if (m.length) throw httpError(503
 export const server = createServer(async (req, res) => {
   cors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-  const url = new URL(req.url, 'http://x');
+  let url; try { url = new URL(req.url, 'http://x'); } catch { return json(res, 400, { error: '주소가 올바르지 않아요' }); }   // '//' 같은 주소에 서버가 꺼지지 않게
   try {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return json(res, 200, await health());
     if (req.method === 'GET' && url.pathname === '/templates/review') {
@@ -362,7 +373,7 @@ export const server = createServer(async (req, res) => {
       const who = await requireAdmin(req); needReady();
       if (!CFG.dryRun && await senderRegistered(senderCache.v === false) === false) throw httpError(503, (await health()).problem);
       const body = await readJson(req);
-      const r = await send(body);
+      const r = await sendOnce(body);
       console.log(`[send] ${new Date().toISOString()} by=${who.id} channel=${r.channel} total=${r.count.total} ok=${r.count.registered} group=${r.groupId}${r.dryRun ? ' (dry-run)' : ''}`);
       return json(res, 200, r);
     }
@@ -388,7 +399,7 @@ export const server = createServer(async (req, res) => {
     json(res, 404, { error: '없는 주소예요' });
   } catch (e) {
     if (!e.status || e.status >= 500) console.error('[error]', e.message);
-    json(res, e.status || 500, { error: e.message || '발송 서버 오류', code: e.code });
+    json(res, e.status || 500, { error: e.message || '발송 서버 오류', code: e.code, ...(e.unknown ? { unknown: true } : {}) });
   }
 });
 

@@ -20,6 +20,7 @@ const fake = createServer(async (req, res) => {
   const uid = U[(req.headers.authorization || '').slice(7)];
   if (req.url === '/auth/v1/user') return uid ? out(200, { id: uid }) : out(401, {});
   if (req.url.startsWith('/rest/v1/profiles')) return out(200, (await db.query('select role, active, name from public.profiles where id = $1', [uid])).rows);
+  if (req.url === '/rest/v1/rpc/must_change_initial_password') return out(200, !!(await db.query('select public.ops_needs_new_password(u) v from auth.users u where id = $1', [uid])).rows[0]?.v);
   if (req.url === '/messages/v4/send-many/detail') {
     if (boom) return out(400, { errorCode: 'X', errorMessage: boom });
     const list = JSON.parse(body).messages; sent.push(...list);
@@ -104,11 +105,16 @@ test('번호가 있는지만 알려 줌', async () => {
   assert.equal((await call('/class/contacts?class_id=c2')).s, 403);
 });
 test('결과: 내가 보낸 것만, 번호 없이. 기록의 상태도 바뀜', async () => {
-  await reset(); await call('/class/send', 'ta', sms('c1', [[S.a, 'parent'], [S.a, 'student']]));
+  await reset(); await call('/class/send', 'ta', sms('c1', [[S.a, 'parent'], [S.a, 'student']], { subject: '결과 시험' }));
   const r = await call('/class/status?groupId=G4VCLASSTEST'); assert.equal(r.s, 200); assert.equal(r.j.messages.length, 2); assert.ok(r.j.messages.every(m => !('to' in m)));
   assert.deepEqual((await logs()).map(x => x.status).sort(), ['delivered', 'failed']); assert.equal((await call('/class/status?groupId=G4VCLASSTEST', 'other')).s, 404); assert.equal((await call('/class/status?groupId=%27')).s, 404);
 });
-test('솔라피 오류 문구에 번호가 있어도 가림', async () => { await reset(); boom = `수신번호 ${TEL.aP} / 010-0000-0101 오류`; const r = await call('/class/send', 'ta', sms('c1', [[S.a, 'parent']])); boom = ''; assert.equal(r.s, 502); assert.match(r.j.error, /\(번호\)/); assert.ok(!/0000/.test(r.j.error)); assert.equal((await logs()).length, 0); });
+test('솔라피 오류 문구에 번호가 있어도 가림', async () => { await reset(); boom = `수신번호 ${TEL.aP} / 010-0000-0101 오류`; const r = await call('/class/send', 'ta', sms('c1', [[S.a, 'parent']], { subject: '오류 시험' })); boom = ''; assert.equal(r.s, 502); assert.match(r.j.error, /\(번호\)/); assert.ok(!/0000/.test(r.j.error)); assert.equal((await logs()).length, 0); });
+test('같은 내용을 잇달아 누르면 한 번만 가고 기록도 한 줄', async () => {
+  await reset(); const b = sms('c1', [[S.a, 'parent'], [S.b, 'parent']], { subject: '두 번 누름' });
+  await call('/class/send', 'ta', b); const r = await call('/class/send', 'ta', b);
+  assert.equal(r.s, 200); assert.ok(r.j.results.every(x => x.ok && x.dup && x.groupId === 'G4VCLASSTEST')); assert.equal(sent.length, 2); assert.equal((await logs()).length, 2);
+});
 test('관리자 발송은 전과 같음', async () => {
   await reset(); const r = await call('/send', 'admin', { channel: 'sms', messages: [{ ref: 'q', to: '010-9999-0000', text: '안녕' }] });
   assert.equal(r.s, 200); assert.equal(sent[0].to, '01099990000'); assert.equal((await logs()).length, 0); assert.equal((await call('/status?groupId=G4VCLASSTEST', 'admin')).s, 200); assert.equal((await call('/templates', 'admin')).j.templates.length, 1);

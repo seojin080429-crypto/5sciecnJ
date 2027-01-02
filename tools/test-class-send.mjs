@@ -25,6 +25,7 @@ let sent = []; const NOTICE = { templateId: 'KA_N', name: '공지사항', conten
 const fake = createServer(async (q, res) => { let b = ''; for await (const c of q) b += c; const out = (s, o) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); }, uid = U[(q.headers.authorization || '').slice(7)];
   if (q.url === '/auth/v1/user') return uid ? out(200, { id: uid }) : out(401, {});
   if (q.url.startsWith('/rest/v1/profiles')) return out(200, (await db.query('select role, active, name from public.profiles where id = $1', [uid])).rows);
+  if (q.url === '/rest/v1/rpc/must_change_initial_password') return out(200, !!(await db.query('select public.ops_needs_new_password(u) v from auth.users u where id = $1', [uid])).rows[0]?.v);
   if (q.url === '/messages/v4/send-many/detail') { const l = JSON.parse(b).messages; sent.push(...l); return out(200, { groupInfo: { _id: 'G4VUITEST' + sent.length }, messageList: l.map((m, i) => ({ messageId: `U${sent.length}_${i}`, statusCode: '2000', statusMessage: '정상 접수', customFields: m.customFields })) }); }
   if (q.url.startsWith('/messages/v4/list')) return out(200, { messageList: (await db.query('select provider_id, student_id, target, phone from public.message_log')).rows.map(r => ({ messageId: r.provider_id, to: r.phone, statusCode: '4000', customFields: { ref: `${r.student_id}|${r.target === '학부모' ? 'parent' : 'student'}` } })) });
   if (q.url === '/senderid/v1/numbers/active') return out(200, [{ phoneNumber: '021234567' }]); if (q.url.startsWith('/kakao/v2/templates/sendable')) return out(200, [NOTICE]); out(404, {}); });
@@ -70,7 +71,7 @@ const pickAll = async (s, cls) => { await s.click('#pkbtn'); s.$('#pk-cls').valu
 let s = await open('ta', '#sms');
 ok('조교: 메뉴에 공지사항 발송', s.$$('.rail a[href="#sms"]').length === 1); ok('조교: 화면이 열림', !!s.$('#nsend'));
 ok('조교: 학원 정보·복사·코멘트 칸 없음', !s.$('#cf') && !s.$('#ncopy') && !s.$('.nt-one'));
-ok('조교: 여전히 관리자 메뉴 없음', !s.$('.rail a[href="#consults"]') && !s.$('.rail a[href="#export"]') && !s.$('.rail a[href="#admin"]'));
+ok('조교: 상담일지·기록 내보내기는 보이고 관리자 메뉴는 없음 (114)', !!s.$('.rail a[href="#consults"]') && !!s.$('.rail a[href="#export"]') && !s.$('.rail a[href="#admin"]'));
 await s.click('#pkbtn'); const opts = s.$$('#pk-cls option').map(o => o.value).filter(Boolean); ok('조교: 고를 수 있는 반은 담당 반뿐', opts.join() === 'tc1');
 await s.type('#pk-q', '학생'); await sleep(600); ok('조교: 이름 찾기에도 담당 반 학생만', s.$$('.pk-hit').length === 3 && !/남학생/.test(s.tx('#pk-found'))); await s.click('.modal [data-x]');
 await s.click('[data-t=notice]', 800); await pickAll(s, 'tc1');
@@ -86,8 +87,8 @@ sent = []; await s.click('#nchan [value=sms]'); s.$('#ntgt [value=student]').che
 await s.click('#nsend'); await s.yes(); ok('조교: 문자만·학생에게', sent.length === 1 && sent[0].to === TEL.as && /공지 내용/.test(sent[0].text) && !!sent[0].subject);
 sent = []; await s.click('[data-t=combo]', 1800); s.$('#ntgt [value=parent]').checked = true; s.$('#ntgt [value=parent]').dispatchEvent(new s.w.Event('change', { bubbles: true })); await sleep(300); await s.click('#nsend'); await s.yes(); await sleep(500);
 const wk = (await db.query(`select count(*)::int n, count(sent_at)::int m from public.weekly_reports where class_id = 'tc1'`)).rows[0]; ok('조교: 수업 종합 리포트(문자) 링크까지, 보낸 시각 저장', sent.length === 2 && sent.every(m => /\?w=[0-9a-f-]{36}/.test(m.text)) && wk.n === 3 && wk.m === 2);
-await s.click('[data-t=monthly]', 1800); ok('조교: 월말 평가에 코멘트 고치기 없음', s.$$('.nrow').length === 3 && !s.$('[data-a=cmt]') && !!s.$('[data-a=open]'));
-s.w.location.hash = '#sms/' + round; await sleep(2200); ok('조교: 시험 결과 보내기로 바로 열림', s.$('[data-t=test]').classList.contains('on') && s.$$('.nrow').length === 1);
+{ const m = s.$('input[name=nlink][value=month]'); m.checked = true; m.dispatchEvent(new s.w.Event('change', { bubbles: true })); await sleep(400); } ok('조교: 월간 링크를 골라도 선생님 한마디 단추는 없음', s.$$('.nrow').length === 3 && !s.$('[data-a=cmt]') && !s.$('#tpls [data-t=monthly]'));
+s.w.location.hash = '#sms/' + round; await sleep(2200); ok('조교: 시험 결과 보내기로 바로 열림', s.$('[data-t=combo]').classList.contains('on') && s.$('[data-k=cround]').value === round && s.$$('.nrow').length === 3);
 s.w.location.hash = '#grades/r/' + round; await sleep(1500); ok('조교: 회차 화면에 시험 결과 보내기, 회차 삭제는 없음', !!s.$(`a[href="#sms/${round}"]`) && !s.$('#rdel'));
 ok('조교: 화면이 받은 데이터 어디에도 번호 없음', seen.length > 40 && !seen.some(t => /0100000010\d/.test(t))); ok('조교: DB에 발송 기록·연락처를 직접 묻지 않음', !s.calls.some(c => c[0] === 'db' && /message_log|student_contacts/.test(c[1])));
 s.w.close();

@@ -21,7 +21,7 @@ const BASE_HEADERS = {
 };
 
 export const server = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://x');
+  let url; try { url = new URL(req.url ?? '/', 'http://x'); } catch { res.writeHead(400, { ...BASE_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('주소가 올바르지 않아요'); }   // '//' 같은 주소에 서버가 꺼지지 않게
   const p = url.pathname;
   if (p === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end(); }

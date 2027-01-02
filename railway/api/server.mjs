@@ -123,12 +123,15 @@ async function readJson(req, max = 1e6) {
 /* ---------- 밤 백업 (backup.mjs) : 관리자만 ---------- */
 let BACKUP = null; // startBackup 결과 (DATABASE_URL 이 있을 때)
 export const setBackup = b => { BACKUP = b; };
+/* 부른 사람. must = 첫 비밀번호를 아직 안 바꿈 (표시만 봐요, DB 109) */
+const WHO_SQL = `select p.id, p.name, p.role, p.active, exists (select 1 from auth.users u where u.id = p.id and u.raw_app_meta_data->>'ops_initial_password' = 'true') as must from public.profiles p where p.id = $1`;
 async function backupRoute(req, res, p) {
   if (!BACKUP) return json(res, 503, { error: '이 서버에서 밤 백업이 꺼져 있어요' });
   const claims = verifyJwt(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));
   if (!claims?.sub) return json(res, 401, { error: '운영실에 다시 로그인해 주세요' });
-  const { rows: [me] } = await BACKUP.db.query(`select id, name, role, active from public.profiles where id = $1`, [claims.sub]);
+  const { rows: [me] } = await BACKUP.db.query(WHO_SQL, [claims.sub]);
   if (!me || me.role !== 'admin' || !me.active) return json(res, 403, { error: '관리자만 할 수 있어요' });
+  if (me.must) return json(res, 403, { error: '새 비밀번호로 바꾼 뒤에 할 수 있어요' });
   if (p === '/backup/drive-link') {
     if (req.method === 'DELETE') { await BACKUP.unlink(); return json(res, 200, { ok: true }); }
     if (req.method !== 'POST') return json(res, 405, { error: 'POST만 돼요' });
@@ -147,8 +150,8 @@ export const setFiles = f => { FILES = f; };
 async function staffOf(req) {
   const claims = verifyJwt(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));
   if (!claims?.sub || !BACKUP) return null;
-  const { rows: [me] } = await BACKUP.db.query(`select id, name, role, active from public.profiles where id = $1`, [claims.sub]);
-  return me && me.active ? me : null;
+  const { rows: [me] } = await BACKUP.db.query(WHO_SQL, [claims.sub]);
+  return me && me.active && !me.must ? me : null;   // 첫 비밀번호를 바꾸기 전에는 파일도 못 봐요
 }
 /* ---------- 조교 정보 (staff-private.mjs) : 관리자만. 값은 응답 본문에만 있고 로그·주소에는 없어요 ---------- */
 let STAFF = null;
@@ -189,7 +192,7 @@ export const server = createServer(async (req, res) => {
       const out = await adminUsers({ token, body, cfg: CFG, serviceKey: serviceKey() });
       return json(res, out.status, out.body);
     }
-    if (p === '/backup/drive-link' || p === '/backup/run') return backupRoute(req, res, p);
+    if (p === '/backup/drive-link' || p === '/backup/run') return await backupRoute(req, res, p);
     if (p === '/files' || p.startsWith('/files/') || p.startsWith('/ppt/')) return await filesRoute(req, res, p, { FILES, staffOf, readBody: readJson, json, CORS, publicBase });
     if (p.startsWith('/s/')) return SURVEY ? await SURVEY(req, res, p, { json, readBody: readJson }) : json(res, 503, { error: '서버가 준비되는 중이에요. 잠시 뒤 다시 열어 주세요' });
     if (p.startsWith('/staff-private/')) return await staffPrivateRoute(req, res, p);   // await 가 있어야 거절(403 등)이 아래 catch 로 가요

@@ -43,6 +43,8 @@ export async function adminUsers({ token, body: b, cfg, serviceKey }) {
   try { who = await api.auth('/user', { token }); } catch { return out(401, { error: '로그인이 만료됐어요' }); }
   const [me] = await api.rest(`/profiles?id=eq.${encodeURIComponent(who.id)}&select=role,active`);
   if (!me || me.role !== 'admin' || !me.active) return out(403, { error: '관리자만 할 수 있어요' });
+  let must; try { must = await api.rest('/rpc/must_change_initial_password', { method: 'POST', body: {}, token }); } catch { return out(503, { error: '계정 상태를 확인하지 못했어요. 잠시 뒤 다시 해 주세요' }); }
+  if (must === true) return out(403, { error: '새 비밀번호로 바꾼 뒤에 할 수 있어요' });
 
   const setClasses = async (uid, classes) => {
     if (!Array.isArray(classes)) return;

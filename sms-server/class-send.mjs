@@ -81,7 +81,7 @@ export function makeClassSend({ db, send, status, templateInfo = async () => nul
     }
     let r = { groupId: null, results: [] };
     if (messages.length) { try { r = await send({ channel, messages }); } catch (e) { throw Object.assign(e, { message: hidePhones(e.message) }); } }
-    const rows = (r.results || []).filter(x => x.ok && meta.has(x.ref)).map(x => ({ ...meta.get(x.ref), provider_id: x.messageId || null }));
+    const rows = (r.results || []).filter(x => x.ok && !x.dup && meta.has(x.ref)).map(x => ({ ...meta.get(x.ref), provider_id: x.messageId || null }));
     let logged = true;
     if (rows.length) {
       try {
@@ -90,7 +90,7 @@ export function makeClassSend({ db, send, status, templateInfo = async () => nul
           [classId, String(body.template || '').slice(0, 100) || null, channel === 'ata' ? '알림톡' : '문자', r.dryRun ? 'test' : 'accepted', r.groupId || null, userId, JSON.stringify(rows)]);
       } catch (e) { logged = false; log.error('[조교 발송] 발송 기록 실패:', hidePhones(e.message)); }
     }
-    results.push(...(r.results || []).map(x => ({ ref: x.ref, ok: x.ok, statusMessage: hidePhones(x.statusMessage) })));
+    results.push(...(r.results || []).map(x => ({ ref: x.ref, ok: x.ok, statusMessage: hidePhones(x.statusMessage), ...(x.dup ? { dup: true, groupId: x.groupId } : {}), ...(x.unknown ? { unknown: true } : {}) })));
     return { groupId: r.groupId || null, channel, dryRun: !!r.dryRun, logged, results, count: { total: results.length, registered: results.filter(x => x.ok).length, failed: results.filter(x => !x.ok).length } };
   }
 

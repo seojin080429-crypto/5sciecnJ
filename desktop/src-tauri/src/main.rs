@@ -192,10 +192,14 @@ async fn app_update_install(app: AppHandle) -> Result<(), String> {
         .await
         .map_err(|_| "업데이트를 확인하지 못했어요.".to_string())?;
     let Some(update) = update else { return Ok(()) };
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|_| "업데이트를 설치하지 못했어요. 잠시 뒤 다시 시도해 주세요.".to_string())?;
+    // 인터넷이 중간에 멈추면 끝없이 기다리지 않게 10분까지만 (그동안 화면이 막혀 있어요)
+    tokio::time::timeout(
+        std::time::Duration::from_secs(600),
+        update.download_and_install(|_, _| {}, || {}),
+    )
+    .await
+    .map_err(|_| "새 버전을 받는 데 너무 오래 걸려서 멈췄어요. 인터넷을 확인하고 다시 시도해 주세요.".to_string())?
+    .map_err(|_| "업데이트를 설치하지 못했어요. 잠시 뒤 다시 시도해 주세요.".to_string())?;
     // 화면(웹뷰)이 로그인 정보를 디스크에 다 쓸 시간을 조금 줘요. 바로 끄면 마지막 변경이 사라질 수 있어요.
     tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     app.restart();

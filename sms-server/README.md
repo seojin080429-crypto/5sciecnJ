@@ -6,7 +6,7 @@
 ## 흐름
 1. 앱(관리자 로그인) → `POST /send` (로그인 토큰을 같이 보냄)
 2. 서버가 Supabase에서 토큰과 관리자 여부를 확인
-3. 솔라피 `send-many/detail`로 보냄. 알림톡은 실패하면 같은 내용이 문자로 자동 대체돼요
+3. 솔라피 `send-many/detail`로 보냄. 알림톡이 실패해도 문자로 대신 보내지 않고(`disableSms: true`), 앱에 '안 보내짐'으로만 떠요(대표 결정 2027-01-02)
 4. 앱이 결과(접수됨·실패)를 학생마다 보여 주고 `message_log`에 남김, 20초 뒤 `GET /status`로 도착 여부 확인
 
 ## 조교 발송 (2026-12-28)
@@ -25,6 +25,6 @@
 
 ## 점검
 ```
-node --test test.mjs      # 가짜 솔라피·가짜 Supabase로 서명·변수·대체 발송·권한 확인
+node --test test.mjs      # 가짜 솔라피·가짜 Supabase로 서명·변수·문자 대체 끔·권한 확인
 curl https://<주소>/health  # ready=true 이면 준비 완료 (비밀 값은 안 보여요)
 ```
